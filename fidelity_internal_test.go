@@ -3,9 +3,11 @@ package html2pdf
 import (
 	"fmt"
 	"math"
+	"regexp"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // TestScaleMatchesWkhtmltopdf checks the size of a CSS pixel on the page
@@ -62,3 +64,62 @@ func TestScaleMatchesWkhtmltopdf(t *testing.T) {
 }
 
 func near(a, b float64) bool { return math.Abs(a-b) < 0.01 }
+
+// TestCanvasBackground checks the canvas fill against wkhtmltopdf: across
+// the content area only, down to the end of the document, and at least one
+// page in quirks mode.
+func TestCanvasBackground(t *testing.T) {
+	const ch = 841.89 - 2*28.346 // A4 content height in points
+	cases := []struct {
+		name string
+		html string
+		opts []PageOption
+		want []float64 // fill height per page in points; none when empty
+	}{
+		// wkhtmltopdf: 896x58px at 0.6pt/px: the body's top margin is
+		// dropped at the top of the page, its bottom margin kept.
+		{"short standards page", `<!DOCTYPE html><body style="background:#ccc"><div style="height:50px"></div></body>`, nil, []float64{58 * 0.6}},
+		{"short quirks page", `<body style="background:#ccc"><div style="height:50px"></div></body>`, nil, []float64{ch}},
+		{"root background", `<!DOCTYPE html><html style="background:#ccc"><body style="margin:0"><div style="height:50px"></div></body></html>`, nil, []float64{50 * 0.6}},
+		// wkhtmltopdf: 1308px, 1308px, then 384px
+		{"three pages", `<!DOCTYPE html><body style="background:#ccc;margin:0"><div style="height:3000px"></div></body>`, nil, []float64{ch, ch, (3000 - 2*ch/0.6) * 0.6}},
+		{"three pages, quirks", `<body style="background:#ccc;margin:0"><div style="height:3000px"></div></body>`, nil, []float64{ch, ch, (3000 - 2*ch/0.6) * 0.6}},
+		{"no background", `<!DOCTYPE html><body style="background:#ccc"><div style="height:50px"></div></body>`, []PageOption{NoBackground(true)}, nil},
+	}
+	fill := regexp.MustCompile(`(?m)^0\.8 g\n28\.346 28\.346 538\.583 ([0-9.]+) re f$`)
+	for _, tc := range cases {
+		d := New(NoPDFCompression(true))
+		d.AddHTML(tc.html, tc.opts...)
+		data, err := d.Bytes()
+		require.NoError(t, err)
+		fills := fill.FindAllStringSubmatch(string(data), -1)
+		got := make([]float64, 0, len(fills))
+		for _, m := range fills {
+			var h float64
+			_, _ = fmt.Sscan(m[1], &h)
+			got = append(got, h)
+		}
+		if !assert.Len(t, got, len(tc.want), "%s: fills", tc.name) {
+			continue
+		}
+		for i := range got {
+			assert.InDelta(t, tc.want[i], got[i], 0.01, "%s: page %d fill height", tc.name, i+1)
+		}
+	}
+}
+
+func TestQuirksMode(t *testing.T) {
+	for src, want := range map[string]bool{
+		"":                                   true,
+		"<html><body>x":                      true,
+		"<!DOCTYPE html><html>":              false,
+		"\uFEFF <!-- c -->\n<!doctype HTML>": false,
+		`<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">`: false,
+		`<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN" "http://www.w3.org/TR/html4/loose.dtd">`:                    false,
+		`<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">`:                                                           true,
+		`<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 3.2 Final//EN">`:                                                                   true,
+		`<!DOCTYPE svg>`: true,
+	} {
+		assert.Equal(t, want, quirksMode(src), "quirksMode(%q)", src)
+	}
+}
