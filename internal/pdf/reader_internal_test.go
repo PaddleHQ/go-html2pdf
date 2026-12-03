@@ -18,7 +18,7 @@ import (
 )
 
 // A small, independent PDF reader for tests: it parses the cross-reference
-// table and the Standard security handler
+// table or stream, object streams and the Standard security handler
 // (revisions 4 and 6), and decrypts strings and streams.
 
 type (
@@ -33,13 +33,15 @@ type (
 )
 
 type rObj struct {
-	val any
+	val      any
+	inObjStm bool
 }
 
 type reader struct {
 	data    []byte
 	trailer rDict
 	xref    map[int][3]int64 // object number -> type, field 2, field 3
+	xrefStm bool             // the cross-reference is a stream
 	encID   int
 	enc     rDict
 	key     []byte
@@ -308,6 +310,8 @@ func openPDF(data []byte, password string) (*reader, error) {
 		if err := r.readXRefTable(off); err != nil {
 			return nil, err
 		}
+	} else if err := r.readXRefStream(off); err != nil {
+		return nil, err
 	}
 	if ref, ok := r.trailer["Encrypt"].(rRef); ok {
 		r.encID = int(ref)
@@ -365,6 +369,83 @@ func inflate(b []byte) ([]byte, error) {
 		return nil, err
 	}
 	return io.ReadAll(zr)
+}
+
+func (r *reader) readXRefStream(off int64) error {
+	r.xrefStm = true
+	n, v, err := r.indirect(off)
+	if err != nil {
+		return err
+	}
+	s, ok := v.(*rStream)
+	if !ok || s.dict["Type"] != rName("XRef") {
+		return fmt.Errorf("startxref points at object %d, not an xref stream", n)
+	}
+	r.trailer = s.dict
+	data, err := inflate(s.raw) // never encrypted
+	if err != nil {
+		return err
+	}
+	var w [3]int
+	for i, x := range s.dict["W"].([]any) {
+		w[i] = int(x.(float64))
+	}
+	cols := w[0] + w[1] + w[2]
+	if dp, ok := s.dict["DecodeParms"].(rDict); ok {
+		if dp["Predictor"] != 12.0 || int(dp["Columns"].(float64)) != cols {
+			return fmt.Errorf("unexpected predictor %v", dp)
+		}
+		prev := make([]byte, cols)
+		var out []byte
+		for i := 0; i < len(data); i += cols + 1 {
+			if data[i] != 2 {
+				return fmt.Errorf("unexpected PNG filter %d", data[i])
+			}
+			row := data[i+1 : i+1+cols]
+			for c := range row {
+				prev[c] += row[c]
+			}
+			out = append(out, prev...)
+		}
+		data = out
+	}
+	size := int(s.dict["Size"].(float64))
+	index := []any{0.0, float64(size)}
+	if ix, ok := s.dict["Index"].([]any); ok {
+		index = ix
+	}
+	field := func(row []byte, i int) int64 {
+		var v int64
+		start := 0
+		for j := range i {
+			start += w[j]
+		}
+		for _, c := range row[start : start+w[i]] {
+			v = v<<8 | int64(c)
+		}
+		return v
+	}
+	pos := 0
+	for k := 0; k < len(index); k += 2 {
+		first, count := int(index[k].(float64)), int(index[k+1].(float64))
+		for i := range count {
+			if pos+cols > len(data) {
+				return errors.New("xref stream truncated")
+			}
+			row := data[pos : pos+cols]
+			pos += cols
+			if t := field(row, 0); t != 0 {
+				r.xref[first+i] = [3]int64{t, field(row, 1), field(row, 2)}
+			}
+		}
+	}
+	if pos != len(data) {
+		return fmt.Errorf("xref stream has %d extra bytes", len(data)-pos)
+	}
+	if e := r.xref[n]; e[0] != 1 || e[1] != off {
+		return errors.New("xref stream does not list itself")
+	}
+	return nil
 }
 
 // ---- security handler ----
@@ -551,12 +632,45 @@ func (r *reader) object(n int) (rObj, error) {
 		if got != n {
 			return rObj{}, fmt.Errorf("xref entry %d points at object %d", n, got)
 		}
-		if r.enc != nil && n != r.encID {
+		s, isStream := v.(*rStream)
+		xrefStream := isStream && s.dict["Type"] == rName("XRef") // not encrypted
+		if r.enc != nil && n != r.encID && !xrefStream {
 			if v, err = r.decryptStrings(n, v); err != nil {
 				return rObj{}, err
 			}
 		}
 		o.val = v
+	case 2:
+		stmN := int(e[1])
+		data, err := r.streamData(stmN)
+		if err != nil {
+			return rObj{}, err
+		}
+		so, _ := r.object(stmN)
+		d := so.val.(*rStream).dict
+		if d["Type"] != rName("ObjStm") {
+			return rObj{}, fmt.Errorf("object %d: container %d is not an object stream", n, stmN)
+		}
+		count, first := int(d["N"].(float64)), int(d["First"].(float64))
+		l := &lexer{b: data}
+		for i := range count {
+			num, _ := strconv.Atoi(l.keyword())
+			off, _ := strconv.Atoi(l.keyword())
+			if i == int(e[2]) {
+				if num != n {
+					return rObj{}, fmt.Errorf("object stream %d entry %d is object %d, want %d", stmN, i, num, n)
+				}
+				ol := &lexer{b: data, pos: first + off}
+				v, err := ol.value()
+				if err != nil {
+					return rObj{}, fmt.Errorf("object %d in stream %d: %v", n, stmN, err)
+				}
+				o = rObj{val: v, inObjStm: true}
+			}
+		}
+		if o.val == nil {
+			return rObj{}, fmt.Errorf("object %d not found in stream %d", n, stmN)
+		}
 	default:
 		return rObj{}, fmt.Errorf("object %d: xref type %d", n, e[0])
 	}

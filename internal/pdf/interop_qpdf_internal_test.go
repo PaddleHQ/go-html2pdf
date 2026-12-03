@@ -37,18 +37,22 @@ func TestQpdfInterop(t *testing.T) {
 	qpdf := qpdfTool(t)
 	perms := PermPrint | PermCopy
 	for _, c := range []struct {
-		name string
-		enc  *Encryption
-		rev  string
+		name    string
+		enc     *Encryption
+		rev     string
+		compact bool
 	}{
-		{"plain", nil, ""},
-		{"aes128", &Encryption{UserPassword: "user", OwnerPassword: "owner", Permissions: perms, AES128: true}, "R = 4"},
-		{"aes256", &Encryption{UserPassword: "user", OwnerPassword: "owner", Permissions: perms}, "R = 6"},
+		{"plain", nil, "", false},
+		{"plain-compact", nil, "", true},
+		{"aes128", &Encryption{UserPassword: "user", OwnerPassword: "owner", Permissions: perms, AES128: true}, "R = 4", false},
+		{"aes128-compact", &Encryption{UserPassword: "user", OwnerPassword: "owner", Permissions: perms, AES128: true}, "R = 4", true},
+		{"aes256", &Encryption{UserPassword: "user", OwnerPassword: "owner", Permissions: perms}, "R = 6", false},
+		{"aes256-compact", &Encryption{UserPassword: "user", OwnerPassword: "owner", Permissions: perms}, "R = 6", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			d := secureDoc(t)
-			d.SetCompression(false)
 			require.NoError(t, d.SetEncryption(c.enc))
+			d.SetObjectStreams(c.compact)
 			path := filepath.Join(t.TempDir(), "doc.pdf")
 			require.NoError(t, os.WriteFile(path, render(t, d), 0o644))
 
@@ -69,7 +73,7 @@ func TestQpdfInterop(t *testing.T) {
 			assert.Contains(t, out, "Supplied password is user password")
 
 			decrypted := filepath.Join(t.TempDir(), "decrypted.pdf")
-			out, err = runQpdf(t, qpdf, "--password=owner", "--decrypt", "--stream-data=uncompress", path, decrypted)
+			out, err = runQpdf(t, qpdf, "--password=owner", "--decrypt", "--stream-data=uncompress", "--object-streams=disable", path, decrypted)
 			require.NoError(t, err, "qpdf --decrypt:\n%s", out)
 			plain, err := os.ReadFile(decrypted)
 			require.NoError(t, err)
