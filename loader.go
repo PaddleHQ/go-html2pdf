@@ -19,6 +19,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -679,9 +680,27 @@ func (l *loader) fetchKind(rawURL string, kind CacheKind) *resource {
 	return l.load(cacheKey(rawURL), false, kind)
 }
 
-// fetchFont is fetchKind for an @font-face source.
+// fetchFont is fetchKind for an @font-face source, which is served from
+// the PreloadFont data when there is some for it.
 func (l *loader) fetchFont(rawURL string) *resource {
+	if data := l.preloaded(rawURL); data != nil {
+		return &resource{data: data, url: rawURL}
+	}
 	return l.fetchKind(rawURL, CacheFonts)
+}
+
+// preloaded returns the PreloadFont data for a URL, or nil.
+func (l *loader) preloaded(rawURL string) []byte {
+	if len(l.opts.Preload) == 0 {
+		return nil
+	}
+	u := cacheKey(rawURL)
+	for _, p := range slices.Backward(l.opts.Preload) { // the last one given wins
+		if cacheKey(p.url) == u {
+			return p.data
+		}
+	}
+	return nil
 }
 
 // cacheKey is the URL a fetch of rawURL loads and caches under.
