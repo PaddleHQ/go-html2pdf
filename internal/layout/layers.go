@@ -15,6 +15,87 @@ func (c *ctx) addAbs(k *Box, x, y float64) {
 	*frame = append(*frame, absEntry{k, x, y})
 }
 
+// clips reports whether a box clips its content (overflow other than
+// visible). The overflow of the root and body applies to the viewport,
+// which does not clip in print.
+func (c *ctx) clips(b *Box) bool {
+	return b.St.Clip && b.Kind == KBlock && (b.Node == nil || b.Node.Tag != elemHTML && b.Node.Tag != elemBody)
+}
+
+// clip completes the clip of a box: the IClipPush placeholder at idx gets
+// the padding box (x, y, w, h), rounded by the inner border radii, and an
+// IClipPop ends it.
+func (c *ctx) clip(idx int, b *Box, x, y, w, h float64) {
+	st := b.St
+	it := Item{Kind: IClipPush, X: x, Y: y, W: w, H: h}
+	if st.Radius != [4]float64{} {
+		r, bw := st.Radius, st.BorderW
+		adj := [4][2]int{{top, left}, {top, right}, {bottom, right}, {bottom, left}}
+		for i := range r {
+			r[i] = math.Max(r[i]-math.Max(bw[adj[i][0]], bw[adj[i][1]]), 0)
+		}
+		if r != [4]float64{} {
+			it.Deco = &Deco{Radius: r}
+		}
+	}
+	c.items[idx] = it
+	c.items = append(c.items, Item{Kind: IClipPop, X: x, Y: y, W: w, H: h})
+}
+
+// ellipsis implements text-overflow: ellipsis for the text items emitted
+// since from: the first run crossing right is cut short and ends with an
+// ellipsis, and the runs after it are dropped.
+func (c *ctx) ellipsis(from int, right float64) {
+	cut := c.overflowingText(from, right)
+	if cut == nil {
+		return
+	}
+	mark := []rune("…")
+	if !cut.Face.Has(mark[0]) {
+		mark = []rune("...")
+	}
+	mw := 0.0
+	for _, r := range mark {
+		mw += textAdvance(cut, r)
+	}
+	rs := []rune(cut.Text)
+	n, w := 0, 0.0
+	for n < len(rs) && cut.X+w+textAdvance(cut, rs[n])+mw <= right+eps {
+		w += textAdvance(cut, rs[n])
+		n++
+	}
+	cut.Text = string(append(rs[:n:n], mark...))
+	cut.W = w + mw
+	x := cut.X
+	for i := from; i < len(c.items); i++ {
+		if it := &c.items[i]; it != cut && it.Kind == IText && it.X >= x {
+			*it = Item{}
+		}
+	}
+}
+
+// overflowingText returns the leftmost text item emitted since from that
+// crosses right, or nil.
+func (c *ctx) overflowingText(from int, right float64) *Item {
+	var cut *Item
+	for i := from; i < len(c.items); i++ {
+		if it := &c.items[i]; it.Kind == IText && it.Face != nil && it.X+it.W > right+eps && (cut == nil || it.X < cut.X) {
+			cut = it
+		}
+	}
+	return cut
+}
+
+// textAdvance is the advance of r in the text item it, with its letter
+// and word spacing.
+func textAdvance(it *Item, r rune) float64 {
+	w := it.Face.Advance(r)*it.Size/1000 + it.LetterSp
+	if r == ' ' {
+		w += it.WordSp
+	}
+	return w
+}
+
 // Pager distributes a display list over pages of a fixed height. Each item
 // goes to the pages it reaches; the clips enclosing it are opened on those
 // pages first, so that every page gets balanced IClipPush/IClipPop pairs
