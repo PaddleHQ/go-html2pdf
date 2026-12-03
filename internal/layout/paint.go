@@ -1,7 +1,10 @@
 package layout
 
 import (
+	"math"
+
 	"github.com/PaddleHQ/go-html2pdf/internal/font"
+	"github.com/PaddleHQ/go-html2pdf/internal/pdf"
 )
 
 // ItemKind identifies a display list entry.
@@ -54,4 +57,483 @@ type Item struct {
 	On         bool
 	Kern       bool // IText: apply the face's pair kerning
 	Deco       *Deco
+}
+
+// Painter draws display items onto a PDF page. The caller sets up the
+// page's transform so that item coordinates can be used directly.
+type Painter struct {
+	Page  *pdf.Page
+	Image func(url string, w, h float64) *pdf.Image
+	// Vector returns a function drawing the vector image (SVG) behind url
+	// into a rectangle, or nil if url is not a vector image.
+	Vector func(url string) func(x, y, w, h float64)
+	// Stop, if set, is polled every few hundred items; Draw returns early
+	// once it reports true (a canceled conversion).
+	Stop  func() bool
+	alpha float64
+}
+
+func (p *Painter) vector(url string) func(x, y, w, h float64) {
+	if p.Vector == nil {
+		return nil
+	}
+	return p.Vector(url)
+}
+
+func (p *Painter) fill(c Color) {
+	p.Page.SetFillColor(c.R, c.G, c.B)
+	p.opacity(c.A)
+}
+
+func (p *Painter) opacity(a float64) {
+	if a != p.alpha {
+		p.Page.SetOpacity(a, a)
+		p.alpha = a
+	}
+}
+
+// Draw paints the visual items; links, anchors, headings and form fields
+// are left to the caller.
+func (p *Painter) Draw(items []Item) {
+	p.alpha = 1
+	for i := range items {
+		if i%checkEvery == checkEvery-1 && p.Stop != nil && p.Stop() {
+			break
+		}
+		it := &items[i]
+		p.drawItem(it)
+	}
+	p.opacity(1)
+}
+
+// drawItem paints one item.
+func (p *Painter) drawItem(it *Item) {
+	switch it.Kind {
+	case IRect:
+		p.rect(it)
+	case IText:
+		p.text(it)
+	case IImage:
+		p.image(it)
+	case IEllipse:
+		p.ellipse(it)
+	case ICheck:
+		p.check(it)
+	default: // INone, links, anchors, headings and fields paint nothing
+	}
+}
+
+// text draws a run of text.
+func (p *Painter) text(it *Item) {
+	if it.Color.A <= 0 {
+		return
+	}
+	p.fill(it.Color)
+	opts := pdf.TextOptions{CharSpacing: it.LetterSp, WordSpacing: it.WordSp, Kern: it.Kern}
+	p.Page.DrawTextWith(it.Face, it.Size, it.X, it.Base, it.Text, opts)
+}
+
+// image draws a vector or raster image into the item's rectangle.
+func (p *Painter) image(it *Item) {
+	if it.W <= 0 || it.H <= 0 {
+		return
+	}
+	if draw := p.vector(it.URL); draw != nil {
+		p.opacity(it.Color.A)
+		draw(it.X, it.Y, it.W, it.H)
+	} else if img := p.Image(it.URL, it.W, it.H); img != nil {
+		p.opacity(it.Color.A)
+		p.Page.DrawImage(img, it.X, it.Y, it.W, it.H)
+	}
+}
+
+// ellipse draws a filled ellipse, or a ring when Level is 1.
+func (p *Painter) ellipse(it *Item) {
+	pg := p.Page
+	if it.Level == 1 {
+		lw := math.Max(it.W/8, 0.5)
+		pg.SetStrokeColor(it.Color.R, it.Color.G, it.Color.B)
+		p.opacity(it.Color.A)
+		pg.SetLineWidth(lw)
+		ellipse(pg, it.X+lw/2, it.Y+lw/2, it.W-lw, it.H-lw)
+		pg.Stroke()
+	} else {
+		p.fill(it.Color)
+		ellipse(pg, it.X, it.Y, it.W, it.H)
+		pg.Fill()
+	}
+}
+
+const kappa = 0.5522847498
+
+func ellipse(pg *pdf.Page, x, y, w, h float64) {
+	rx, ry := w/2, h/2
+	cx, cy := x+rx, y+ry
+	pg.MoveTo(cx+rx, cy)
+	pg.CurveTo(cx+rx, cy+ry*kappa, cx+rx*kappa, cy+ry, cx, cy+ry)
+	pg.CurveTo(cx-rx*kappa, cy+ry, cx-rx, cy+ry*kappa, cx-rx, cy)
+	pg.CurveTo(cx-rx, cy-ry*kappa, cx-rx*kappa, cy-ry, cx, cy-ry)
+	pg.CurveTo(cx+rx*kappa, cy-ry, cx+rx, cy-ry*kappa, cx+rx, cy)
+	pg.ClosePath()
+}
+
+// roundRect adds a rounded rectangle path; r is top-left, top-right,
+// bottom-right, bottom-left.
+func roundRect(pg *pdf.Page, x, y, w, h float64, r [4]float64) {
+	lim := math.Min(w, h) / 2
+	for i := range r {
+		r[i] = clamp(r[i], 0, lim)
+	}
+	k := 1 - kappa
+	pg.MoveTo(x+r[0], y)
+	pg.LineTo(x+w-r[1], y)
+	if r[1] > 0 {
+		pg.CurveTo(x+w-r[1]*k, y, x+w, y+r[1]*k, x+w, y+r[1])
+	}
+	pg.LineTo(x+w, y+h-r[2])
+	if r[2] > 0 {
+		pg.CurveTo(x+w, y+h-r[2]*k, x+w-r[2]*k, y+h, x+w-r[2], y+h)
+	}
+	pg.LineTo(x+r[3], y+h)
+	if r[3] > 0 {
+		pg.CurveTo(x+r[3]*k, y+h, x, y+h-r[3]*k, x, y+h-r[3])
+	}
+	pg.LineTo(x, y+r[0])
+	if r[0] > 0 {
+		pg.CurveTo(x, y+r[0]*k, x+r[0]*k, y, x+r[0], y)
+	}
+	pg.ClosePath()
+}
+
+func (p *Painter) rect(it *Item) {
+	d := it.Deco
+	rounded := d != nil && d.Radius != [4]float64{}
+	p.background(it, rounded)
+	if d == nil {
+		return
+	}
+	if d.Img != "" && d.IW > 0 && d.IH > 0 && it.W > 0 && it.H > 0 {
+		p.bgImage(it, d, rounded)
+	}
+	p.borders(it, d, rounded)
+}
+
+// background fills the item's rectangle with its color.
+func (p *Painter) background(it *Item, rounded bool) {
+	if it.Color.A <= 0 || it.W <= 0 || it.H <= 0 {
+		return
+	}
+	p.fill(it.Color)
+	if rounded {
+		roundRect(p.Page, it.X, it.Y, it.W, it.H, it.Deco.Radius)
+		p.Page.Fill()
+	} else {
+		p.Page.FillRect(it.X, it.Y, it.W, it.H)
+	}
+}
+
+func (p *Painter) bgImage(it *Item, d *Deco, rounded bool) {
+	pg := p.Page
+	// the image is positioned in the padding box
+	bx, by := it.X+d.BW[left], it.Y+d.BW[top]
+	bw, bh := it.W-d.BW[left]-d.BW[right], it.H-d.BW[top]-d.BW[bottom]
+	iw, ih := bgSize(d, bw, bh)
+	if iw <= 0 || ih <= 0 {
+		return
+	}
+	draw := p.vector(d.Img)
+	if draw == nil {
+		img := p.Image(d.Img, iw, ih)
+		if img == nil {
+			return
+		}
+		draw = func(x, y, w, h float64) { pg.DrawImage(img, x, y, w, h) }
+	}
+	ox, oy := bgOffset(d.Pos, bw-iw, bh-ih)
+	repX, repY := bgRepeat(d.Repeat)
+	x0, x1 := tileRange(repX, bx, bw, ox, iw)
+	y0, y1 := tileRange(repY, by, bh, oy, ih)
+	if (x1-x0)/iw*((y1-y0)/ih) > 4000 {
+		return
+	}
+	p.clipTo(it, rounded)
+	p.opacity(d.Alpha)
+	for y := y0; y < y1-eps; y += ih {
+		for x := x0; x < x1-eps; x += iw {
+			draw(x, y, iw, ih)
+		}
+	}
+	pg.Restore()
+}
+
+// clipTo saves the graphics state and clips to the item's rectangle.
+func (p *Painter) clipTo(it *Item, rounded bool) {
+	pg := p.Page
+	pg.Save()
+	if rounded {
+		roundRect(pg, it.X, it.Y, it.W, it.H, it.Deco.Radius)
+		pg.Clip()
+	} else {
+		pg.ClipRect(it.X, it.Y, it.W, it.H)
+	}
+}
+
+// bgSize returns the size of a background image for background-size in a
+// bw x bh padding box.
+func bgSize(d *Deco, bw, bh float64) (iw, ih float64) {
+	iw, ih = d.IW, d.IH
+	switch size := valueFields(d.Size); {
+	case len(size) == 0:
+	case size[0] == "cover":
+		s := math.Max(bw/iw, bh/ih)
+		iw, ih = iw*s, ih*s
+	case size[0] == "contain":
+		s := math.Min(bw/iw, bh/ih)
+		iw, ih = iw*s, ih*s
+	default:
+		iw, ih = explicitBgSize(size, iw, ih, bw, bh)
+	}
+	return iw, ih
+}
+
+// explicitBgSize applies a background-size given as one or two lengths to
+// an iw x ih image, keeping its aspect ratio for a missing or auto one.
+func explicitBgSize(size []string, iw, ih, bw, bh float64) (w, h float64) {
+	ratio := ih / iw
+	lw, okw := parseLength(size[0], lenCtx{})
+	var lh Length
+	okh := false
+	if len(size) > 1 {
+		lh, okh = parseLength(size[1], lenCtx{})
+	}
+	switch {
+	case okw && okh:
+		iw, ih = lw.px(bw), lh.px(bh)
+	case okw:
+		iw = lw.px(bw)
+		ih = iw * ratio
+	case okh:
+		ih = lh.px(bh)
+		iw = ih / ratio
+	}
+	return iw, ih
+}
+
+// bgOffset returns the offset of a background image for
+// background-position, given the free space on each axis.
+func bgOffset(pos string, freeX, freeY float64) (ox, oy float64) {
+	f := valueFields(pos)
+	if len(f) == 0 {
+		return 0, 0
+	}
+	if f[0] == kwTop || f[0] == kwBottom {
+		f = append(f[1:], f[0])
+		if len(f) == 1 {
+			f = []string{kwCenter, f[0]}
+		}
+	}
+	ox = bgPosition(f[0], freeX)
+	if len(f) > 1 {
+		oy = bgPosition(f[1], freeY)
+	} else {
+		oy = freeY / 2
+	}
+	return ox, oy
+}
+
+// bgPosition resolves one background-position value against the free
+// space on its axis.
+func bgPosition(tok string, free float64) float64 {
+	switch tok {
+	case kwLeft, kwTop:
+		return 0
+	case kwCenter:
+		return free / 2
+	case kwRight, kwBottom:
+		return free
+	}
+	if l, ok := parseLength(tok, lenCtx{}); ok {
+		return l.px(free)
+	}
+	return 0
+}
+
+// bgRepeat reports on which axes background-repeat tiles the image.
+func bgRepeat(repeat string) (x, y bool) {
+	x = repeat == "" || repeat == "repeat" || repeat == "repeat-x"
+	y = repeat == "" || repeat == "repeat" || repeat == "repeat-y"
+	return x, y
+}
+
+// tileRange returns the span one axis of a background is tiled over: one
+// image at start+off, or the whole box when the axis repeats.
+func tileRange(repeat bool, start, size, off, tile float64) (lo, hi float64) {
+	lo, hi = start+off, start+off+tile
+	if repeat {
+		lo -= math.Ceil(off/tile) * tile
+		hi = start + size
+	}
+	return lo, hi
+}
+
+func shade(c Color, f float64) Color {
+	return Color{c.R * f, c.G * f, c.B * f, c.A}
+}
+
+func (p *Painter) borders(it *Item, d *Deco, rounded bool) {
+	x, y, w, h := it.X, it.Y, it.W, it.H
+	if rounded && uniformBorder(d) {
+		p.roundBorder(it, d)
+		return
+	}
+	// outer and inner corner points
+	ox := [4][2]float64{{x, y}, {x + w, y}, {x + w, y + h}, {x, y + h}}
+	ix := [4][2]float64{
+		{x + d.BW[left], y + d.BW[top]},
+		{x + w - d.BW[right], y + d.BW[top]},
+		{x + w - d.BW[right], y + h - d.BW[bottom]},
+		{x + d.BW[left], y + h - d.BW[bottom]},
+	}
+	for side := range 4 {
+		p.borderSide(d, side, &ox, &ix)
+	}
+}
+
+// uniformBorder reports whether all four sides have the same visible
+// border.
+func uniformBorder(d *Deco) bool {
+	uniform := d.BW[0] > 0
+	for i := 1; i < 4; i++ {
+		if d.BW[i] != d.BW[0] || d.BC[i] != d.BC[0] || d.BS[i] != d.BS[0] {
+			uniform = false
+		}
+	}
+	return uniform
+}
+
+// stroke sets up the stroke of a border line.
+func (p *Painter) stroke(c Color, lw float64, style string, alpha float64) {
+	pg := p.Page
+	pg.SetStrokeColor(c.R, c.G, c.B)
+	p.opacity(c.A * alpha)
+	pg.SetLineWidth(lw)
+	switch style {
+	case "dashed":
+		pg.SetDash([]float64{lw * 3, lw * 3}, 0)
+	case "dotted":
+		pg.SetDash([]float64{lw, lw}, 0)
+	}
+}
+
+// roundBorder strokes a uniform border around a rounded rectangle.
+func (p *Painter) roundBorder(it *Item, d *Deco) {
+	pg := p.Page
+	x, y, w, h := it.X, it.Y, it.W, it.H
+	bw := d.BW[0]
+	p.stroke(d.BC[0], bw, d.BS[0], d.Alpha)
+	r := d.Radius
+	for i := range r {
+		r[i] = math.Max(r[i]-bw/2, 0)
+	}
+	roundRect(pg, x+bw/2, y+bw/2, w-bw, h-bw, r)
+	pg.Stroke()
+	pg.SetDash(nil, 0)
+}
+
+// sideColor returns the color of a border side, shaded for the 3D styles.
+func sideColor(col Color, style string, side int) Color {
+	switch style {
+	case "inset":
+		if side == top || side == left {
+			col = shade(col, 0.6)
+		}
+	case "outset":
+		if side == bottom || side == right {
+			col = shade(col, 0.6)
+		}
+	case "groove", "ridge":
+		col = shade(col, 0.8)
+	}
+	return col
+}
+
+// borderSide draws one side of a border between the outer corner points
+// ox and the inner ix.
+func (p *Painter) borderSide(d *Deco, side int, ox, ix *[4][2]float64) {
+	pg := p.Page
+	bw, style, col := d.BW[side], d.BS[side], d.BC[side]
+	if bw <= 0 || col.A <= 0 {
+		return
+	}
+	a, b := side, (side+1)%4 // corners: top = 0→1, right = 1→2, bottom = 2→3, left = 3→0
+	col = sideColor(col, style, side)
+	switch style {
+	case "dashed", "dotted":
+		p.stroke(col, bw, style, d.Alpha)
+		pg.Line((ox[a][0]+ix[a][0])/2, (ox[a][1]+ix[a][1])/2, (ox[b][0]+ix[b][0])/2, (ox[b][1]+ix[b][1])/2)
+		pg.SetDash(nil, 0)
+		return
+	case "double":
+		if bw >= 3 {
+			col.A *= d.Alpha
+			p.fill(col)
+			for _, t := range [2][2]float64{{0, 1.0 / 3}, {2.0 / 3, 1}} {
+				x1, y1 := lerp(ox[a], ix[a], t[0])
+				x2, y2 := lerp(ox[b], ix[b], t[0])
+				x3, y3 := lerp(ox[b], ix[b], t[1])
+				x4, y4 := lerp(ox[a], ix[a], t[1])
+				pg.MoveTo(x1, y1)
+				pg.LineTo(x2, y2)
+				pg.LineTo(x3, y3)
+				pg.LineTo(x4, y4)
+				pg.ClosePath()
+				pg.Fill()
+			}
+			return
+		}
+	}
+	col.A *= d.Alpha
+	p.fill(col)
+	pg.MoveTo(ox[a][0], ox[a][1])
+	pg.LineTo(ox[b][0], ox[b][1])
+	pg.LineTo(ix[b][0], ix[b][1])
+	pg.LineTo(ix[a][0], ix[a][1])
+	pg.ClosePath()
+	pg.Fill()
+}
+
+// lerp returns the point at fraction f of the way from o to i.
+func lerp(o, i [2]float64, f float64) (x, y float64) {
+	return o[0] + (i[0]-o[0])*f, o[1] + (i[1]-o[1])*f
+}
+
+func (p *Painter) check(it *Item) {
+	pg := p.Page
+	x, y, w, h := it.X, it.Y, it.W, it.H
+	p.opacity(1)
+	pg.SetFillColor(1, 1, 1)
+	pg.SetStrokeColor(0.46, 0.46, 0.46)
+	pg.SetLineWidth(1)
+	if it.Level == 1 {
+		ellipse(pg, x+0.5, y+0.5, w-1, h-1)
+		pg.Fill()
+		ellipse(pg, x+0.5, y+0.5, w-1, h-1)
+		pg.Stroke()
+		if it.On {
+			pg.SetFillColor(0.15, 0.15, 0.15)
+			ellipse(pg, x+w*0.3, y+h*0.3, w*0.4, h*0.4)
+			pg.Fill()
+		}
+		return
+	}
+	pg.FillRect(x+0.5, y+0.5, w-1, h-1)
+	pg.StrokeRect(x+0.5, y+0.5, w-1, h-1)
+	if it.On {
+		pg.SetStrokeColor(0.15, 0.15, 0.15)
+		pg.SetLineWidth(math.Max(w/7, 1))
+		pg.MoveTo(x+w*0.22, y+h*0.52)
+		pg.LineTo(x+w*0.42, y+h*0.72)
+		pg.LineTo(x+w*0.78, y+h*0.28)
+		pg.Stroke()
+	}
 }
