@@ -91,6 +91,7 @@ type Painter struct {
 	// once it reports true (a canceled conversion).
 	Stop  func() bool
 	alpha float64
+	clips []float64 // alpha at each open IClipPush
 }
 
 func (p *Painter) vector(url string) func(x, y, w, h float64) {
@@ -116,12 +117,16 @@ func (p *Painter) opacity(a float64) {
 // are left to the caller.
 func (p *Painter) Draw(items []Item) {
 	p.alpha = 1
+	p.clips = p.clips[:0]
 	for i := range items {
 		if i%checkEvery == checkEvery-1 && p.Stop != nil && p.Stop() {
 			break
 		}
 		it := &items[i]
 		p.drawItem(it)
+	}
+	for len(p.clips) > 0 {
+		p.unclip()
 	}
 	p.opacity(1)
 }
@@ -139,6 +144,10 @@ func (p *Painter) drawItem(it *Item) {
 		p.ellipse(it)
 	case ICheck:
 		p.check(it)
+	case IClipPush:
+		p.clip(it)
+	case IClipPop:
+		p.unclip()
 	default: // INone, links, anchors, headings and fields paint nothing
 	}
 }
@@ -183,6 +192,28 @@ func (p *Painter) ellipse(it *Item) {
 		if ellipseIn(pg, it.X, it.Y, it.W, it.H) {
 			pg.Fill()
 		}
+	}
+}
+
+// clip opens a clip to the item's (possibly rounded) rectangle.
+func (p *Painter) clip(it *Item) {
+	pg := p.Page
+	pg.Save()
+	p.clips = append(p.clips, p.alpha)
+	if it.Deco != nil && it.Deco.Radius != [4]float64{} && roundRect(pg, it.X, it.Y, it.W, it.H, it.Deco.Radius) {
+		pg.Clip()
+	} else {
+		pg.ClipRect(it.X, it.Y, max(it.W, 0), max(it.H, 0))
+	}
+}
+
+// unclip ends the innermost clip; the restored graphics state brings back
+// the opacity in force when it started.
+func (p *Painter) unclip() {
+	if n := len(p.clips); n > 0 {
+		p.Page.Restore()
+		p.alpha = p.clips[n-1]
+		p.clips = p.clips[:n-1]
 	}
 }
 

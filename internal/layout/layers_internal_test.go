@@ -9,6 +9,81 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// kinds summarizes a display list: clip pushes and pops as "[" and "]",
+// rects by color name, texts by content.
+func kinds(items []Item) string {
+	names := map[Color]string{red: "red", blue: "blue", {0, 1, 0, 1}: "green", {1, 1, 0, 1}: "yellow"}
+	var out []string
+	for i := range items {
+		it := &items[i]
+		switch it.Kind {
+		case IClipPush:
+			out = append(out, "[")
+		case IClipPop:
+			out = append(out, "]")
+		case IRect:
+			if n, ok := names[it.Color]; ok {
+				out = append(out, n)
+			}
+		case IText:
+			out = append(out, strings.TrimSpace(it.Text))
+		case IHeading:
+			out = append(out, "h:"+it.Text)
+		}
+	}
+	return strings.Join(out, " ")
+}
+
+func checkBalanced(t *testing.T, items []Item) {
+	t.Helper()
+	depth := 0
+	for i := range items {
+		switch items[i].Kind {
+		case IClipPush:
+			depth++
+		case IClipPop:
+			depth--
+			require.GreaterOrEqual(t, depth, 0, "IClipPop without IClipPush: %s", kinds(items))
+		}
+	}
+	require.Zero(t, depth, "clips left open: %s", kinds(items))
+}
+
+func clipItems(r *Result) []Item {
+	var out []Item
+	for i := range r.Items {
+		if r.Items[i].Kind == IClipPush {
+			out = append(out, r.Items[i])
+		}
+	}
+	return out
+}
+
+func TestOverflowClip(t *testing.T) {
+	r := run(t, reset+`<div style="overflow:hidden;width:100px;height:40px;padding:5px;border:2px solid;border-radius:10px">
+		<div style="width:300px;height:100px;background:red">x</div></div><p>after</p>`, 400, 0)
+	checkBalanced(t, r.Items)
+	assert.Equal(t, "[ red x ] after", kinds(r.Items), "items")
+	c := clipItems(r)[0]
+	assert.InDelta(t, 2, c.X, 1e-9, "clip x, want the padding box")
+	assert.InDelta(t, 2, c.Y, 1e-9, "clip y, want the padding box")
+	assert.InDelta(t, 110, c.W, 1e-9, "clip w, want the padding box")
+	assert.InDelta(t, 50, c.H, 1e-9, "clip h, want the padding box")
+	require.NotNil(t, c.Deco, "clip deco")
+	assert.Equal(t, [4]float64{8, 8, 8, 8}, c.Deco.Radius, "clip deco, want inner radii 8")
+	// clipped content neither widens nor lengthens the document
+	assert.LessOrEqual(t, r.Overflow, 400.0, "overflow: clipped content counted")
+	assert.LessOrEqual(t, r.Height, 74.0, "height: clipped content counted")
+	// the root and body do not clip
+	r = run(t, `<html style="overflow:hidden"><body style="overflow:hidden"><p>x</p></body></html>`, 400, 0)
+	assert.Empty(t, clipItems(r), "the root or body clips")
+	// overflow-x alone clips too; scroll and auto clip like hidden
+	for _, v := range []string{"overflow-x:hidden", "overflow:scroll", "overflow:auto", "overflow:clip"} {
+		r := run(t, reset+`<div style="`+v+`">x</div>`, 400, 0)
+		assert.Len(t, clipItems(r), 1, "%s clips", v)
+	}
+}
+
 func TestFixedUsesInitialContainingBlock(t *testing.T) {
 	r := run(t, reset+`<div style="position:relative;margin:50px">
 		<div style="position:fixed;top:5px;left:5px;width:10px;height:10px;background:red"></div>
@@ -20,6 +95,15 @@ func TestFixedUsesInitialContainingBlock(t *testing.T) {
 	require.Len(t, a, 1, "absolute box")
 	assert.InDelta(t, 55, a[0].X, 1e-9, "absolute box x")
 	assert.InDelta(t, 55, a[0].Y, 1e-9, "absolute box y")
+}
+
+func TestTextOverflowEllipsis(t *testing.T) {
+	r := run(t, reset+`<div style="width:60px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">A long line of text that overflows</div>`, 400, 0)
+	it := find(t, r, "…")
+	assert.True(t, strings.HasPrefix(it.Text, "A long"), "ellipsis item %q", it.Text)
+	assert.LessOrEqual(t, it.X+it.W, 60.01, "ellipsis item %q, want within 60px", it.Text)
+	r = run(t, reset+`<div style="width:60px;white-space:nowrap;overflow:hidden">A long line of text that overflows</div>`, 400, 0)
+	assert.NotContains(t, find(t, r, "A long").Text, "…", "ellipsis without text-overflow")
 }
 
 func TestPagerBalancesClips(t *testing.T) {
