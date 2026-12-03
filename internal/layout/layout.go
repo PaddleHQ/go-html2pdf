@@ -194,14 +194,27 @@ func canvasBackground(root *Box) Color {
 
 // extent extends the height and overflow of res to the items' extent.
 func (c *ctx) extent(res *Result) {
+	var clips [][2]float64 // right and bottom edges of the open clips
 	for i := range c.items {
 		it := &c.items[i]
 		switch it.Kind {
 		case INone, IAnchor, IHeading:
 			continue
+		case IClipPop:
+			if len(clips) > 0 {
+				clips = clips[:len(clips)-1]
+			}
+			continue
 		default: // items with an extent
 		}
+		// content clipped away by overflow does not extend the document
 		r, b := it.X+it.W, it.Y+it.H
+		if n := len(clips); n > 0 {
+			r, b = min(r, clips[n-1][0]), min(b, clips[n-1][1])
+		}
+		if it.Kind == IClipPush {
+			clips = append(clips, [2]float64{r, b})
+		}
 		res.Overflow = max(res.Overflow, r)
 		res.Height = max(res.Height, b)
 	}
@@ -656,6 +669,7 @@ type blockLayout struct {
 	w, rh              float64 // content width; replaced content height
 	x                  float64 // left edge of the border box
 	start              int     // index of the box's first item
+	clipIdx            int     // index of its IClipPush placeholder, or -1
 	contentX, contentY float64 // top left of the content box
 
 	bfc, positioned bool
@@ -724,6 +738,11 @@ func (l *blockLayout) place(cx float64) {
 	if st.decorated() || l.cell || b.flexItem || st.Display == displayTableRow {
 		b.bgIdx = l.start
 		c.items = append(c.items, Item{})
+	}
+	l.clipIdx = -1
+	if c.clips(b) {
+		l.clipIdx = len(c.items)
+		c.items = append(c.items, Item{}) // the IClipPush, once the height is known
 	}
 	l.contentX, l.contentY = l.x+l.bl+l.pl, l.y+l.bt+l.pt
 }
@@ -940,13 +959,19 @@ func (l *blockLayout) anchorItems() {
 // finish lays out the absolutely positioned boxes the box contains, clips
 // and shifts its content, and ends its layer.
 func (l *blockLayout) finish() {
-	c, st := l.c, l.st
+	c, b, st := l.c, l.b, l.st
 	if l.positioned {
 		frame := c.abs[len(c.abs)-1]
 		c.abs = c.abs[:len(c.abs)-1]
 		for _, e := range *frame {
 			c.layoutAbs(e, l.x+l.bl, l.y+l.bt, l.w+l.pl+l.pr, l.ch+l.pt+l.pb)
 		}
+	}
+	if l.clipIdx >= 0 {
+		if st.Ellipsis && b.InlineKids && !st.RTL {
+			c.ellipsis(l.clipIdx, l.x+l.bl+l.pl+l.w)
+		}
+		c.clip(l.clipIdx, b, l.x+l.bl, l.y+l.bt, l.w+l.pl+l.pr, l.ch+l.pt+l.pb)
 	}
 	if st.Position == posRelative {
 		c.relativeShift(st, l.cw, l.start)

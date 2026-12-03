@@ -1,0 +1,27 @@
+<!-- golden: width=480 -->
+<style>
+body{margin:0;font:14px/20px Helvetica}
+.l{float:left;width:100px;height:60px;background:#c00;margin:0 10px 10px 0}
+.r{float:right;width:80px;height:90px;background:#00c;margin:0 0 10px 10px}
+.clear{clear:both}
+.box{border:1px solid #444;margin:10px 0}
+</style>
+<div class="box">
+<div class="l"></div><div class="r"></div>
+<p style="margin:0">Text flows around a left and a right float and then continues beneath them once the floats end, which needs a few lines of content to show.</p>
+<div class="clear"></div>
+</div>
+<div class="box">
+<div class="l"></div>
+<div class="l" style="background:#0a0"></div>
+<div class="l" style="background:#fa0"></div>
+<div class="l" style="background:#a0a"></div>
+<div class="l" style="background:#0aa"></div>
+<div style="clear:left;height:10px;background:#ddd"></div>
+</div>
+<div class="box">
+<div style="float:left;width:50%;background:#eef">Left half</div>
+<div style="float:right;width:50%;background:#fee">Right half</div>
+</div>
+<div class="clear"></div>
+<div style="overflow:hidden;background:#efe"><div style="float:left;width:60px;height:40px;background:#6a6"></div>Contained by overflow hidden</div>
