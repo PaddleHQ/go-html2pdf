@@ -4,11 +4,131 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// be assembles big-endian binary data from uint16/int16/uint32/string/[]byte
+// values.
+func be(vals ...any) []byte {
+	var b []byte
+	for _, v := range vals {
+		switch v := v.(type) {
+		case uint16:
+			b = append(b, byte(v>>8), byte(v))
+		case int16:
+			b = append(b, byte(uint16(v)>>8), byte(v))
+		case int:
+			b = append(b, byte(uint16(v)>>8), byte(v))
+		case uint32:
+			b = append(b, byte(v>>24), byte(v>>16), byte(v>>8), byte(v))
+		case string:
+			b = append(b, v...)
+		case []byte:
+			b = append(b, v...)
+		default:
+			panic("be: unsupported type")
+		}
+	}
+	return b
+}
+
+// testFont builds a tiny but complete TrueType font: glyph 1 ('A') is a
+// triangle, glyph 2 ('B', and U+1F600 with a format 12 cmap) is a composite
+// referencing glyph 1, glyph 3 ('C') is another triangle and glyph 4 ('D') is
+// empty. Advances are 500, 600, 700, 800 and 800 font units at 1000 upem.
+func testFont(cmapFormat int, family string, bold, italic bool) []byte {
+	tri := be(1, 0, 0, 500, 700, 2, 0, []byte{1, 1, 1}, 0, 500, -250, 0, 0, 700) // 28 bytes
+	comp := be(-1, 0, 0, 500, 700, 3, 1, 10, 20)                                 // 18 bytes
+	pad := func(b []byte) []byte {
+		for len(b)%4 != 0 {
+			b = append(b, 0)
+		}
+		return b
+	}
+	glyphs := [][]byte{tri, tri, comp, tri, nil}
+	glyf := make([]byte, 0, 32*len(glyphs))
+	offs := make([]int, 1, 1+len(glyphs))
+	for _, g := range glyphs {
+		glyf = append(glyf, pad(g)...)
+		offs = append(offs, len(glyf))
+	}
+	loca := make([]byte, 0, 2*len(offs))
+	for _, o := range offs {
+		loca = append(loca, be(o/2)...)
+	}
+
+	macStyle, fsSel, weight := 0, 0x40, 400
+	sub := "Regular"
+	if bold {
+		macStyle, fsSel, weight, sub = 1, 0x20, 700, "Bold"
+	}
+	if italic {
+		macStyle |= 2
+		fsSel = fsSel&^0x40 | 1
+		sub += " Italic"
+	}
+
+	head := be(uint32(0x00010000), uint32(0), uint32(0), uint32(0x5F0F3CF5), 0, 1000,
+		uint32(0), uint32(0), uint32(0), uint32(0), -10, -200, 900, 800, macStyle, 8, 2, 0, 0)
+	hhea := be(uint32(0x00010000), 800, -200, 90, 800, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 4)
+	maxp := be(uint32(0x00010000), 5, make([]byte, 26))
+	hmtx := be(500, 0, 600, 0, 700, 0, 800, 0, 0)
+	os2 := make([]byte, 96)
+	put16(os2, 0, 2)
+	put16(os2, 4, uint16(weight))
+	put16(os2, 6, 5)
+	put16(os2, 62, uint16(fsSel))
+	put16(os2, 74, 800)
+	put16(os2, 76, 200)
+	put16(os2, 86, 480)
+	put16(os2, 88, 690)
+	post := be(uint32(0x00030000), uint32(0), -120, 60, make([]byte, 20))
+	if italic {
+		v := int32(-12 * 65536)
+		put32(post, 4, uint32(v))
+	}
+
+	var cmapSub []byte
+	plat, enc := 3, 1
+	switch cmapFormat {
+	case 4:
+		cmapSub = be(4, 32, 0, 4, 4, 1, 0,
+			0x44, 0xFFFF, 0, 0x41, 0xFFFF, 1-0x41, 1, 0, 0)
+	case 6:
+		cmapSub = be(6, 18, 0, 0x41, 4, 1, 2, 3, 4)
+		plat, enc = 0, 3
+	case 12:
+		cmapSub = be(12, 0, uint32(40), uint32(0), uint32(2),
+			uint32(0x41), uint32(0x44), uint32(1),
+			uint32(0x1F600), uint32(0x1F600), uint32(2))
+		enc = 10
+	}
+	cmap := be(0, 1, plat, enc, uint32(12), cmapSub)
+
+	var nameRecs, nameStr []byte
+	addName := func(id int, s string) {
+		u := make([]byte, 0, 2*len(s))
+		for _, r := range s {
+			u = append(u, 0, byte(r))
+		}
+		nameRecs = append(nameRecs, be(3, 1, 0x409, id, len(u), len(nameStr))...)
+		nameStr = append(nameStr, u...)
+	}
+	addName(1, family)
+	addName(2, sub)
+	addName(6, family+"-"+sub)
+	name := be(0, 3, 6+len(nameRecs), nameRecs, nameStr)
+
+	return buildSFNT(map[string][]byte{
+		"head": head, "hhea": hhea, "maxp": maxp, "hmtx": hmtx, "OS/2": os2, "post": post,
+		"cmap": cmap, "name": name, "glyf": glyf, "loca": loca, tagCvt: {0, 1, 0, 2},
+	})
+}
 
 func TestStandard(t *testing.T) {
 	names := []string{
@@ -153,4 +273,38 @@ func TestStandardMetricsAFM(t *testing.T) {
 	assert.InDelta(t, 439, byName["Courier-Bold"].xHeight, 0, "Courier-Bold XHeight")
 	assert.InDelta(t, 662, byName["Times-Roman"].capHeight, 0, "Times-Roman CapHeight")
 	assert.InDelta(t, -15.5, byName["Times-Italic"].italicAngle, 0, "Times-Italic ItalicAngle")
+}
+
+func TestScanIgnoresJunk(t *testing.T) {
+	dir := t.TempDir()
+	files := []struct {
+		name string
+		data []byte
+	}{
+		{"junk.ttf", []byte("this is not a font")},
+		{"empty.ttc", nil},
+		{"trunc.ttf", testFont(4, "Trunc", false, false)[:40]},
+		{"readme.txt", []byte("hi")},
+	}
+	for _, f := range files {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, f.name), f.data, 0o644))
+	}
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "sub"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "sub", "ok.TTF"), testFont(12, "Nested", true, true), 0o644))
+	set := scanDirs([]string{dir, filepath.Join(dir, "does-not-exist"), ""})
+	require.Len(t, set.faces, 1, "scan found %d faces", len(set.faces))
+	require.Equal(t, "Nested", set.faces[0].Family())
+	require.True(t, set.faces[0].Bold())
+	require.True(t, set.faces[0].Italic())
+	assert.Nil(t, set.faces[0].src.tt, "scan should not fully parse faces")
+	assert.True(t, set.faces[0].Has(0x1F600), "lazily loaded face lacks its glyph")
+	c := NewEmptyCollection()
+	assert.Error(t, c.AddFile(filepath.Join(dir, "junk.ttf")), "AddFile accepted junk")
+	assert.Error(t, c.AddFile(filepath.Join(dir, "missing.ttf")), "AddFile accepted a missing file")
+}
+
+func TestNameDecoding(t *testing.T) {
+	assert.Equal(t, "Café €", decodeMacRoman([]byte{'C', 'a', 'f', 0x8E, ' ', 0xDB}), "mac roman")
+	assert.Len(t, macRomanHigh, 128, "mac roman table")
+	assert.Equal(t, "A\U0001F600", decodeUTF16BE([]byte{0, 'A', 0xD8, 0x3D, 0xDE, 0x00}), "utf16")
 }
