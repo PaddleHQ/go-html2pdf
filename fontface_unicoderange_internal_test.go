@@ -3,11 +3,15 @@ package html2pdf
 import (
 	"encoding/base64"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"regexp"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/font"
@@ -155,6 +159,65 @@ func TestFontFaceUnicodeRange(t *testing.T) {
 	it := textItem(t, render(t, d2).objs[0], "Tax")
 	assert.InDelta(t, base, it.Base, 1e-9, "baseline with the latin face alone, against both subsets")
 	assert.Equal(t, "SynthLatin-Regular", it.Face.PostScriptName())
+}
+
+// TestFontFaceUnicodeRangeFetches checks that only the subsets a document
+// uses are fetched, each once, and the prefetch agrees with the layout.
+func TestFontFaceUnicodeRangeFetches(t *testing.T) {
+	fixtures := map[string][]byte{}
+	for _, f := range []string{"synth-latin.woff2", "synth-latinext.woff2"} {
+		data, err := os.ReadFile("internal/font/testdata/" + f)
+		require.NoError(t, err)
+		fixtures["/"+f] = data
+	}
+	var mu sync.Mutex
+	hits := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		hits[r.URL.Path]++
+		mu.Unlock()
+		if data, ok := fixtures[r.URL.Path]; ok {
+			w.Header().Set("Content-Type", "font/woff2")
+			_, _ = w.Write(data)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	for _, tc := range []struct {
+		text    string
+		workers int
+		want    []string
+	}{
+		{"Tax invoice 12345", 0, []string{"/synth-latin.woff2"}},
+		{"Tax invoice 12345", prefetchWorkers, []string{"/synth-latin.woff2"}},
+		{issueText, 0, []string{"/synth-latin.woff2", "/synth-latinext.woff2"}},
+		{issueText, prefetchWorkers, []string{"/synth-latin.woff2", "/synth-latinext.woff2"}},
+		{"Łódź", prefetchWorkers, []string{"/synth-latin.woff2", "/synth-latinext.woff2"}},
+	} {
+		func() {
+			defer func(old int) { prefetchWorkers = old }(prefetchWorkers)
+			prefetchWorkers = tc.workers
+			d := New()
+			d.newFonts = font.NewEmptyCollection
+			d.AddHTML(`<style>` + subsetRules(t, srv.URL+"/") + `
+				@font-face { font-family: Unused; src: url(` + srv.URL + `/unused.woff2) }
+				p { font-family: 'Lato' }</style>
+				<p>` + tc.text + `</p>`)
+			_, err := d.Bytes()
+			require.NoError(t, err)
+			mu.Lock()
+			defer mu.Unlock()
+			got := make([]string, 0, len(hits))
+			for p, n := range hits {
+				assert.Equal(t, 1, n, "%q, %d workers: %s fetched", tc.text, tc.workers, p)
+				got = append(got, p)
+			}
+			sort.Strings(got)
+			assert.Equal(t, tc.want, got, "%q, %d workers: fetched", tc.text, tc.workers)
+			hits = map[string]int{}
+		}()
+	}
 }
 
 // A character missing from every face of the family comes from the next
