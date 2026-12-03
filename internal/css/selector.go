@@ -3,6 +3,8 @@ package css
 import (
 	"strconv"
 	"strings"
+
+	"github.com/PaddleHQ/go-html2pdf/internal/dom"
 )
 
 // selector is a complex selector stored right-to-left: parts[0] is the
@@ -546,4 +548,328 @@ func nthOffset(bs string) (int, bool) {
 	}
 	b, err := strconv.Atoi(bs)
 	return b, err == nil
+}
+
+func nthMatches(a, b, pos int) bool {
+	if a == 0 {
+		return pos == b
+	}
+	d := pos - b
+	return d%a == 0 && d/a >= 0
+}
+
+// match reports whether n matches the selector from parts[i] leftwards.
+func (s *selector) match(m *matchCtx, n *dom.Node, i int) bool {
+	return s.matchFrom(m, n, i) == matched
+}
+
+// matchResult is the outcome of matching parts[i:] of a selector. Besides
+// success it says how far a failure reaches, which stops combinators from
+// retrying candidates that cannot succeed: without that, a selector such
+// as "a b c d" against deeply nested markup backtracks exponentially.
+type matchResult uint8
+
+const (
+	matched matchResult = iota
+	// a later candidate sibling (for "~") may still match.
+	retrySibling
+	// only another ancestor for an enclosing descendant combinator may
+	// still match.
+	retryAncestor
+	// no other candidate anywhere can match.
+	failGlobal
+)
+
+// matchFrom matches parts[i:] against n and its ancestors or earlier
+// siblings, following the algorithm of Servo's selectors crate.
+func (s *selector) matchFrom(m *matchCtx, n *dom.Node, i int) matchResult {
+	c := &s.parts[i]
+	if !c.match(m, n) {
+		return retrySibling
+	}
+	if i == len(s.parts)-1 {
+		return matched
+	}
+	sibling := c.comb == '+' || c.comb == '~'
+	for e := nextCandidate(n, sibling); ; e = nextCandidate(e, sibling) {
+		if e == nil {
+			if sibling {
+				return retryAncestor // a higher ancestor may have such a sibling
+			}
+			return failGlobal // no higher ancestor exists
+		}
+		if r, done := combinatorResult(c.comb, s.matchFrom(m, e, i+1)); done {
+			return r
+		}
+		// a descendant combinator tries the next ancestor, "~" the next
+		// earlier sibling
+	}
+}
+
+// nextCandidate returns the element after e to test against the compound
+// on the left of a combinator: the previous sibling element for '+' and
+// '~', otherwise the parent element.
+func nextCandidate(e *dom.Node, sibling bool) *dom.Node {
+	if sibling {
+		return prevElement(e)
+	}
+	if p := e.Parent; p != nil && p.Type == dom.ElementNode {
+		return p
+	}
+	return nil
+}
+
+// combinatorResult decides, from the result r of matching one candidate
+// through combinator comb, whether matching stops (done) and with which
+// result.
+func combinatorResult(comb byte, r matchResult) (result matchResult, done bool) {
+	switch {
+	case r == matched || r == failGlobal || comb == '+':
+		return r, true
+	case comb == '>':
+		return retryAncestor, true
+	case comb == '~' && r == retryAncestor:
+		return r, true
+	}
+	return r, false
+}
+
+func prevElement(n *dom.Node) *dom.Node {
+	for p := n.PrevSibling; p != nil; p = p.PrevSibling {
+		if p.Type == dom.ElementNode {
+			return p
+		}
+	}
+	return nil
+}
+
+func nextElement(n *dom.Node) *dom.Node {
+	for p := n.NextSibling; p != nil; p = p.NextSibling {
+		if p.Type == dom.ElementNode {
+			return p
+		}
+	}
+	return nil
+}
+
+func (c *compound) match(m *matchCtx, n *dom.Node) bool {
+	if c.never || c.tag != "" && c.tag != n.Tag {
+		return false
+	}
+	if c.id != "" && n.Attrs["id"] != c.id {
+		return false
+	}
+	return c.matchClasses(m, n) && c.matchAttrs(n) && c.matchPseudos(m, n)
+}
+
+func (c *compound) matchClasses(m *matchCtx, n *dom.Node) bool {
+	for _, cl := range c.classes {
+		if !m.hasClass(n, cl) {
+			return false
+		}
+	}
+	return true
+}
+
+func (c *compound) matchAttrs(n *dom.Node) bool {
+	for i := range c.attrs {
+		if !c.attrs[i].match(n) {
+			return false
+		}
+	}
+	return true
+}
+
+func (c *compound) matchPseudos(m *matchCtx, n *dom.Node) bool {
+	for i := range c.pseudos {
+		if !c.pseudos[i].match(m, n) {
+			return false
+		}
+	}
+	return true
+}
+
+func (a *attrSel) match(n *dom.Node) bool {
+	v, ok := n.Attrs[a.name]
+	if !ok {
+		return false
+	}
+	if a.op == 0 {
+		return true
+	}
+	if a.fold {
+		v = strings.ToLower(v)
+	}
+	return a.matchValue(v)
+}
+
+// includesWord reports whether the white-space-separated list v contains
+// the word w, as [attr~=w] requires.
+func includesWord(v, w string) bool {
+	if w == "" || strings.ContainsAny(w, " \t\n\r\f") {
+		return false
+	}
+	for f := range strings.FieldsSeq(v) {
+		if f == w {
+			return true
+		}
+	}
+	return false
+}
+
+// isDashMatch reports whether v is w or starts with w followed by '-', as
+// [attr|=w] requires.
+func isDashMatch(v, w string) bool {
+	return v == w || strings.HasPrefix(v, w+"-")
+}
+
+// matchValue compares the attribute value v (lower-cased if the selector
+// folds case) using the selector's operator.
+func (a *attrSel) matchValue(v string) bool {
+	switch a.op {
+	case '=':
+		return v == a.val
+	case '~':
+		return includesWord(v, a.val)
+	case '|':
+		return isDashMatch(v, a.val)
+	case '^':
+		return a.val != "" && strings.HasPrefix(v, a.val)
+	case '$':
+		return a.val != "" && strings.HasSuffix(v, a.val)
+	default:
+		return a.val != "" && strings.Contains(v, a.val)
+	}
+}
+
+// matchCtx is the per-match context. Sibling positions are cached on the
+// parent node (see dom.Node.ChildPos), so structural pseudo-classes cost
+// amortized O(1) per element however long the sibling list is.
+//
+// sets, when not nil, holds the class names of elements with long class
+// lists (see manyClassBytes).
+type matchCtx struct {
+	sets *classSets
+}
+
+// hasClass reports whether n has the class cl.
+func (m *matchCtx) hasClass(n *dom.Node, cl string) bool {
+	if m != nil && m.sets != nil && len(n.Attrs["class"]) > manyClassBytes {
+		_, ok := m.sets.of(n)[cl]
+		return ok
+	}
+	return n.HasClass(cl)
+}
+
+// sibPos returns the cached sibling positions of n. Nodes without a parent
+// element or document (detached roots) fall back to a direct scan.
+func sibPos(n *dom.Node) dom.SiblingPos {
+	if n.Parent != nil {
+		if p, ok := n.Parent.ChildPos(n); ok {
+			return p
+		}
+	}
+	return dom.SiblingPos{
+		Index:     scanPos(n, false, false),
+		IndexLast: scanPos(n, true, false),
+		Type:      scanPos(n, false, true),
+		TypeLast:  scanPos(n, true, true),
+	}
+}
+
+// scanPos returns the 1-based position of n among its element siblings,
+// counting forwards or backwards, optionally only those with the same tag.
+func scanPos(n *dom.Node, fromEnd, sameType bool) int {
+	pos := 1
+	step := prevElement
+	if fromEnd {
+		step = nextElement
+	}
+	for s := step(n); s != nil; s = step(s) {
+		if !sameType || s.Tag == n.Tag {
+			pos++
+		}
+	}
+	return pos
+}
+
+var disableable = wordSet("button input select textarea optgroup option fieldset")
+
+func (ps *pseudoSel) match(m *matchCtx, n *dom.Node) bool {
+	switch ps.kind {
+	case psFirstChild, psLastChild, psOnlyChild, psNthChild, psNthLastChild:
+		p := sibPos(n)
+		return ps.matchPos(p.Index, p.IndexLast)
+	case psFirstOfType, psLastOfType, psOnlyOfType, psNthOfType, psNthLastOfType:
+		p := sibPos(n)
+		return ps.matchPos(p.Type, p.TypeLast)
+	case psNot:
+		return !ps.not.match(m, n)
+	case psRoot:
+		return isRoot(n)
+	case psEmpty:
+		return isEmpty(n)
+	case psLink:
+		return isLink(n)
+	case psChecked:
+		return isChecked(n)
+	case psDisabled, psEnabled:
+		return isDisableable(n, ps.kind == psDisabled)
+	default:
+		// psNever: dynamic states never apply to a static rendering.
+		return false
+	}
+}
+
+// matchPos matches a structural pseudo-class given n's 1-based position
+// among its (same-type, for the -of-type kinds) siblings counted from the
+// start and from the end.
+func (ps *pseudoSel) matchPos(first, last int) bool {
+	switch ps.kind {
+	case psFirstChild, psFirstOfType:
+		return first == 1
+	case psLastChild, psLastOfType:
+		return last == 1
+	case psOnlyChild, psOnlyOfType:
+		return first == 1 && last == 1
+	case psNthChild, psNthOfType:
+		return nthMatches(ps.a, ps.b, first)
+	default: // psNthLastChild, psNthLastOfType
+		return nthMatches(ps.a, ps.b, last)
+	}
+}
+
+func isRoot(n *dom.Node) bool {
+	return n.Parent != nil && n.Parent.Type == dom.DocumentNode
+}
+
+// isEmpty reports whether n has no element children and no non-empty text.
+func isEmpty(n *dom.Node) bool {
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		if c.Type == dom.ElementNode || c.Type == dom.TextNode && c.Data != "" {
+			return false
+		}
+	}
+	return true
+}
+
+func isLink(n *dom.Node) bool {
+	return (n.Tag == "a" || n.Tag == "area") && n.HasAttr("href")
+}
+
+func isChecked(n *dom.Node) bool {
+	switch n.Tag {
+	case "input":
+		t := strings.ToLower(n.Attrs["type"])
+		return (t == "checkbox" || t == "radio") && n.HasAttr("checked")
+	case "option":
+		return n.HasAttr("selected")
+	}
+	return false
+}
+
+// isDisableable reports whether n is a form control that can be disabled
+// and whether its disabled attribute is present equals disabled.
+func isDisableable(n *dom.Node, disabled bool) bool {
+	return disableable[n.Tag] && n.HasAttr("disabled") == disabled
 }
