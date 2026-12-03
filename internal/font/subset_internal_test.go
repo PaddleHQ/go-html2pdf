@@ -2,6 +2,7 @@ package font
 
 import (
 	"bytes"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -49,9 +50,9 @@ func TestSubsetLocaAmplificationIsBounded(t *testing.T) {
 	c := NewEmptyCollection()
 	require.NoError(t, c.AddData(data, "", 400, false))
 	f := c.Match([]string{"Amp"}, 400, false)
-	sub, err := f.Subset(map[uint16]bool{2: true})
+	prog, err := f.Subset([]uint16{2})
 	require.NoError(t, err)
-	assert.LessOrEqual(t, len(sub), 4*len(data), "subset of a %d-byte font is %d bytes", len(data), len(sub))
+	assert.LessOrEqual(t, len(prog.Data), 4*len(data), "subset of a %d-byte font is %d bytes", len(data), len(prog.Data))
 }
 
 // A face that loads must also subset: hhea may list more metrics than maxp
@@ -67,6 +68,30 @@ func TestSubsetAcceptsWhatLoadAccepts(t *testing.T) {
 	require.NoError(t, c.AddData(data, "", 400, false))
 	f := c.Match([]string{"Clamp"}, 400, false)
 	require.Equal(t, "Clamp", f.Family())
-	_, err = f.Subset(map[uint16]bool{f.GlyphID('A'): true})
+	_, err = f.Subset([]uint16{f.GlyphID('A')})
 	require.NoError(t, err)
+}
+
+// gidList returns the glyph ids of a set, in order.
+func gidList(used map[uint16]bool) []uint16 {
+	gids := make([]uint16, 0, len(used))
+	for g, ok := range used {
+		if ok {
+			gids = append(gids, g)
+		}
+	}
+	slices.Sort(gids)
+	return gids
+}
+
+func TestNormalizeGlyphs(t *testing.T) {
+	assert.Equal(t, []int{0, 1, 3, 4}, normalizeGlyphs([]uint16{4, 3, 4, 1, 3, 99}, 5))
+	assert.Equal(t, []int{0}, normalizeGlyphs(nil, 5))
+	assert.Equal(t, []int{0, 2}, normalizeGlyphs([]uint16{0, 2, 0}, 5))
+}
+
+func TestStandardFaceHasNoProgram(t *testing.T) {
+	_, err := Standard("Helvetica").Subset([]uint16{1})
+	require.ErrorIs(t, err, errStandardSubset)
+	assert.Equal(t, OutlineTrueType, Standard("Helvetica").Outlines())
 }

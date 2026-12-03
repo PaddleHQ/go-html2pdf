@@ -3,38 +3,88 @@ package font
 import (
 	"errors"
 	"io"
+	"slices"
+	"sort"
 )
 
-// Subset returns, for a face with CFF outlines (see CFF), a CID-keyed CFF
-// font holding .notdef and the used glyphs, each with its glyph id as CID.
-// Otherwise it returns a TrueType file containing the outlines of the used glyphs
-// only (plus .notdef and the components of composite glyphs). Glyph ids are
-// preserved: unused glyphs become empty and the glyph count is trimmed to the
-// highest id kept. The result carries just the tables a PDF viewer needs for
-// an embedded CIDFontType2, without hinting: head, hhea, maxp, hmtx, loca
-// and glyf.
-func (f *Face) Subset(used map[uint16]bool) ([]byte, error) {
+// OutlineFormat is the kind of outlines a face has.
+type OutlineFormat int
+
+// The outline formats.
+const (
+	OutlineTrueType OutlineFormat = iota
+	OutlineCFF
+)
+
+// Program is a font program ready for embedding, in the format of the
+// outlines of the face it was made from.
+type Program struct {
+	Format OutlineFormat
+	Data   []byte
+}
+
+// Outlines returns the face's outline format. Standard faces report
+// OutlineTrueType.
+func (f *Face) Outlines() OutlineFormat {
+	if t := f.load(); t != nil {
+		return t.outlines
+	}
+	return OutlineTrueType
+}
+
+// Subset returns a font program with the outlines of .notdef and the given
+// glyphs. For a CFF face it is a bare CID-keyed CFF font, each glyph's id its
+// CID; otherwise a TrueType file with the glyphs' outlines (and the components
+// of composite glyphs), in which glyph ids are preserved: unused glyphs are
+// empty and the glyph count is trimmed to the highest id kept.
+func (f *Face) Subset(gids []uint16) (Program, error) {
 	if f.std != nil {
-		return nil, errStandardSubset
+		return Program{}, errStandardSubset
 	}
 	t := f.load()
 	if t == nil {
-		return nil, f.src.err
+		return Program{}, f.src.err
 	}
 	// Uncached: a system face's table cache lives as long as the process,
 	// and the tables a subset copies are read once per document.
 	r, done, err := f.src.open()
 	if err != nil {
-		return nil, err
+		return Program{}, err
 	}
 	defer done()
 	dir := t.dir
+	keep := normalizeGlyphs(gids, t.numGlyphs)
+	if t.outlines == OutlineCFF {
+		data, cerr := subsetCFF(r, dir, keep)
+		return Program{Format: OutlineCFF, Data: data}, cerr
+	}
+	data, err := subsetGlyf(r, dir, t, keep)
+	return Program{Format: OutlineTrueType, Data: data}, err
+}
+
+// normalizeGlyphs returns the glyph ids below n, sorted and without
+// duplicates, with .notdef first.
+func normalizeGlyphs(gids []uint16, n int) []int {
+	keep := make([]int, 1, len(gids)+1)
+	for _, g := range gids {
+		if int(g) < n {
+			keep = append(keep, int(g))
+		}
+	}
+	sort.Ints(keep)
+	return slices.Compact(keep)
+}
+
+// subsetGlyf returns a TrueType file with the outlines of the glyphs in
+// keep: head, hhea, maxp, hmtx, loca, glyf and, when present, cvt, fpgm and
+// prep, which is what a PDF viewer needs for an embedded CIDFontType2.
+func subsetGlyf(r io.ReaderAt, dir tableDir, t *ttFont, keep []int) ([]byte, error) {
 	src, err := readGlyfSource(dir, r, t)
 	if err != nil {
 		return nil, err
 	}
 	outlines := map[int][]byte{}
-	maxGID := src.collect(used, outlines)
+	maxGID := src.collect(keep, outlines)
 
 	n := maxGID + 1
 	glyf, newLoca := buildGlyfLoca(outlines, n)
@@ -60,6 +110,21 @@ func (f *Face) Subset(used map[uint16]bool) ([]byte, error) {
 		{tagGlyf, glyf},
 	}
 	return assembleSFNT(0x00010000, tables), nil
+}
+
+// subsetCFF returns a CID-keyed CFF table with the outlines of the glyphs in
+// keep, each with its glyph id as CID.
+func subsetCFF(r io.ReaderAt, dir tableDir, keep []int) ([]byte, error) {
+	b := dir.read(r, tagCFF)
+	if b == nil {
+		return nil, errNoCFF
+	}
+	c, err := parseCFF(b)
+	if err != nil {
+		return nil, err
+	}
+	keep = keep[:sort.SearchInts(keep, len(c.charStrings))]
+	return c.subset(keep), nil
 }
 
 // Errors from Subset.
@@ -98,20 +163,14 @@ func (s *glyfSource) locaAt(i int) uint32 {
 	return 2 * uint32(u16(s.loca, 2*i))
 }
 
-// collect adds to outlines those of .notdef, the used glyphs and the
-// components of composite glyphs, by glyph id, and returns the highest
-// glyph id kept.
-func (s *glyfSource) collect(used map[uint16]bool, outlines map[int][]byte) (maxGID int) {
+// collect adds to outlines those of the glyphs in keep and the components of
+// composite glyphs, by glyph id, and returns the highest glyph id kept.
+func (s *glyfSource) collect(keep []int, outlines map[int][]byte) (maxGID int) {
 	seen := map[int]bool{}
 	// The glyphs of a well-formed font occupy disjoint ranges of glyf, so the
 	// outlines kept never add up to more than the table.
 	budget := int64(s.dir[tagGlyf].length)
-	queue := []int{0}
-	for g, ok := range used {
-		if ok {
-			queue = append(queue, int(g))
-		}
-	}
+	queue := append([]int(nil), keep...)
 	for len(queue) > 0 {
 		g := queue[len(queue)-1]
 		queue = queue[:len(queue)-1]
@@ -150,12 +209,12 @@ func (s *glyfSource) outline(g int, budget *int64) []byte {
 
 // Composite glyph flags.
 const (
-	argsAreWords   = 0x0001
-	haveScale      = 0x0008
-	moreComponents = 0x0020
-	haveXYScale    = 0x0040
-	haveTwoByTwo   = 0x0080
-	haveHinting    = 0x0100 // WE_HAVE_INSTRUCTIONS
+	argsAreWords     = 0x0001
+	haveScale        = 0x0008
+	moreComponents   = 0x0020
+	haveXYScale      = 0x0040
+	haveTwoByTwo     = 0x0080
+	haveInstructions = 0x0100
 )
 
 // appendComponents appends the glyph ids of the components of a composite
@@ -212,7 +271,7 @@ func stripCompositeHinting(data []byte) []byte {
 	out := append([]byte(nil), data...)
 	for pos := 10; pos+4 <= len(out); {
 		flags := u16(out, pos)
-		put16(out, pos, flags&^haveHinting)
+		put16(out, pos, flags&^haveInstructions)
 		pos += 4 + componentArgsSize(flags)
 		if flags&moreComponents == 0 {
 			if pos > len(out) {
