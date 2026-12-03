@@ -859,6 +859,13 @@ func (r *run) styles(doc *dom.Node, base *string, ld *loader, o *pageOptions, vw
 	if o.UserStyleSheet != "" {
 		sb.addUserSheet(o.UserStyleSheet)
 	}
+	var links []string
+	walkSheets(doc, sb.mo, *base, func(_ *dom.Node, href string) {
+		if href != "" {
+			links = append(links, href)
+		}
+	})
+	ld.prefetch(ofKind(CacheStyleSheets, links))
 	walkSheets(doc, sb.mo, *base, func(n *dom.Node, href string) {
 		if href == "" {
 			sb.add(n.Text(), *base, css.OriginAuthor, 0)
@@ -868,6 +875,9 @@ func (r *run) styles(doc *dom.Node, base *string, ld *loader, o *pageOptions, vw
 			r.log.WarnContext(r.ctx, "failed to load style sheet", failure(href, res.err)...)
 		}
 	})
+	if sb.remoteCSS || isRemote(*base) || remoteImages(doc) {
+		r.prefetchImages(doc, *base, ld, o, sb.cas)
+	}
 	return sb.cas
 }
 
@@ -883,11 +893,12 @@ func addUserAgentSheets(cas *css.Cascade, doc *dom.Node) {
 // sheetBuilder adds the style sheets of a document, and those they import,
 // to its cascade.
 type sheetBuilder struct {
-	r    *run
-	ld   *loader
-	mo   css.Options // the media query environment
-	cas  *css.Cascade
-	seen map[string]bool // imports fetched so far, made by the first
+	r         *run
+	ld        *loader
+	mo        css.Options // the media query environment
+	cas       *css.Cascade
+	seen      map[string]bool // imports fetched so far, made by the first
+	remoteCSS bool            // whether a sheet may refer to http(s) resources
 }
 
 // addUserSheet adds the UserStyleSheet named by name.
@@ -910,6 +921,19 @@ func (sb *sheetBuilder) add(src, baseURL string, origin css.Origin, depth int) {
 	so := sb.mo
 	so.BaseURL = baseURL
 	sheet := css.Parse(src, so)
+	sb.remoteCSS = sb.remoteCSS || isRemote(baseURL) || mentionsHTTP(src)
+	// Everything below fetches each unseen import; load them together
+	// first. The @font-face sources are fetched when layout needs them,
+	// and those it will need prefetched by prefetchImages.
+	var pre []fetchReq
+	if depth < maxImportDepth {
+		for _, imp := range sheet.Imports {
+			if !sb.seen[imp] {
+				pre = append(pre, fetchReq{imp, CacheStyleSheets})
+			}
+		}
+	}
+	sb.ld.prefetch(pre)
 	if depth < maxImportDepth {
 		sb.addImports(sheet.Imports, origin, depth)
 	}
@@ -940,7 +964,9 @@ func (sb *sheetBuilder) addImports(imports []string, origin css.Origin, depth in
 
 // walkSheets calls fn for the <style> and <link rel=stylesheet> elements of
 // doc that apply in the media environment mo, in document order, passing
-// the URL of linked sheets resolved against base ("" for <style>).
+// the URL of linked sheets resolved against base ("" for <style>). The
+// prefetch of linked sheets and the sequential pass of styles both use it,
+// so they agree on which sheets a media attribute excludes.
 func walkSheets(doc *dom.Node, mo css.Options, base string, fn func(n *dom.Node, href string)) {
 	doc.Walk(func(n *dom.Node) bool {
 		if n.Type != dom.ElementNode {
@@ -975,6 +1001,54 @@ func isStyleSheetLink(n *dom.Node) bool {
 		}
 	}
 	return isSheet
+}
+
+// mentionsHTTP reports whether s may hold an http or https URL.
+func mentionsHTTP(s string) bool {
+	for i := 0; ; {
+		j := strings.IndexAny(s[i:], "hH")
+		if j < 0 {
+			return false
+		}
+		i += j
+		if len(s)-i >= 4 && strings.EqualFold(s[i:i+4], "http") {
+			return true
+		}
+		i++
+	}
+}
+
+// remoteImages reports whether an element of doc may refer to an http or
+// https image through its src or style attribute. Without such references,
+// a document with a local base URL and local style sheets has no remote
+// images to prefetch.
+func remoteImages(doc *dom.Node) bool {
+	found := false
+	doc.Walk(func(n *dom.Node) bool {
+		if found || n.Type != dom.ElementNode {
+			return !found
+		}
+		found = mentionsHTTP(n.Attr("src")) || mentionsHTTP(n.Attr("style"))
+		return !found
+	})
+	return found
+}
+
+// prefetchImages loads the images that laying out doc will ask imageSize
+// for, and the @font-face fonts it will load, concurrently, before the
+// layout asks for them one at a time.
+func (r *run) prefetchImages(doc *dom.Node, base string, ld *loader, o *pageOptions, cas *css.Cascade) {
+	if prefetchWorkers <= 0 {
+		return // spare the walk
+	}
+	images, fonts := layout.Resources(doc, layout.Config{
+		Cascade:      cas,
+		Fonts:        r.fonts,
+		ResolveURL:   resolver(o, base),
+		NoImages:     o.NoImages,
+		NoBackground: o.NoBackground,
+	})
+	ld.prefetch(append(ofKind(CacheImages, images), ofKind(CacheFonts, fonts)...))
 }
 
 // resolver resolves the references of a document laid out with base URL
