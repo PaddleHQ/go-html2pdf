@@ -37,8 +37,16 @@ type Image struct {
 
 // Options controls parsing.
 type Options struct {
-	// CurrentColor is the value of currentColor, as RGB in 0..1.
-	CurrentColor [3]float64
+	// Cascade is the document's cascade for an inline <svg>. It should
+	// already hold the page's style sheets and any <style> elements inside
+	// the <svg>. When nil, the <svg> gets a private cascade built from its
+	// own <style> elements, which is what ParseBytes does.
+	Cascade *css.Cascade
+	// Inherited holds the computed values of the <svg>'s parent: inherited
+	// properties such as "color", "fill", "font-size" and "visibility", and
+	// custom properties by their "--name". "color" is the value of
+	// currentColor.
+	Inherited map[string]string
 }
 
 // ParseBytes parses a standalone SVG file. It uses the HTML parser of
@@ -156,7 +164,7 @@ func Parse(root *dom.Node, o Options) (*Image, error) {
 	if root == nil || root.Type != dom.ElementNode || tagOf(root) != tagSVG {
 		return nil, errNotSVG
 	}
-	c := newCompiler(o)
+	c := newCompiler(root, o)
 
 	im := &Image{aspect: parseAspect(root.Attr("preserveaspectratio")), clip: true}
 	vb, hasVB := parseViewBox(root.Attr("viewbox"))
@@ -170,14 +178,14 @@ func Parse(root *dom.Node, o Options) (*Image, error) {
 	}
 	im.viewBox = vb
 
-	p := c.props(root)
+	p := c.props(root, c.initial)
 	if strings.EqualFold(p.get("display"), keywordNone) {
 		return im, nil
 	}
 	im.clip = !overflowVisible(p)
 	vp := viewport{vb.w, vb.h}
 	c.initial.outer = viewport{w, h}
-	st := rootStyle(computeStyle(c.initial, p))
+	st := rootStyle(computeStyle(c.initial, p, vp))
 	g := c.group(root, st, vp, 0)
 	if len(g.kids) == 0 {
 		return im, nil
@@ -200,19 +208,43 @@ func rootStyle(st *style) *style {
 	return &rs
 }
 
-// newCompiler prepares a compiler with the initial style.
-func newCompiler(o Options) *compiler {
-	c := &compiler{
-		paths: map[*dom.Node]path{},
+// privateCascade builds a cascade from the <style> elements inside root. It
+// is nil when there are none.
+func privateCascade(root *dom.Node) *css.Cascade {
+	var cas *css.Cascade
+	for _, s := range root.FindAll("style") {
+		if t := strings.ToLower(strings.TrimSpace(s.Attrs["type"])); t != "" && t != "text/css" {
+			continue
+		}
+		if cas == nil {
+			cas = css.NewCascade()
+		}
+		cas.Add(css.Parse(s.Text(), css.Options{Media: "print"}), css.OriginAuthor)
 	}
-	c.initial = &style{
-		color:       css.Color{R: pdf.Clamp01(o.CurrentColor[0]), G: pdf.Clamp01(o.CurrentColor[1]), B: pdf.Clamp01(o.CurrentColor[2]), A: 1},
+	return cas
+}
+
+// newCompiler prepares the compilation of the <svg> element root: style
+// sheets and the initial style.
+func newCompiler(root *dom.Node, o Options) *compiler {
+	c := &compiler{
+		cascade: o.Cascade,
+		paths:   map[*dom.Node]path{},
+	}
+	if c.cascade == nil {
+		c.cascade = privateCascade(root)
+	}
+	base := &style{
+		color:       css.Color{A: 1},
 		fill:        paintSpec{kind: paintColor, c: css.Color{A: 1}},
 		fillOpacity: 1, strokeOpacity: 1,
-		strokeWidth: 1,
-		visible:     true,
-		fontSize:    initialFontSize, rootFontSize: initialFontSize,
+		strokeWidth: 1, miterLimit: 4,
+		visible:  true,
+		fontSize: initialFontSize, rootFontSize: initialFontSize,
 	}
+	p := props{n: dom.NewElement(tagSVG), css: o.Inherited}
+	p.vars, p.ownVars = inheritVars(o.Inherited, nil)
+	c.initial = computeStyle(base, p, viewport{})
 	return c
 }
 
