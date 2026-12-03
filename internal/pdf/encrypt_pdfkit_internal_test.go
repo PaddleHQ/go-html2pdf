@@ -72,8 +72,9 @@ func runPDFKit(t *testing.T, script string, data []byte, args ...string) string 
 // not accept non-ASCII revision 6 passwords (see the README).
 func TestPDFKitEncryption(t *testing.T) {
 	for _, c := range []struct {
-		name string
-		enc  Encryption
+		name    string
+		enc     Encryption
+		compact bool
 		// PDFKit flags expected with the user password. PDFKit derives
 		// them coarsely: allowsDocumentChanges is set by any of modify,
 		// assemble, annotate and fill forms, and allowsDocumentAssembly by
@@ -83,17 +84,28 @@ func TestPDFKitEncryption(t *testing.T) {
 		{
 			"aes256",
 			Encryption{UserPassword: "user password", OwnerPassword: "owner", Permissions: PermPrint | PermAccessibility},
-			"print=true copy=false changes=false assembly=false accessibility=true commenting=false forms=false",
+			false, "print=true copy=false changes=false assembly=false accessibility=true commenting=false forms=false",
+		},
+		{
+			"aes256-compact",
+			Encryption{UserPassword: "u", OwnerPassword: "owner password", Permissions: PermCopy | PermAssemble},
+			true, "print=false copy=true changes=true assembly=true accessibility=false commenting=false forms=false",
 		},
 		{
 			"aes128",
 			Encryption{UserPassword: "user", OwnerPassword: "owner", Permissions: PermPrint | PermCopy | PermModify, AES128: true},
-			"print=true copy=true changes=true assembly=true accessibility=false commenting=false forms=false",
+			false, "print=true copy=true changes=true assembly=true accessibility=false commenting=false forms=false",
+		},
+		{
+			"aes128-compact",
+			Encryption{UserPassword: "user", OwnerPassword: "owner", Permissions: PermAnnotate | PermFillForms, AES128: true},
+			true, "print=false copy=false changes=true assembly=false accessibility=false commenting=true forms=true",
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			d := secureDoc(t)
 			require.NoError(t, d.SetEncryption(&c.enc))
+			d.SetObjectStreams(c.compact)
 			out := runPDFKit(t, pdfKitUnlockScript, render(t, d), "wrong", c.enc.UserPassword, c.enc.OwnerPassword)
 			sections := strings.Split(out, "[")
 			require.Len(t, sections, 4, "unexpected output:\n%s", out)
@@ -114,5 +126,30 @@ func TestPDFKitEncryption(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestPDFKitObjectStreams checks that PDFKit reads a compact document (object
+// streams and a cross-reference stream) like the classic one.
+func TestPDFKitObjectStreams(t *testing.T) {
+	d := showcase(t, true)
+	d.SetObjectStreams(true)
+	const script = `ObjC.import('PDFKit');
+function run(argv) {
+  var doc = $.PDFDocument.alloc.initWithURL($.NSURL.fileURLWithPath(argv[0]));
+  if (doc.isNil()) return "FAILED TO OPEN";
+  var out = "version=" + doc.majorVersion + "." + doc.minorVersion + " pages=" + doc.pageCount + " encrypted=" + doc.isEncrypted + "\n";
+  out += "title=" + ObjC.unwrap(doc.documentAttributes.objectForKey("Title")) + "\n";
+  for (var i = 0; i < doc.pageCount; i++) out += "annots=" + doc.pageAtIndex(i).annotations.count + "\n" + ObjC.unwrap(doc.pageAtIndex(i).string) + "\n";
+  for (var i = 0; i < doc.outlineRoot.numberOfChildren; i++) out += "outline=" + ObjC.unwrap(doc.outlineRoot.childAtIndex(i).label) + "\n";
+  return out;
+}`
+	out := runPDFKit(t, script, render(t, d))
+	for _, want := range []string{
+		"version=1.5 pages=3 encrypted=false\n", "title=Showcase\n", "annots=7\n",
+		"Standard Helvetica: quotes “x” – café £5 (parens) \\ • 100€", "Page 3: link target at y=300",
+		"outline=Chapter 1\n", "outline=Chapitre «deux» ✓\n",
+	} {
+		assert.Contains(t, out, want, "PDFKit output")
 	}
 }
