@@ -65,6 +65,7 @@ type Box struct {
 	bx, bw float64 // border box x and width of the last layout
 	bgIdx  int     // index of the background item of the last layout, or -1
 	mm     *[2]float64
+	grid   *grid
 }
 
 func (b *Box) inlineLevel() bool {
@@ -163,6 +164,9 @@ func (c *ctx) buildElement(n *dom.Node, ps *Style, env buildEnv) *Box {
 	if st.RTL {
 		mirrorIndent(st, n.Tag, decl)
 	}
+	if env.center && (st.Display == displayTable || st.Display == displayInlineTable) {
+		uncenterText(st, decl)
+	}
 	b.Anchor = anchorOf(n)
 	if r, done := c.buildTag(b, ps, &env, decl); done {
 		return r
@@ -179,6 +183,16 @@ func (c *ctx) buildElement(n *dom.Node, ps *Style, env buildEnv) *Box {
 	c.buildKids(b, env)
 	c.fixup(b)
 	return b
+}
+
+// uncenterText keeps a table centered by <center> or align=center from
+// passing the centring on to its text: <center> and align=center center a
+// table as a box; like browsers in quirks mode, its text does not inherit
+// the centring.
+func uncenterText(st *Style, decl map[string]string) {
+	if _, own := decl["text-align"]; !own {
+		st.TextAlign = kwLeft
+	}
 }
 
 // anchorOf returns the name of the element as a link target.
@@ -395,6 +409,15 @@ func (c *ctx) fixup(b *Box) {
 			return
 		}
 	}
+	d := b.St.Display
+	if b.isTable() {
+		collapseTable(b)
+		return
+	}
+	if d == displayTableRow || d == displayTableRowGroup || d == displayTableHeaderGroup || d == displayTableFooterGroup {
+		return
+	}
+	b.Kids = c.wrapTableParts(b)
 	if !hasBlockKid(b.Kids) {
 		b.InlineKids = true
 		return
@@ -412,6 +435,43 @@ func promoteInline(b *Box) {
 			return
 		}
 	}
+}
+
+// collapseTable drops the padding of a table in the collapsing border
+// model, and its borders when a cell has one.
+func collapseTable(b *Box) {
+	if !b.St.Collapse {
+		return
+	}
+	b.St.Padding = [4]Length{}
+	eachCell(b, func(cell *Box) {
+		if cell.St.hasBorder() {
+			b.St.BorderW = [4]float64{}
+		}
+	})
+}
+
+// wrapTableParts returns the children of b with each run of stray table
+// parts wrapped in an anonymous table.
+func (c *ctx) wrapTableParts(b *Box) []*Box {
+	var kids []*Box
+	var tbl *Box
+	for _, k := range b.Kids {
+		if k.Kind == KBlock && tableInternal(k.St.Display) && k.St.Display != displayTableCaption {
+			if tbl == nil {
+				tbl = c.anon(b.St, displayTable)
+				kids = append(kids, tbl)
+			}
+			tbl.Kids = append(tbl.Kids, k)
+			continue
+		}
+		if tbl != nil && k.Kind == KText && isSpace(k.Text) {
+			continue
+		}
+		tbl = nil
+		kids = append(kids, k)
+	}
+	return kids
 }
 
 func hasBlockKid(kids []*Box) bool {
@@ -468,6 +528,20 @@ func runHasContent(run *Box) bool {
 		}
 	}
 	return false
+}
+
+func eachCell(b *Box, fn func(*Box)) {
+	for _, k := range b.Kids {
+		if k.Kind != KBlock {
+			continue
+		}
+		switch k.St.Display {
+		case displayTableCell:
+			fn(k)
+		case displayTableRow, displayTableRowGroup, displayTableHeaderGroup, displayTableFooterGroup:
+			eachCell(k, fn)
+		}
+	}
 }
 
 func (c *ctx) buildImage(b *Box) *Box {
