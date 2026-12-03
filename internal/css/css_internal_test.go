@@ -198,3 +198,35 @@ func TestDeclarationsAndValues(t *testing.T) {
 		}
 	}
 }
+
+func TestSpecificity(t *testing.T) {
+	tests := []struct {
+		sel     string
+		a, b, c uint32
+	}{
+		{"*", 0, 0, 0},
+		{"li", 0, 0, 1},
+		{"ul li", 0, 0, 2},
+		{"ul ol+li", 0, 0, 3},
+		{"h1 + *[rel=up]", 0, 1, 1},
+		{"ul ol li.red", 0, 1, 3},
+		{"li.red.level", 0, 2, 1},
+		{"#x34y", 1, 0, 0},
+		{"#s12:not(foo)", 1, 0, 1},
+		{":not(.a)", 0, 1, 0},
+		{"a:hover", 0, 1, 1},
+		{"li:nth-child(2n+1)", 0, 1, 1},
+		{"p::before", 0, 0, 2},
+		{"div#a.b.c[d] > p:first-child", 1, 4, 2},
+	}
+	for _, tt := range tests {
+		sel, ok := parseSelector(tt.sel)
+		if !ok {
+			t.Errorf("%q did not parse", tt.sel)
+			continue
+		}
+		if want := tt.a<<20 | tt.b<<10 | tt.c; sel.spec != want {
+			t.Errorf("%q specificity = %#x, want %#x", tt.sel, sel.spec, want)
+		}
+	}
+}
