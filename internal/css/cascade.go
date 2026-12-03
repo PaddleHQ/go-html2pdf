@@ -220,6 +220,7 @@ type Cascade struct {
 	results       resultCache
 	bits          map[*dom.Node]uint64 // ancestorBits by element, memoized
 	quirks        bool
+	pages         []pageEntry
 }
 
 // keyBit hashes a tag (kind 't'), id ('#') or class ('.') to one bit of a
@@ -260,6 +261,11 @@ func (c *Cascade) ancestorBits(n *dom.Node) uint64 {
 		c.bits[p] = bits
 	}
 	return bits
+}
+
+type pageEntry struct {
+	rule   PageRule
+	origin Origin
 }
 
 // NewCascade returns an empty cascade.
@@ -381,7 +387,45 @@ func (c *Cascade) Add(s *Sheet, o Origin) {
 		}
 		c.order++
 	}
+	for _, r := range s.Pages {
+		c.pages = append(c.pages, pageEntry{r, o})
+	}
 	c.reset()
+}
+
+// Page returns the cascaded value of every longhand property declared by
+// the @page rules that apply to a page with the given pseudo-classes
+// (":first", ":left", ":right", ":blank"; none for a plain page). Rules
+// rank by origin and importance, then specificity (:first and :blank above
+// :left and :right above none), then source order.
+func (c *Cascade) Page(pseudos ...string) map[string]string {
+	out := map[string]string{}
+	rank := map[string][2]int{}
+	for _, e := range c.pages {
+		spec := pageSpecificity[e.rule.Selector]
+		if spec > 0 && !slices.Contains(pseudos, e.rule.Selector) {
+			continue
+		}
+		for _, d := range e.rule.Decls {
+			r := [2]int{precedence(e.origin, d.Important), spec}
+			if old, ok := rank[d.Name]; !ok || cmp.Or(cmp.Compare(r[0], old[0]), cmp.Compare(r[1], old[1])) >= 0 {
+				out[d.Name], rank[d.Name] = d.Value, r
+			}
+		}
+	}
+	return out
+}
+
+// pageSpecificity ranks the page pseudo-classes, as in CSS Paged Media.
+var pageSpecificity = map[string]int{":left": 1, ":right": 1, ":first": 2, ":blank": 2}
+
+// precedence ranks an origin and importance: normal UA < user < author <
+// important author < user < UA.
+func precedence(o Origin, important bool) int {
+	if important {
+		return 5 - int(o)
+	}
+	return int(o)
 }
 
 // Computed is the cascaded result of an element or pseudo-element.
