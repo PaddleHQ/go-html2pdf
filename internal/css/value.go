@@ -264,3 +264,107 @@ func (w *normWriter) function(v string, t token, i int, base string) int {
 	w.writeLower(t.raw)
 	return i
 }
+
+// tokens splits a normalised value into its top-level space-separated
+// fields, keeping strings and blocks intact. With slash set, a top-level '/'
+// also separates fields and is a field of its own.
+func tokens(v string, slash bool) []string {
+	var out []string
+	start := -1
+	for i := 0; ; {
+		t, j := nextToken(v, i)
+		at := j - len(t.raw)
+		sep := fieldSep(t, slash)
+		switch {
+		case sep && start >= 0:
+			out = append(out, v[start:at])
+			start = -1
+		case !sep && start < 0:
+			start = at
+		}
+		if t.kind == tkEOF {
+			return out
+		}
+		if sep && t.kind == tkDelim {
+			out = append(out, "/")
+		}
+		i = skipBlockAt(v, t, j)
+	}
+}
+
+// fieldSep reports whether t ends a field: white space, the end of input,
+// or with slash a '/'.
+func fieldSep(t token, slash bool) bool {
+	return t.kind == tkWhitespace || t.kind == tkEOF || slash && t.kind == tkDelim && t.value == "/"
+}
+
+// skipBlockAt returns the index just past token t, which ends at v[j]: if t
+// opens a block, just past the whole block.
+func skipBlockAt(v string, t token, j int) int {
+	if c := closerOf(t.kind); c != tkEOF {
+		return skipBlock(v, j, c)
+	}
+	return j
+}
+
+func fields(v string) []string { return tokens(v, false) }
+
+// splitTop splits s on the one-byte token sep (such as ',' or '/') where it
+// is not inside a block or a string. Parts are trimmed.
+func splitTop(s string, sep byte) []string {
+	var out []string
+	start := 0
+	for i := 0; ; {
+		t, j := nextToken(s, i)
+		switch {
+		case t.kind == tkEOF:
+			return append(out, strings.TrimSpace(s[start:]))
+		case len(t.raw) == 1 && t.raw[0] == sep && closerOf(t.kind) == tkEOF:
+			out = append(out, strings.TrimSpace(s[start:j-1]))
+			start = j
+		}
+		i = skipBlockAt(s, t, j)
+	}
+}
+
+// firstToken returns the first token of f and whether it is all of f, a
+// block it opens included.
+func firstToken(f string) (t token, whole bool) {
+	t, j := nextToken(f, 0)
+	return t, skipBlockAt(f, t, j) == len(f)
+}
+
+// isLength reports whether a field is a number, dimension, percentage or
+// calc() expression.
+func isLength(f string) bool {
+	t, whole := firstToken(f)
+	switch t.kind {
+	case tkNumber, tkDimension, tkPercentage:
+		return whole
+	default:
+		return isMathFunction(f)
+	}
+}
+
+// isMathFunction reports whether f is a calc(), min(), max() or clamp()
+// expression.
+func isMathFunction(f string) bool {
+	switch funcName(f) {
+	case "calc", "min", "max", "clamp":
+		return true
+	}
+	return false
+}
+
+// funcName returns the lower-cased name of the function that makes up the
+// whole of f, or "".
+func funcName(f string) string {
+	if t, whole := firstToken(f); t.kind == tkFunction && whole {
+		return lower(t.value)
+	}
+	return ""
+}
+
+func isWide(v string) bool {
+	return v == "inherit" || v == "initial" || v == "unset" || v == "revert"
+}
