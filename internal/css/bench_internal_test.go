@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/PaddleHQ/go-html2pdf/internal/dom"
 )
 
 // benchSheet builds a stylesheet of about n rules mixing simple, compound,
@@ -28,6 +30,20 @@ func benchSheet(n int) string {
 	return sb.String()
 }
 
+func benchDOM(n int) *dom.Node {
+	var sb strings.Builder
+	sb.WriteString("<html><body>")
+	for i := range n {
+		fmt.Fprintf(&sb, `<div class="c%d box" id="d%d" style="margin:1px"><p>text <b class="c%d">b</b> <a href="#">a</a></p>`, i%50, i, i%30)
+		if i%10 == 0 {
+			sb.WriteString(`<table><tr><td data-x="1">a<td>b</table><ul><li>1<li>2<li>3</ul>`)
+		}
+		sb.WriteString("</div>")
+	}
+	sb.WriteString("</body></html>")
+	return dom.Parse(sb.String())
+}
+
 func BenchmarkParseSheet(b *testing.B) {
 	src := benchSheet(5000)
 	b.SetBytes(int64(len(src)))
@@ -35,4 +51,27 @@ func BenchmarkParseSheet(b *testing.B) {
 	for b.Loop() {
 		Parse(src, Options{Media: "print", ViewportWidth: 800})
 	}
+}
+
+// BenchmarkCompute resolves the cascade of every element of a 5,000-block
+// document against the UA sheet and a 1,000-rule author sheet.
+func BenchmarkCompute(b *testing.B) {
+	doc := benchDOM(5000)
+	cas := NewCascade()
+	cas.Add(DefaultUA(), OriginUA)
+	cas.Add(Parse(benchSheet(1000), Options{Media: "print", ViewportWidth: 800}), OriginAuthor)
+	var els []*dom.Node
+	doc.Walk(func(n *dom.Node) bool {
+		if n.Type == dom.ElementNode {
+			els = append(els, n)
+		}
+		return true
+	})
+	b.ReportAllocs()
+	for b.Loop() {
+		for _, n := range els {
+			cas.Compute(n)
+		}
+	}
+	b.ReportMetric(float64(len(els)), "elements")
 }
