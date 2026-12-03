@@ -1,0 +1,36 @@
+<!-- golden: width=500 -->
+<style>
+body{margin:0;font:13px/18px Helvetica}
+table{margin-bottom:16px}
+td,th{padding:4px 6px}
+.b td,.b th{border:1px solid #333}
+.c{border-collapse:collapse}
+.c td,.c th{border:2px solid #06c}
+th{background:#ddd;text-align:left}
+caption{caption-side:top;font-weight:bold;padding:4px}
+</style>
+<table class="b" style="width:100%">
+<caption>Auto layout with caption</caption>
+<thead><tr><th>Item</th><th>Description</th><th>Qty</th></tr></thead>
+<tbody>
+<tr><td>A</td><td>A longer description that needs to wrap inside its cell</td><td>1</td></tr>
+<tr><td>B</td><td>Short</td><td>20</td></tr>
+</tbody>
+<tfoot><tr><td colspan="2">Total</td><td>21</td></tr></tfoot>
+</table>
+<table class="b">
+<tr><td colspan="2">Spans two</td><td rowspan="2">Spans rows</td></tr>
+<tr><td>x</td><td>y</td></tr>
+<tr><td rowspan="2">r2</td><td>p</td><td>q</td></tr>
+<tr><td>s</td><td>t</td></tr>
+</table>
+<table class="c">
+<tr><th>Collapsed</th><th>Borders</th></tr>
+<tr><td>one</td><td>two</td></tr>
+<tr><td style="border-color:#c00;border-width:4px">three</td><td>four</td></tr>
+</table>
+<table style="width:300px;table-layout:fixed;border-spacing:6px" class="b">
+<col style="width:50px"><col>
+<tr><td>Fixed</td><td>layout with a very long unbroken-string-in-a-cell</td></tr>
+</table>
+<table class="b"><tr><td style="width:40%;text-align:right;vertical-align:bottom;height:50px">right bottom</td><td style="text-align:center;vertical-align:middle">centre middle</td></tr></table>
