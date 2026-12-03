@@ -38,6 +38,7 @@ type Box struct {
 	Anchor     string
 	Heading    int
 	flexItem   bool
+	Dir        int8 // dir attribute of an inline element: 1 rtl, -1 ltr
 	// parentAlign is the parent's text-align when that was -webkit-left,
 	// -webkit-right or -webkit-center, which also align this block.
 	parentAlign TextAlign
@@ -140,6 +141,10 @@ func (c *ctx) buildElement(n *dom.Node, ps *Style, env buildEnv) *Box {
 	if ps != nil && ps.WebkitAlign {
 		b.parentAlign = ps.TextAlign
 	}
+	applyDir(b, decl)
+	if st.RTL {
+		mirrorIndent(st, n.Tag, decl)
+	}
 	b.Anchor = anchorOf(n)
 	if r, done := c.buildTag(b, ps, &env); done {
 		return r
@@ -167,6 +172,45 @@ func anchorOf(n *dom.Node) string {
 		return n.Attr("name")
 	}
 	return ""
+}
+
+// applyDir applies the element's dir attribute, unless its style sets
+// direction.
+func applyDir(b *Box, decl map[string]string) {
+	st := b.St
+	dir := strings.ToLower(b.Node.Attr("dir"))
+	if dir != kwRTL && dir != "ltr" {
+		return
+	}
+	if _, own := decl["direction"]; !own {
+		st.RTL = dir == kwRTL
+	}
+	b.Dir = -1
+	if st.RTL {
+		b.Dir = 1
+	}
+}
+
+// mirrorIndent moves the left indent the UA sheet gives lists and quotes
+// to the right in right-to-left text.
+func mirrorIndent(st *Style, tag string, decl map[string]string) {
+	switch tag {
+	case "ul", "ol", "menu", "dir", "dd", "blockquote", "figure":
+	default:
+		return
+	}
+	for _, prop := range [2]string{"padding", "margin"} {
+		l, lok := decl[prop+"-left"]
+		_, rok := decl[prop+"-right"]
+		if !lok || l != "40px" || rok {
+			continue
+		}
+		if prop == "padding" {
+			st.Padding[left], st.Padding[right] = st.Padding[right], st.Padding[left]
+		} else if tag == "dd" {
+			st.Margin[left], st.Margin[right] = st.Margin[right], st.Margin[left]
+		}
+	}
 }
 
 // buildTag does what is particular to the element's tag; for the elements
