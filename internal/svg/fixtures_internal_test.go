@@ -225,10 +225,44 @@ var fixtures = map[string]string{
   <image x="130" y="55" width="60" height="30" href="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Ccircle cx='5' cy='5' r='5' fill='%23009688'/%3E%3C/svg%3E"/>
   <image x="0" y="0" width="10" height="10" href="data:image/png;base64,AAAA"/>
 </svg>`,
+
+	"chart": `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd" [
+  <!ENTITY accent "#d81b60">
+]>
+<!-- a small bar chart -->
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200" viewBox="0 0 320 200">
+  <style type="text/css"><![CDATA[
+    .axis { stroke: #333; stroke-width: 1; fill: none }
+    .grid { stroke: #ccc; stroke-dasharray: 2 2 }
+    .bar { fill: steelblue }
+    .bar.hot { fill: &accent; }
+    #trend { fill: none; stroke: #2e7d32; stroke-width: 2; stroke-linejoin: round }
+    text { font-family: Helvetica, sans-serif; font-size: 10px; fill: #333 }
+    text.title { font-size: 14px; font-weight: bold; text-anchor: middle }
+    .dot { fill: white; stroke: #2e7d32; stroke-width: 1.5 }
+  ]]></style>
+  <title>Quarterly results</title>
+  <desc>Not rendered</desc>
+  <text class="title" x="170" y="18">Quarterly results</text>
+  <g class="grid">
+    <line x1="40" y1="130" x2="300" y2="130"/><line x1="40" y1="90" x2="300" y2="90"/><line x1="40" y1="50" x2="300" y2="50"/>
+  </g>
+  <rect class="bar" x="60" y="110" width="40" height="60"/>
+  <rect class="bar" x="120" y="80" width="40" height="90"/>
+  <rect class="bar hot" x="180" y="40" width="40" height="130"/>
+  <rect class="bar" x="240" y="95" width="40" height="75" style="fill: #90caf9"/>
+  <polyline id="trend" points="80,120 140,95 200,60 260,100"/>
+  <circle class="dot" cx="80" cy="120" r="3"/><circle class="dot" cx="140" cy="95" r="3"/>
+  <circle class="dot" cx="200" cy="60" r="3"/><circle class="dot" cx="260" cy="100" r="3"/>
+  <path class="axis" d="M40 30V170H300"/>
+  <g text-anchor="end"><text x="36" y="173">0</text><text x="36" y="133">50</text><text x="36" y="93">100</text><text x="36" y="53">150</text></g>
+  <g text-anchor="middle"><text x="80" y="184">Q1</text><text x="140" y="184">Q2</text><text x="200" y="184">Q3</text><text x="260" y="184">Q4</text></g>
+</svg>`,
 }
 
 // fixtureNames lists the fixtures in a stable order.
-var fixtureNames = []string{"shapes", "icons", "paths", "transforms", "gradients", "clip", "text", "use", "aspect", "image"}
+var fixtureNames = []string{"shapes", "icons", "paths", "transforms", "gradients", "clip", "text", "use", "aspect", "image", "chart"}
 
 func init() {
 	for _, n := range fixtureNames {
