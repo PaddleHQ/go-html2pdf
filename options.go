@@ -109,6 +109,8 @@ type globalOptions struct {
 	// PDF, to inject panics.
 	PanicHook func(stage string)
 
+	limits limitOptions
+
 	Err error // the invalid options given, joined
 }
 
@@ -824,3 +826,57 @@ func TOCTextSizeShrink(f float64) TOCOption {
 // XSLStyleSheet (--xsl-style-sheet) is not supported: conversion fails with
 // ErrXSLNotSupported if it is set.
 func XSLStyleSheet(path string) TOCOption { return func(t *tocOptions) { t.XSLStyleSheet = path } }
+
+// ---------------------------------------------------------------------------
+// Resource limits
+//
+// Documents built from untrusted input can ask for unbounded work. These
+// limits stop a conversion with an error wrapping ErrLimitExceeded instead.
+// The defaults are far above what real documents need; a value of zero or
+// less restores the default. A context deadline (WriteContext) bounds the
+// total time as well.
+
+// Default resource limits.
+const (
+	DefaultMaxPages            = 10_000
+	DefaultMaxBoxes            = 2_000_000
+	DefaultMaxImagePixels      = 50_000_000
+	DefaultMaxTotalImagePixels = 1_000_000_000
+)
+
+type limitOptions struct {
+	pages, boxes, imagePixels, totalPixels int64
+}
+
+// limits returns the effective limits of a run.
+func (r *run) limits() limitOptions {
+	l := r.g.limits
+	l.pages = or(max(l.pages, 0), DefaultMaxPages)
+	l.boxes = or(max(l.boxes, 0), DefaultMaxBoxes)
+	l.imagePixels = or(max(l.imagePixels, 0), DefaultMaxImagePixels)
+	l.totalPixels = or(max(l.totalPixels, 0), DefaultMaxTotalImagePixels)
+	return l
+}
+
+// MaxPages limits the number of pages of the PDF, counting every copy
+// (default DefaultMaxPages, 10,000).
+func MaxPages(n int) GlobalOption { return func(g *globalOptions) { g.limits.pages = int64(n) } }
+
+// MaxBoxes limits the layout work of each document (page, cover, TOC,
+// header or footer): the number of layout boxes, roughly its elements plus
+// runs of text (default DefaultMaxBoxes, 2,000,000).
+func MaxBoxes(n int) GlobalOption { return func(g *globalOptions) { g.limits.boxes = int64(n) } }
+
+// MaxImagePixels limits the size of one raster image, in pixels (width
+// times height, default DefaultMaxImagePixels, 50 million). Larger images
+// are not decoded and are left out like images that fail to load.
+func MaxImagePixels(n int64) GlobalOption {
+	return func(g *globalOptions) { g.limits.imagePixels = n }
+}
+
+// MaxTotalImagePixels limits the pixels of all raster images decoded for
+// the PDF (default DefaultMaxTotalImagePixels, 1 billion). JPEG images
+// embedded without decoding do not count.
+func MaxTotalImagePixels(n int64) GlobalOption {
+	return func(g *globalOptions) { g.limits.totalPixels = n }
+}

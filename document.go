@@ -44,6 +44,12 @@ import (
 // the table of contents is generated natively, not through XSLT.
 var ErrXSLNotSupported = errors.New("html2pdf: custom TOC XSL style sheets are not supported")
 
+// ErrLimitExceeded is returned, wrapped with the name of the limit, when a
+// document needs more resources than a hard limit allows: see MaxPages,
+// MaxBoxes, MaxImagePixels and MaxTotalImagePixels. Test for it with
+// errors.Is.
+var ErrLimitExceeded = errors.New("html2pdf: limit exceeded")
+
 // PanicError is returned when the conversion panics, which is a bug in the
 // package. The panic is contained so that a malformed document cannot crash
 // the caller's goroutine; the error carries the panic value and the stack
@@ -74,6 +80,10 @@ var (
 	// footers grew the margins.
 	errHeadersNoRoom = errors.New("html2pdf: headers and footers leave no room for content")
 )
+
+func limitError(what string, limit int64) error {
+	return fmt.Errorf("%w: %s (limit %d)", ErrLimitExceeded, what, limit)
+}
 
 type objectKind uint8
 
@@ -258,7 +268,24 @@ type run struct {
 	flat           []*outlineItem
 	mediaErr       error
 	err            error                 // first limit or cancellation error raised inside a callback
+	svgWork        int                   // work of the SVG images parsed and painted so far
 	svgs           map[string]*svg.Image // by resource URL or inline key; nil entries are known non-SVG
+}
+
+// maxSVGWork bounds the total work (svg.Image.Work) of the SVG images
+// parsed and painted for one document: each image is bounded on its own,
+// and this stops many images, or one painted many thousands of times,
+// adding up to gigabytes of drawing operators.
+var maxSVGWork = 16 << 20
+
+// chargeSVG adds the work of parsing or painting an SVG image to the
+// document's budget and reports whether it is still within it.
+func (r *run) chargeSVG(im *svg.Image) bool {
+	if r.svgWork += im.Work(); r.svgWork > maxSVGWork {
+		r.fail(limitError("SVG work", int64(maxSVGWork)))
+		return false
+	}
+	return true
 }
 
 // fail records the first error raised where it cannot be returned directly.
@@ -487,7 +514,8 @@ func (r *run) loadObjects() error {
 	return nil
 }
 
-// layoutAll lays out the page and cover objects, then the TOC objects.
+// layoutAll lays out the page and cover objects, then the TOC objects,
+// and checks the page count against MaxPages.
 func (r *run) layoutAll() error {
 	g := r.g
 	r.log.InfoContext(r.ctx, "Loading pages (1/3)")
@@ -504,6 +532,9 @@ func (r *run) layoutAll() error {
 	r.log.InfoContext(r.ctx, "Resolving links and table of contents (2/3)")
 	if err := r.layoutTOCs(); err != nil {
 		return err
+	}
+	if copies, limit := int64(max(g.Copies, 1)), r.limits().pages; int64(r.total)*copies > limit {
+		return limitError(fmt.Sprintf("%d pages times %d copies", r.total, copies), limit)
 	}
 	if g.DumpOutline != "" {
 		//nolint:gosec // G306: the outline is an output file the caller asked for, readable like the PDF (and as wkhtmltopdf writes it)
@@ -898,13 +929,24 @@ func (r *run) layoutConfig(st *objState, base string, vw, pageH float64) layout.
 			}
 			key := fmt.Sprintf("inline-svg:%p", n)
 			r.svgs[key] = im
+			if !r.chargeSVG(im) {
+				return "", 0, 0, false
+			}
 			return key, im.Width, im.Height, true
 		},
 		MinFontSize:  float64(o.MinimumFontSize),
 		NoImages:     o.NoImages,
 		NoBackground: o.NoBackground,
 		Forms:        o.EnableForms,
-		Check:        func(int) error { return r.stop() },
+		Check: func(boxes int) error {
+			if err := r.stop(); err != nil {
+				return err
+			}
+			if limit := r.limits().boxes; int64(boxes) > limit {
+				return limitError("layout boxes", limit)
+			}
+			return nil
+		},
 	}
 }
 
@@ -931,14 +973,17 @@ func (r *run) layoutObject(st *objState) error {
 			return st.res.Err
 		}
 	}
-	r.slice(st)
-	return nil
+	return r.slice(st)
 }
 
 // slice distributes the display list over pages and collects headings and
 // anchors.
-func (r *run) slice(st *objState) {
-	st.pages = int(layout.PageCount(st.res.Height, st.pageH))
+func (r *run) slice(st *objState) error {
+	pages := layout.PageCount(st.res.Height, st.pageH)
+	if limit := r.limits().pages; pages > float64(limit) { // also catches +Inf
+		return limitError(fmt.Sprintf("document of %s pages", strconv.FormatFloat(pages, 'g', 15, 64)), limit)
+	}
+	st.pages = int(pages)
 	pager := layout.NewPager(st.pages, st.pageH)
 	st.anchors = map[string]float64{}
 	st.headings = nil
@@ -962,6 +1007,7 @@ func (r *run) slice(st *objState) {
 	pager.Close()
 	st.buckets = pager.Pages
 	st.sections = sections(st.headings)
+	return nil
 }
 
 // svgOptions returns the options for parsing SVG whose own references
@@ -1000,6 +1046,7 @@ func (r *run) svgImage(ld *loader, u string) *svg.Image {
 			r.log.WarnContext(r.ctx, "failed to parse SVG image", failure(u, err)...)
 		} else {
 			im = parsed
+			r.chargeSVG(parsed)
 		}
 	}
 	if !datauri.Is(u) || len(u) < 4096 {
@@ -1019,6 +1066,9 @@ func (r *run) vector(ld *loader, pg *pdf.Page) func(string) func(x, y, w, h floa
 			return nil
 		}
 		return func(x, y, w, h float64) {
+			if !r.chargeSVG(im) {
+				return
+			}
 			im.Draw(r.pdf, pg, x, y, w, h)
 		}
 	}
@@ -1040,6 +1090,9 @@ func (r *run) pdfImage(ld *loader, u string, wPt, hPt float64) *pdf.Image {
 	}
 	img, err := r.pdf.AddImage(res.data, opts)
 	if err != nil {
+		if errors.Is(err, pdf.ErrImageBudget) {
+			r.fail(limitError("decoded image pixels", r.limits().totalPixels))
+		}
 		return nil
 	}
 	return img
@@ -1049,6 +1102,7 @@ func (r *run) pdfImage(ld *loader, u string, wPt, hPt float64) *pdf.Image {
 func (r *run) paint() error {
 	g := r.g
 	r.pdf = pdf.New()
+	r.pdf.SetImageLimits(r.limits().imagePixels, r.limits().totalPixels)
 	r.pdf.SetCompression(!g.NoPDFCompression)
 	r.pdf.SetGrayscale(g.Grayscale)
 
