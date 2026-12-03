@@ -110,6 +110,12 @@ func Item(it layout.Item) string {
 	if it.Deco != nil {
 		writeDeco(&b, it.Deco)
 	}
+	if it.Tag != 0 { // tagged layouts only
+		fmt.Fprintf(&b, " tag=%d", it.Tag)
+		if it.Kind == layout.IText && it.Level == 1 {
+			b.WriteString(" rtl")
+		}
+	}
 	return b.String()
 }
 
@@ -197,6 +203,33 @@ func writeDeco(b *strings.Builder, d *layout.Deco) {
 	if d.Img != "" {
 		fmt.Fprintf(b, " bgimage=%q repeat=%s pos=%q size=%q", short(d.Img), d.Repeat, d.Pos, d.Size)
 	}
+}
+
+// Tags renders the logical structure of a tagged layout, one Tag a line.
+func Tags(tags []layout.Tag) string {
+	var b strings.Builder
+	for i := 1; i < len(tags); i++ {
+		t := tags[i]
+		typ := t.Type
+		if typ == "" {
+			typ = "(group)"
+		}
+		fmt.Fprintf(&b, "# tag %d parent=%d %s", i, t.Parent, typ)
+		if t.Alt != "" {
+			fmt.Fprintf(&b, " alt=%q", t.Alt)
+		}
+		if t.Lang != "" {
+			fmt.Fprintf(&b, " lang=%q", t.Lang)
+		}
+		if t.Scope != "" {
+			b.WriteString(" scope=" + t.Scope)
+		}
+		if t.RowSpan > 1 || t.ColSpan > 1 {
+			fmt.Fprintf(&b, " span=%dx%d", t.RowSpan, t.ColSpan)
+		}
+		b.WriteByte('\n')
+	}
+	return b.String()
 }
 
 func short(u string) string {
