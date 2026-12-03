@@ -69,11 +69,14 @@ func MatchMediaAttr(q string, o Options) bool {
 	return false
 }
 
+// mediaScreen is the default media type.
+const mediaScreen = "screen"
+
 func mediaType(o Options) string {
 	if m := ascii.ToLower(o.Media); m != "" {
 		return m
 	}
-	return "screen"
+	return mediaScreen
 }
 
 type mediaQuery struct {
