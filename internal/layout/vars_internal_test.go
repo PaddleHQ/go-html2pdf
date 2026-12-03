@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/css"
+	"github.com/PaddleHQ/go-html2pdf/internal/dom"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -201,4 +202,26 @@ func TestVarLayout(t *testing.T) {
 	require.Len(t, bs, 1, "blue boxes")
 	assert.InDelta(t, 400, bs[0].W, 0.01, "blue box w")
 	find(t, r, "B")
+}
+
+// TestImagesSeesVariables checks that the prefetch walk resolves var() the
+// way layout does, so background images named through custom properties
+// are prefetched, each under its own ancestor's value.
+func TestImagesSeesVariables(t *testing.T) {
+	doc := dom.Parse(`<html><body>
+		<div class="a"><div class="bg"></div></div>
+		<div class="b"><div class="bg"></div></div>
+		<div class="bg" style="--img: url(c.png)"></div>
+		<div class="none"><div class="bg"></div></div></body></html>`)
+	cas := css.NewCascade()
+	cas.Add(css.DefaultUA(), css.OriginUA)
+	cas.Add(css.Parse(`.a { --img: url(a.png) } .b { --img: url(b.png) }
+		.bg { height: 10px; background: var(--img) }`, css.Options{}), css.OriginAuthor)
+	got := strings.Join(images(doc, cas), " ")
+	assert.Equal(t, "a.png b.png c.png", got, "Images")
+}
+
+func images(doc *dom.Node, cas *css.Cascade) []string {
+	im, _ := Resources(doc, Config{Cascade: cas})
+	return im
 }
