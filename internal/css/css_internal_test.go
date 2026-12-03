@@ -2,9 +2,13 @@ package css
 
 import (
 	"fmt"
+	"math/rand"
 	"sort"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/PaddleHQ/go-html2pdf/internal/dom"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -254,6 +258,138 @@ func TestDeclarationsAndValues(t *testing.T) {
 	}
 }
 
+const fixture = `<html id=h><body id=body>
+<div id=d1 class="a b" lang="en-US" data-x="foo bar">
+  <p id=p1 class=a>one<b id=b1>b</b></p>
+  <p id=p2>two <span id=s1 class=b>s</span><a id=a1 href="http://x/y.pdf">l</a><a id=a2>n</a></p>
+  <ul id=u1><li id=l1>1</li><li id=l2 class=sel>2</li><li id=l3>3</li><li id=l4>4</li></ul>
+  <p id=p3></p>
+</div>
+<div id=d2><input id=i1 type=checkbox checked><input id=i2 type=TEXT disabled><span id=s2 class="x:y">x</span></div>
+</body></html>`
+
+// matchIDs returns the ids of the fixture elements a selector matches.
+func matchIDs(t *testing.T, doc *dom.Node, sel string) string {
+	t.Helper()
+	c := NewCascade()
+	c.Add(Parse(sel+" { -x-test: yes }", Options{}), OriginAuthor)
+	var ids []string
+	doc.Walk(func(n *dom.Node) bool {
+		if n.Type == dom.ElementNode && n.ID() != "" && c.Compute(n)["-x-test"] == "yes" {
+			ids = append(ids, n.ID())
+		}
+		return true
+	})
+	return strings.Join(ids, " ")
+}
+
+func TestSelectors(t *testing.T) {
+	doc := dom.Parse(fixture)
+	const all = "h body d1 p1 b1 p2 s1 a1 a2 u1 l1 l2 l3 l4 p3 d2 i1 i2 s2"
+	tests := []struct{ sel, want string }{
+		{"*", all},
+		{"p", "p1 p2 p3"},
+		{"P", "p1 p2 p3"},
+		{"UL LI", "l1 l2 l3 l4"},
+		{".a", "d1 p1"},
+		{".A", ""},
+		{"p.a", "p1"},
+		{".a.b", "d1"},
+		{".b.a", "d1"},
+		{"#p2", "p2"},
+		{"#P2", ""},
+		{"div#d1.a", "d1"},
+		{"p#d1", ""},
+		{"#p1#p2", ""},
+		{`.x\:y`, "s2"},
+		{`.x\3a y`, "s2"},
+
+		{"[lang]", "d1"},
+		{"[LANG]", "d1"},
+		{"p[class]", "p1"},
+		{`[data-x="foo bar"]`, "d1"},
+		{`[data-x='foo bar']`, "d1"},
+		{"[data-x=foo]", ""},
+		{"[data-x~=bar]", "d1"},
+		{"[data-x~=ba]", ""},
+		{"[lang|=en]", "d1"},
+		{"[lang|=e]", ""},
+		{"[href^=http]", "a1"},
+		{`[href$=".pdf"]`, "a1"},
+		{`[href*="x/y"]`, "a1"},
+		{`[href*="X/Y"]`, ""},
+		{`[href*="X/Y" i]`, "a1"},
+		{`[data-x="FOO BAR"i]`, "d1"},
+		{"[type=text]", "i2"},
+		{`[ type = "checkbox" ]`, "i1"},
+		{`[class="x:y"]`, "s2"},
+		{"input[type][disabled]", "i2"},
+
+		{"div p", "p1 p2 p3"},
+		{"body p", "p1 p2 p3"},
+		{"html body div ul li", "l1 l2 l3 l4"},
+		{"body > p", ""},
+		{"div > p", "p1 p2 p3"},
+		{"div>p", "p1 p2 p3"},
+		{"div span", "s1 s2"},
+		{"#d1 > p > span", "s1"},
+		{"#d1 > span", ""},
+		{"div *", "p1 b1 p2 s1 a1 a2 u1 l1 l2 l3 l4 p3 i1 i2 s2"},
+		{"p + p", "p2"},
+		{"p+ul", "u1"},
+		{"p ~ p", "p2 p3"},
+		{"li.sel ~ li", "l3 l4"},
+		{"li.sel + li", "l3"},
+		{"p + ul > li.sel", "l2"},
+		{"div p ~ ul li + li", "l2 l3 l4"},
+		{"p.a, #s1", "p1 s1"},
+		{" p.a\n,\t#s1 ", "p1 s1"},
+
+		{"li:first-child", "l1"},
+		{"li:last-child", "l4"},
+		{":only-child", "h b1"},
+		{"li:nth-child(odd)", "l1 l3"},
+		{"li:nth-child(EVEN)", "l2 l4"},
+		{"li:nth-child(2n+1)", "l1 l3"},
+		{"li:nth-child( 2n + 1 )", "l1 l3"},
+		{"li:nth-child(n+3)", "l3 l4"},
+		{"li:nth-child(-n+2)", "l1 l2"},
+		{"li:nth-child(3)", "l3"},
+		{"li:nth-child(n)", "l1 l2 l3 l4"},
+		{"li:nth-child(0)", ""},
+		{"li:nth-child(3n)", "l3"},
+		{"li:nth-last-child(1)", "l4"},
+		{"li:nth-last-child(2n)", "l1 l3"},
+		{"p:first-of-type", "p1"},
+		{"p:last-of-type", "p3"},
+		{"p:nth-of-type(2)", "p2"},
+		{"a:nth-of-type(2)", "a2"},
+		{"p:nth-last-of-type(1)", "p3"},
+		{"span:first-of-type", "s1 s2"},
+		{"ul:only-of-type", "u1"},
+		{"p:not(.a)", "p2 p3"},
+		{"li:not(:first-child)", "l2 l3 l4"},
+		{"li:not(.sel):not(:last-child)", "l1 l3"},
+		{"div :not(li):not(p)", "b1 s1 a1 a2 u1 i1 i2 s2"},
+		{":root", "h"},
+		{"p:empty", "p3"},
+		{":link", "a1"},
+		{"a:any-link", "a1"},
+		{":checked", "i1"},
+		{":disabled", "i2"},
+		{"input:enabled", "i1"},
+		{"a:hover", ""},
+		{"a:visited", ""},
+		{"a:active", ""},
+		{":focus", ""},
+		{":target", ""},
+		{"a:not(:hover)", "a1 a2"},
+	}
+	for _, tt := range tests {
+		assert.Equal(t, tt.want, matchIDs(t, doc, tt.sel), "%q matched", tt.sel)
+	}
+}
+
 func TestInvalidSelectorsDropRule(t *testing.T) {
 	for _, sel := range []string{
 		"p:unknown", "p::first-line", "p:first-letter", "p::selection", "p >", "> p", "p..a", "p[", "p[a=]",
@@ -366,6 +502,224 @@ func TestSheetNewlines(t *testing.T) {
 	}
 }
 
+// computeT parses html, applies the author sheet and returns the cascaded
+// style of the element with id "t".
+func computeT(t *testing.T, html, author string) map[string]string {
+	t.Helper()
+	c := NewCascade()
+	c.Add(DefaultUA(), OriginUA)
+	c.Add(Parse(author, Options{Media: "screen", ViewportWidth: 800}), OriginAuthor)
+	return c.Compute(findID(t, dom.Parse(html), "t"))
+}
+
+func findID(t *testing.T, doc *dom.Node, id string) *dom.Node {
+	t.Helper()
+	var found *dom.Node
+	doc.Walk(func(n *dom.Node) bool {
+		if found == nil && n.Type == dom.ElementNode && n.ID() == id {
+			found = n
+		}
+		return found == nil
+	})
+	require.NotNil(t, found, "no element with id %q", id)
+	return found
+}
+
+func TestCascade(t *testing.T) {
+	tests := []struct {
+		name, html, css, prop, want string
+	}{
+		{"source order", `<p id=t>`, `p{color:red} p{color:blue}`, "color", "blue"},
+		{"id beats type", `<p id=t>`, `#t{color:red} p{color:blue}`, "color", "red"},
+		{"class beats type", `<p id=t class=c>`, `.c{color:red} p{color:blue}`, "color", "red"},
+		{"id beats classes", `<p id=t class="c d">`, `#t{color:red} p.c.d{color:blue}`, "color", "red"},
+		{"two types beat one", `<div><p id=t></div>`, `div p{color:red} p{color:blue}`, "color", "red"},
+		{"later declaration in rule", `<p id=t>`, `p{color:red; color:blue}`, "color", "blue"},
+		{"legacy display in rule", `<p id=t>`, `p{display:-webkit-box; display:flex}`, LegacyDisplay, "-webkit-box"},
+		{"legacy display across rules", `<p id=t>`, `#t{display:-webkit-box} p{display:block} p{display:flex}`, LegacyDisplay, "-webkit-box"},
+		{"legacy display overridden", `<p id=t>`, `p{display:-webkit-box; display:block; display:flex}`, LegacyDisplay, "block"},
+		{"legacy display not settable", `<p id=t>`, `p{-html2pdf-legacy-display:table}`, LegacyDisplay, "block"},
+		{"important beats specificity", `<p id=t>`, `p{color:red !important} #t{color:blue}`, "color", "red"},
+		{"important specificity", `<p id=t>`, `#t{color:red !important} p{color:blue !important}`, "color", "red"},
+		{"important in same rule", `<p id=t>`, `p{color:red !important; color:blue}`, "color", "red"},
+		{"inline beats id", `<p id=t style="color: GREEN">`, `#t{color:red}`, "color", "green"},
+		{"author important beats inline", `<p id=t style="color:green">`, `p{color:red!important}`, "color", "red"},
+		{"inline important beats author important", `<p id=t style="color:green !important">`, `#t{color:red!important}`, "color", "green"},
+		{"inline shorthand", `<p id=t style="margin: 0 auto">`, ``, "margin-left", "auto"},
+		{"inline shorthand overrides longhand", `<p id=t style="margin: 0">`, `#t{margin-top:5px}`, "margin-top", "0"},
+		{"longhand after shorthand", `<p id=t>`, `p{margin:0; margin-top:5px}`, "margin-top", "5px"},
+		{"shorthand after longhand", `<p id=t>`, `p{margin-top:5px; margin:0}`, "margin-top", "0"},
+		{"ua default", `<p id=t>`, ``, "margin-top", "1em"},
+		{"author beats ua", `<p id=t>`, `*{margin-top:0}`, "margin-top", "0"},
+		{"inherit passed through", `<p id=t>`, `p{color:INHERIT; display:initial}`, "color", "inherit"},
+		{"initial passed through", `<p id=t>`, `p{color:INHERIT; display:initial}`, "display", "initial"},
+		{"undeclared absent", `<p id=t>`, `p{color:red}`, "width", ""},
+		{"invalid shorthand keeps earlier", `<p id=t>`, `p{margin:1px; margin: 1px 2px 3px 4px 5px}`, "margin-top", "1px"},
+
+		{"nowrap", `<table><tr><td id=t nowrap>`, ``, "white-space", "nowrap"},
+		{"table border width", `<table id=t border=3>`, ``, "border-left-width", "3px"},
+		{"table border style", `<table id=t border=3>`, ``, "border-top-style", "solid"},
+		{"table border valueless", `<table id=t border>`, ``, "border-top-width", "1px"},
+		{"table border zero", `<table id=t border=0>`, ``, "border-top-width", ""},
+		{"cell border", `<table border=3><tr><td id=t>`, ``, "border-bottom-width", "1px"},
+		{"cell border style", `<table border=3><thead><tr><th id=t>`, ``, "border-bottom-style", "solid"},
+		{"cell border color", `<table border=3><tr><td id=t>`, ``, "border-right-color", "gray"},
+		{"cell no border", `<table><tr><td id=t>`, ``, "border-bottom-width", ""},
+		{"nested table cell ignores outer border", `<table border=1><tr><td><table><tr><td id=t>`, ``, "border-top-style", ""},
+		{"cellspacing", `<table id=t cellspacing=0>`, ``, "border-spacing", "0px"},
+		{"cellpadding", `<table cellpadding=7><tr><td id=t>`, ``, "padding-left", "7px"},
+		{"cellpadding default", `<table><tr><td id=t>`, ``, "padding-left", "1px"},
+		{"colspan is not style", `<table><tr><td id=t colspan=2 rowspan=3>`, ``, "colspan", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, computeT(t, tt.html, tt.css)[tt.prop], "%s", tt.prop)
+		})
+	}
+}
+
+func TestCascadeOrigins(t *testing.T) {
+	type sheet struct {
+		css    string
+		origin Origin
+	}
+	tests := []struct {
+		name   string
+		html   string
+		sheets []sheet
+		prop   string
+		want   string
+	}{
+		{"author beats user", `<p id=t>`, []sheet{{`p{color:blue}`, OriginAuthor}, {`#t{color:red}`, OriginUser}}, "color", "blue"},
+		{"user beats ua", `<p id=t>`, []sheet{{`#t{color:red}`, OriginUA}, {`p{color:blue}`, OriginUser}}, "color", "blue"},
+		{"hint beats user", `<table id=t cellspacing=5>`, []sheet{{`#t{border-spacing:0}`, OriginUser}}, "border-spacing", "5px"},
+		{"author beats hint", `<table id=t cellspacing=5>`, []sheet{{`table{border-spacing:1px}`, OriginAuthor}}, "border-spacing", "1px"},
+		{
+			"user important beats author important", `<p id=t style="color:green!important">`,
+			[]sheet{{`p{color:red!important}`, OriginUser}, {`#t{color:blue!important}`, OriginAuthor}},
+			"color", "red",
+		},
+		{
+			"author important beats user normal", `<p id=t>`,
+			[]sheet{{`p{color:blue!important}`, OriginAuthor}, {`#t{color:red}`, OriginUser}},
+			"color", "blue",
+		},
+		{"later sheet wins tie", `<p id=t>`, []sheet{{`p{color:red}`, OriginAuthor}, {`p{color:blue}`, OriginAuthor}}, "color", "blue"},
+		{"earlier sheet wins on specificity", `<p id=t>`, []sheet{{`#t{color:red}`, OriginAuthor}, {`p{color:blue}`, OriginAuthor}}, "color", "red"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := NewCascade()
+			for _, s := range tt.sheets {
+				c.Add(Parse(s.css, Options{}), s.origin)
+			}
+			assert.Equal(t, tt.want, c.Compute(findID(t, dom.Parse(tt.html), "t"))[tt.prop], "%s", tt.prop)
+		})
+	}
+}
+
+func TestComputeNonElement(t *testing.T) {
+	c := NewCascade()
+	c.Add(DefaultUA(), OriginUA)
+	c.Add(nil, OriginAuthor)
+	m := c.Compute(dom.NewText("x"))
+	assert.NotNil(t, m, "Compute(text)")
+	assert.Empty(t, m, "Compute(text)")
+	m = c.Compute(nil)
+	assert.NotNil(t, m, "Compute(nil)")
+	assert.Empty(t, m, "Compute(nil)")
+	assert.Nil(t, c.ComputePseudo(dom.NewText("x"), "before"), "ComputePseudo(text)")
+}
+
+func TestInlineBaseURL(t *testing.T) {
+	doc := dom.Parse(`<p id=t style="background: url(img/a.png)">`)
+	c := NewCascade()
+	c.SetBaseURL("http://ex.com/dir/page.html")
+	assert.Equal(t, `url("http://ex.com/dir/img/a.png")`, c.Compute(findID(t, doc, "t"))["background-image"])
+}
+
+func TestComputePseudo(t *testing.T) {
+	doc := dom.Parse(`<p id=t class=c>x</p><q id=q>y</q><div id=d></div>`)
+	c := NewCascade()
+	c.Add(DefaultUA(), OriginUA)
+	c.Add(Parse(`
+		p::before { content: "a"; color: red }
+		p.c:before { content: "b" }
+		#t::before { color: blue }
+		p:after { color: red }
+		div:first-child::after { content: "no" }
+		div:last-child::after { content: 'yes' !important; margin: 1px }
+		div::after { content: "later" }
+		p::first-line { color: green }
+	`, Options{}), OriginAuthor)
+	p, q, d := findID(t, doc, "t"), findID(t, doc, "q"), findID(t, doc, "d")
+
+	assert.Equal(t, map[string]string{"content": `"b"`, "color": "blue"}, c.ComputePseudo(p, "before"), "p::before")
+	assert.Nil(t, c.ComputePseudo(p, "after"), "p::after without content")
+	assert.Nil(t, c.ComputePseudo(p, "first-line"), "unsupported pseudo")
+	assert.Equal(t, `"“"`, c.ComputePseudo(q, "before")["content"], "q::before content")
+	assert.Equal(t, `"”"`, c.ComputePseudo(q, "after")["content"], "q::after content")
+	assert.Nil(t, c.ComputePseudo(d, "before"), "div::before")
+	after := c.ComputePseudo(d, "after")
+	assert.Equal(t, `"yes"`, after["content"], "div::after content")
+	assert.Equal(t, "1px", after["margin-top"], "div::after margin-top")
+	// Pseudo-element rules must not leak into the element itself.
+	assert.Empty(t, c.Compute(p)["color"], "p color")
+}
+
+func TestSheetParsing(t *testing.T) {
+	tests := []struct {
+		name, css, prop, want string
+	}{
+		{"comments", `/* a { */ p /* x */ { /* y */ color /* z */ : red /* } */ } /* unterminated`, "color", "red"},
+		{"comment marker in string", `p { content: "/* not a comment */"; color: red }`, "content", `"/* not a comment */"`},
+		{"comment marker in url", `p { background-image: url(http://x/*.png); color: red } /* c */`, "background-image", `url("http://x/*.png")`},
+		{"string with braces", `p { content: "}{;" ; color: red } `, "color", "red"},
+		{"selector string with brace", `p[title="{"] { color: blue } p { color: red }`, "color", "red"},
+		{"cdo cdc", `<!-- p { color: red } -->`, "color", "red"},
+		{"bom", "\xEF\xBB\xBFp { color: red }", "color", "red"},
+		{"unclosed block at eof", `p { color: red`, "color", "red"},
+		{"unclosed string at eof", `p { color: red; content: "abc`, "color", "red"},
+		{"stray close brace", `} p { color: red }`, "color", "red"},
+		{"invalid rule then valid", `p:bogus { color: blue } p { color: red }`, "color", "red"},
+		{"bad declaration recovery", `p { color: red; width: ; 12px; height: 5px;; }`, "height", "5px"},
+		{"garbage statement", `foo bar; baz { color: blue } p { color: red }`, "color", "red"},
+		{"charset", `@charset "utf-8"; p { color: red }`, "color", "red"},
+		{"page skipped", `@page :first { margin: 1cm; @top-left { content: "x" } } p { color: red }`, "color", "red"},
+		{"page not applied", `p { color: red } @page { p { color: blue } }`, "color", "red"},
+		{"keyframes skipped", `@keyframes x { from { color: blue } to { color: green } } p { color: red }`, "color", "red"},
+		{"keyframes body not applied", `p { color: red } @-webkit-keyframes x { p { color: blue } }`, "color", "red"},
+		{"supports skipped", `p { color: red } @supports (display: grid) { p { color: blue } }`, "color", "red"},
+		{"unknown at-rule statement", `@foo bar "x;y" (a;b); p { color: red }`, "color", "red"},
+		{"unknown at-rule block", `@foo { p { color: blue } } p { color: red }`, "color", "red"},
+		{"namespace", `@namespace svg url(http://www.w3.org/2000/svg); p { color: red }`, "color", "red"},
+
+		{"media match", `@media screen { p { color: red } }`, "color", "red"},
+		{"media no match", `p { color: red } @media print { p { color: blue } }`, "color", "red"},
+		{"media uppercase", `@MEDIA SCREEN { p { color: red } }`, "color", "red"},
+		{"media width", `p { color: blue } @media (min-width: 600px) and (max-width: 50em) { p { color: red } }`, "color", "red"},
+		{"media width no match", `p { color: red } @media (max-width: 600px) { p { color: blue } }`, "color", "red"},
+		{"media nested", `@media screen { @media (min-width: 100px) { p { color: red } } }`, "color", "red"},
+		{"media nested no match", `p { color: red } @media screen { @media print { p { color: blue } } }`, "color", "red"},
+		{"media nested skip keeps parsing", `@media screen { @media print { p { color: blue } } p { color: red } }`, "color", "red"},
+		{"rules after media", `@media print { p { color: blue } } p { color: red }`, "color", "red"},
+		{"rules after unclosed nested rule", `@media screen { p { color: red }`, "color", "red"},
+		{"media empty block", `@media screen {} p { color: red }`, "color", "red"},
+		{"media garbage in block", `@media screen { foo } p { color: red }`, "color", "red"},
+		{"font-face not a rule", `@font-face { font-family: x; src: url(x.ttf); color: blue } p { color: red }`, "color", "red"},
+		{"selector list", `h1, p, div { color: red }`, "color", "red"},
+		{"important", `p { color: red !important } p { color: blue }`, "color", "red"},
+		{"escaped selector", `\70 { color: red }`, "color", "red"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := NewCascade()
+			c.Add(Parse(tt.css, Options{Media: "screen", ViewportWidth: 800}), OriginAuthor)
+			assert.Equal(t, tt.want, c.Compute(findID(t, dom.Parse(`<p id=t>`), "t"))[tt.prop], "%s", tt.prop)
+		})
+	}
+}
+
 func TestImports(t *testing.T) {
 	s := Parse(`
 		@charset "utf-8";
@@ -433,4 +787,268 @@ func TestFontFaces(t *testing.T) {
 		{Family: "screenonly", MinWeight: 400, MaxWeight: 400, Sources: []string{"http://ex.com/css/s.ttf"}},
 	}
 	assert.Equal(t, want, s.FontFaces)
+}
+
+func TestSheetURLResolution(t *testing.T) {
+	c := NewCascade()
+	c.SetBaseURL("http://page.com/doc/index.html")
+	c.Add(Parse(`p { background: url(../img/bg.png) no-repeat; list-style-image: url( "dot.gif" ) }`,
+		Options{BaseURL: "http://static.com/css/site.css"}), OriginAuthor)
+	m := c.Compute(findID(t, dom.Parse(`<p id=t>`), "t"))
+	assert.Equal(t, `url("http://static.com/img/bg.png")`, m["background-image"], "background-image")
+	assert.Equal(t, `url("http://static.com/css/dot.gif")`, m["list-style-image"], "list-style-image")
+}
+
+func TestDefaultUA(t *testing.T) {
+	ua := DefaultUA()
+	assert.Same(t, ua, DefaultUA(), "DefaultUA is not cached")
+	tests := []struct {
+		html, prop, want string
+	}{
+		{`<div id=t>`, "display", "block"},
+		{`<span id=t>`, "display", ""},
+		{`<title id=t>x</title>`, "display", "none"},
+		{`<p>x<script id=t></script>`, "display", "none"},
+		{`<p>x<style id=t></style>`, "display", "none"},
+		{`<p>x<noscript id=t>`, "display", "block"},
+		{`<div id=t hidden>`, "display", "none"},
+		{`<body id=t>`, "margin-top", "8px"},
+		{`<body id=t>`, "margin-left", "8px"},
+		{`<h1 id=t>`, "font-size", "2em"},
+		{`<h1 id=t>`, "margin-top", "0.67em"},
+		{`<h1 id=t>`, "margin-left", "0"},
+		{`<h1 id=t>`, "font-weight", "bold"},
+		{`<h2 id=t>`, "font-size", "1.5em"},
+		{`<h2 id=t>`, "margin-bottom", "0.83em"},
+		{`<h3 id=t>`, "font-size", "1.17em"},
+		{`<h4 id=t>`, "margin-top", "1.33em"},
+		{`<h5 id=t>`, "font-size", "0.83em"},
+		{`<h6 id=t>`, "font-size", "0.67em"},
+		{`<h6 id=t>`, "margin-top", "2.33em"},
+		{`<p id=t>`, "margin-bottom", "1em"},
+		{`<blockquote id=t>`, "margin-left", "40px"},
+		{`<blockquote id=t>`, "margin-top", "1em"},
+		{`<figure id=t>`, "margin-right", "40px"},
+		{`<pre id=t>`, "white-space", "pre"},
+		{`<pre id=t>`, "font-family", "monospace"},
+		{`<ul id=t>`, "list-style-type", "disc"},
+		{`<ul id=t>`, "padding-left", "40px"},
+		{`<ul id=t>`, "margin-top", "1em"},
+		{`<ol id=t>`, "list-style-type", "decimal"},
+		{`<ul><li><ul id=t>`, "list-style-type", "circle"},
+		{`<ul><li><ul id=t>`, "margin-top", "0"},
+		{`<ol><li><ul><li><ul id=t>`, "list-style-type", "square"},
+		{`<ul><li><ol id=t>`, "list-style-type", "decimal"},
+		{`<ul><li id=t>`, "display", "list-item"},
+		{`<dl><dd id=t>`, "margin-left", "40px"},
+		{`<hr id=t>`, "display", "block"},
+		{`<hr id=t>`, "border-top-width", "1px"},
+		{`<hr id=t>`, "margin-left", "auto"},
+		{`<hr id=t>`, "margin-top", "0.5em"},
+		{`<em id=t>`, "font-style", "italic"},
+		{`<address id=t>`, "font-style", "italic"},
+		{`<strong id=t>`, "font-weight", "bold"},
+		{`<code id=t>`, "font-family", "monospace"},
+		{`<small id=t>`, "font-size", "smaller"},
+		{`<big id=t>`, "font-size", "larger"},
+		{`<sub id=t>`, "vertical-align", "sub"},
+		{`<sup id=t>`, "vertical-align", "super"},
+		{`<sup id=t>`, "font-size", "smaller"},
+		{`<u id=t>`, "text-decoration-line", "underline"},
+		{`<del id=t>`, "text-decoration-line", "line-through"},
+		{`<a id=t href=x>`, "color", "#0000ee"},
+		{`<a id=t href=x>`, "text-decoration-line", "underline"},
+		{`<a id=t>`, "color", ""},
+		{`<center id=t>`, "text-align", "center"},
+		{`<center id=t>`, "display", "block"},
+		{`<mark id=t>`, "background-color", "yellow"},
+		{`<table id=t>`, "display", "table"},
+		{`<table id=t>`, "border-collapse", "separate"},
+		{`<table id=t>`, "border-spacing", "2px"},
+		{`<table id=t>`, "border-top-color", "gray"},
+		{`<table id=t>`, "text-indent", "0"},
+		{`<table><thead id=t>`, "display", "table-header-group"},
+		{`<table><tbody id=t>`, "display", "table-row-group"},
+		{`<table><tbody id=t>`, "vertical-align", "middle"},
+		{`<table><tfoot id=t>`, "display", "table-footer-group"},
+		{`<table><tr id=t>`, "display", "table-row"},
+		{`<table><tr id=t>`, "vertical-align", "inherit"},
+		{`<table><tr><td id=t>`, "display", "table-cell"},
+		{`<table><tr><td id=t>`, "padding-top", "1px"},
+		{`<table><tr><td id=t>`, "vertical-align", "inherit"},
+		{`<table><tr><th id=t>`, "font-weight", "bold"},
+		{`<table><tr><th id=t>`, "text-align", "center"},
+		{`<table><caption id=t>`, "display", "table-caption"},
+		{`<table><caption id=t>`, "text-align", "center"},
+		{`<table><col id=t>`, "display", "table-column"},
+		{`<table><colgroup id=t>`, "display", "table-column-group"},
+		{`<img id=t>`, "display", "inline"},
+		{`<input id=t>`, "display", "inline-block"},
+		{`<input id=t type=hidden>`, "display", "none"},
+		{`<button id=t>`, "display", "inline-block"},
+		{`<select id=t>`, "display", "inline-block"},
+		{`<textarea id=t>`, "display", "inline-block"},
+		{`<fieldset id=t>`, "display", "block"},
+		{`<fieldset id=t>`, "border-top-style", "solid"},
+		{`<fieldset><legend id=t>`, "display", "block"},
+		{`<details><summary id=t>`, "display", "block"},
+		{`<details><p id=t>`, "display", "none"},
+		{`<details open><p id=t>`, "display", "block"},
+		{`<section id=t>`, "display", "block"},
+		{`<figcaption id=t>`, "display", "block"},
+		{`<form id=t>`, "display", "block"},
+	}
+	for _, tt := range tests {
+		assert.Equal(t, tt.want, computeT(t, tt.html, "")[tt.prop], "%s: %s", tt.html, tt.prop)
+	}
+	for _, tag := range []string{"nav", "section", "article", "aside", "header", "footer", "main", "div", "address", "dl", "dt", "menu", "dir", "h3"} {
+		assert.Equal(t, "block", computeT(t, "<"+tag+" id=t>", "")["display"], "%s display", tag)
+	}
+	for _, tag := range []string{"meta", "link", "base"} {
+		doc := dom.Parse("<" + tag + ">")
+		c := NewCascade()
+		c.Add(DefaultUA(), OriginUA)
+		assert.Equal(t, "none", c.Compute(doc.Find(tag))["display"], "%s display", tag)
+	}
+	// Every UA declaration must already be a longhand.
+	for _, r := range DefaultUA().rules {
+		for _, d := range r.decls {
+			_, ok := shorthands[d.Name]
+			assert.False(t, ok, "UA sheet leaks shorthand %s", d.Name)
+		}
+	}
+}
+
+// TestLargeDocument checks that rule indexing keeps the cascade fast for
+// big documents and sheets.
+func TestLargeDocument(t *testing.T) {
+	var html, sheet strings.Builder
+	html.WriteString("<table>")
+	for i := range 2500 {
+		fmt.Fprintf(&html, `<tr class="row r%d"><td class="c%d">a</td><td id="cell%d"><span class=x>b</span></td><td><a href=x>c</a></td></tr>`, i%50, i%7, i)
+	}
+	html.WriteString("</table>")
+	for i := range 5000 {
+		switch i % 4 {
+		case 0:
+			fmt.Fprintf(&sheet, ".r%d td.c%d { color: #%06x }\n", i%50, i%7, i)
+		case 1:
+			fmt.Fprintf(&sheet, "#cell%d > span.x { margin: %dpx }\n", i, i%10)
+		case 2:
+			fmt.Fprintf(&sheet, "div.unused%d p a:link { padding: 1px }\n", i)
+		default:
+			fmt.Fprintf(&sheet, "table tr.r%d:nth-child(odd) td { background: red }\n", i%50)
+		}
+	}
+	doc := dom.Parse(html.String())
+	c := NewCascade()
+	c.Add(DefaultUA(), OriginUA)
+	c.Add(Parse(sheet.String(), Options{}), OriginAuthor)
+	start := time.Now()
+	n, styled := 0, 0
+	doc.Walk(func(e *dom.Node) bool {
+		if e.Type == dom.ElementNode {
+			n++
+			if m := c.Compute(e); m["color"] != "" || m["margin-top"] != "" {
+				styled++
+			}
+		}
+		return true
+	})
+	require.True(t, n >= 10000 && styled != 0, "elements = %d, styled = %d", n, styled)
+	// A guard against quadratic blow-ups, not a benchmark: this takes a few
+	// seconds normally and around ten times longer under the race detector.
+	assert.LessOrEqual(t, time.Since(start), 3*time.Minute, "Compute over %d elements", n)
+}
+
+// TestGarbage feeds truncated and mutated stylesheets through the parser
+// and cascade, checking for termination without panics.
+func TestGarbage(t *testing.T) {
+	seeds := []string{
+		`@charset "utf-8"; @import url("a.css") screen and (min-width: 10px); /* c */
+		 @font-face { font-family: 'F'; src: url(a.ttf) format("truetype"), local(x); font-weight: 700 }
+		 html, body > div.a#b[c~="d" i]:not(.e):nth-child(2n+1)::before { content: "\201C}\"{"; margin: 1px 2px 3px }
+		 @media only screen and (max-width: 50em), print { p + p ~ a:link { font: italic bold 12px/1.5 "A B", serif !important } }
+		 @page :first { margin: 1in } @supports (a: b) { x { y: z } } @unknown foo; <!-- td { background: #fff url(i.png) no-repeat 0 0 / cover } -->
+		 ul li:last-child, [x|=y], [x^='y'], [x$=y], [x*=y] { border: 1px solid rgba(0, 0, 0, .5); list-style: square inside; border-radius: 1px 2px / 3px }`,
+		`}}{{;;@@::[[((""''\\//**<!---->!important`,
+		`a{b:c;d:e!important;f:url(g;h:"i;j:k}l{m:n}@media{o{p:q}}@media x{@media y{@import "z"}}`,
+		`:not(:not(:not(a))) :nth-child(-n+-1) :nth-child(n-) :nth-child(+ +1) [a=b c] [a="b] a\ b \31 23 .\-x #\  {x:\}`,
+	}
+	doc := dom.Parse(fixture)
+	var nodes []*dom.Node
+	doc.Walk(func(n *dom.Node) bool {
+		if n.Type == dom.ElementNode {
+			nodes = append(nodes, n)
+		}
+		return true
+	})
+	// A hang shows up as a go test timeout; panics are reported with the
+	// offending input.
+	run := func(src string) {
+		t.Helper()
+		defer func() {
+			if r := recover(); r != nil {
+				t.Fatalf("panic on %q: %v", src, r)
+			}
+		}()
+		for _, media := range []string{"screen", "print"} {
+			c := NewCascade()
+			c.Add(Parse(src, Options{Media: media, ViewportWidth: 800, BaseURL: "http://x/y/"}), OriginAuthor)
+			for _, n := range nodes {
+				c.Compute(n)
+				c.ComputePseudo(n, "before")
+				c.ComputePseudo(n, "after")
+			}
+		}
+		ParseInline(src, "http://x/y/")
+		matchMedia(src, Options{Media: "screen"})
+		parseSelectorList(src)
+		n := dom.NewElement("p")
+		n.SetAttr("style", src)
+		n.SetAttr("width", src)
+		n.SetAttr("align", src)
+		NewCascade().Compute(n)
+	}
+	rng := rand.New(rand.NewSource(1))
+	const alphabet = "{}()[];:,.#@!\"'\\/*<>+~=|^$- \nanpx0%"
+	for _, seed := range seeds {
+		for i := 0; i <= len(seed); i++ {
+			run(seed[:i])
+		}
+		for i := 0; i < len(seed); i += 5 {
+			run(seed[i:])
+		}
+		for range 300 {
+			b := []byte(seed)
+			for k := rng.Intn(6) + 1; k > 0; k-- {
+				pos := rng.Intn(len(b))
+				switch rng.Intn(3) {
+				case 0:
+					b[pos] = alphabet[rng.Intn(len(alphabet))]
+				case 1:
+					b = append(b[:pos], b[pos+1:]...)
+				default:
+					b = append(b[:pos], append([]byte{alphabet[rng.Intn(len(alphabet))]}, b[pos:]...)...)
+				}
+			}
+			run(string(b))
+		}
+	}
+	for range 500 {
+		b := make([]byte, rng.Intn(120))
+		for j := range b {
+			b[j] = alphabet[rng.Intn(len(alphabet))]
+		}
+		run(string(b))
+	}
+	// Deep nesting must not overflow the stack.
+	run(strings.Repeat("@media screen {", 100000) + "p{color:red}")
+	run(strings.Repeat(":not(", 100000))
+	run(strings.Repeat(":not(", 100000) + "a" + strings.Repeat(")", 100000) + "{color:red}")
+	run("p" + strings.Repeat(",p", 100000) + "{color:red}")
+	run(strings.Repeat("p{color:red}", 100000))
+	run("p{" + strings.Repeat("margin:1px;", 100000))
+	run("(" + strings.Repeat(" (a", 100000))
+	run("p" + strings.Repeat(" > p", 100000) + "{color:red}")
 }
