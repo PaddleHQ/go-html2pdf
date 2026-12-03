@@ -102,3 +102,56 @@ func BenchmarkWriteTo(b *testing.B) {
 	}
 	b.ReportMetric(float64(buf.Len()), "pdf-bytes")
 }
+
+// linkedReport is buildReport with 20 links and 5 outline entries per page,
+// for measuring object streams and encryption, which mostly affect the
+// small non-stream objects.
+func linkedReport() *Document {
+	d := buildReport(nil)
+	for i, p := range d.pages {
+		for l := range 20 {
+			if l%2 == 0 {
+				p.LinkURI(40, 40+float64(l)*14, 200, 12, "https://example.com/customers/"+strconv.Itoa(i*20+l))
+			} else {
+				p.LinkGoTo(40, 40+float64(l)*14, 200, 12, (i+1)%len(d.pages), 40)
+			}
+		}
+		parent := d.AddOutline(nil, "Page "+strconv.Itoa(i+1), i, 0)
+		for s := range 4 {
+			d.AddOutline(parent, "Section "+strconv.Itoa(i+1)+"."+strconv.Itoa(s+1), i, float64(40+s*150))
+		}
+	}
+	return d
+}
+
+// BenchmarkWriteToSecurity measures serialization of linkedReport with
+// object streams and with encryption.
+func BenchmarkWriteToSecurity(b *testing.B) {
+	for _, bc := range []struct {
+		name    string
+		compact bool
+		enc     *Encryption
+	}{
+		{"classic", false, nil},
+		{"compact", true, nil},
+		{"aes256", false, &Encryption{UserPassword: "u"}},
+		{"aes128", false, &Encryption{UserPassword: "u", AES128: true}},
+		{"aes256-compact", true, &Encryption{UserPassword: "u"}},
+	} {
+		b.Run(bc.name, func(b *testing.B) {
+			var buf bytes.Buffer
+			b.ReportAllocs()
+			for b.Loop() {
+				b.StopTimer()
+				d := linkedReport()
+				d.SetObjectStreams(bc.compact)
+				d.SetEncryption(bc.enc)
+				buf.Reset()
+				b.StartTimer()
+				_, err := d.WriteTo(&buf)
+				require.NoError(b, err)
+			}
+			b.ReportMetric(float64(buf.Len()), "pdf-bytes")
+		})
+	}
+}

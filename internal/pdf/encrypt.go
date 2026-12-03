@@ -349,11 +349,15 @@ func r4UserHash(key, id []byte) []byte {
 type objBuf struct {
 	w  *pdfWriter
 	id int
+	// enc is set when the object is written on its own in an encrypted file.
+	// Objects packed into an object stream are protected by encrypting the
+	// whole stream, so their strings stay plain.
+	enc bool
 }
 
 // str returns b as a string token, encrypted when the document is.
 func (o *objBuf) str(b []byte) string {
-	if o.w.enc == nil {
+	if !o.enc {
 		return literal(b)
 	}
 	return hexString(o.w.enc.encrypt(o.id, b))
@@ -361,7 +365,7 @@ func (o *objBuf) str(b []byte) string {
 
 // text is str for a text string (see textString).
 func (o *objBuf) text(s string) string {
-	if o.w.enc == nil {
+	if !o.enc {
 		return textString(s)
 	}
 	return hexString(o.w.enc.encrypt(o.id, textBytes(s)))
@@ -369,7 +373,7 @@ func (o *objBuf) text(s string) string {
 
 // objectWith writes object id with the body returned by build.
 func (w *pdfWriter) objectWith(id int, build func(o *objBuf) string) {
-	w.object(id, build(&objBuf{w: w, id: id}))
+	w.object(id, build(&objBuf{w: w, id: id, enc: w.enc != nil && !w.packs(id)}))
 }
 
 // errPasswordEncoding is returned, followed by the character, for an AES-128
