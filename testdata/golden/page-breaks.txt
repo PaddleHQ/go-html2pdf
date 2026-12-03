@@ -1,0 +1,29 @@
+# page-breaks: width=400 page=200 height=1087.43 overflow=400 background=#00000000
+page 1
+  rect x=0 y=0 w=400 h=60 color=#ccddee
+  text x=0 y=0 w=45.91 h=20 base=13.58 size=14 color=#000000 font=Helvetica "Block 1"
+page 2
+  rect x=0 y=200 w=400 h=60 color=#eeddcc
+  text x=0 y=200 w=161.07 h=20 base=213.58 size=14 color=#000000 font=Helvetica "Forced new page (before)"
+  rect x=0 y=260 w=400 h=60 color=#ddeecc
+  text x=0 y=260 w=121.39 h=20 base=273.58 size=14 color=#000000 font=Helvetica "Break after this one"
+page 3
+  rect x=0 y=400 w=400 h=60 color=#ccddee
+  text x=0 y=400 w=99.61 h=20 base=413.58 size=14 color=#000000 font=Helvetica "Starts page four"
+  rect x=0 y=460 w=400 h=90 color=#ffcccc
+  text x=0 y=460 w=355.63 h=20 base=473.58 size=14 color=#000000 font=Helvetica "Avoid inside, 90px: moves to the next page when it would"
+  text x=0 y=480 w=49.8 h=20 base=493.58 size=14 color=#000000 font=Helvetica "straddle"
+  text x=0 y=550 w=389.89 h=20 base=563.58 size=14 color=#000000 font=Helvetica "A paragraph that straddles a page boundary: line one, line two,"
+  text x=0 y=570 w=385.17 h=20 base=583.58 size=14 color=#000000 font=Helvetica "line three, line four, line five, line six, line seven, line eight, line"
+page 4
+  text x=0 y=600 w=396.09 h=20 base=613.58 size=14 color=#000000 font=Helvetica "nine, line ten, line eleven, line twelve, line thirteen, line fourteen,"
+  text x=0 y=620 w=356.41 h=20 base=633.58 size=14 color=#000000 font=Helvetica "line fifteen, line sixteen, line seventeen, line eighteen, line"
+  text x=0 y=640 w=359.49 h=20 base=653.58 size=14 color=#000000 font=Helvetica "nineteen, line twenty, line twenty-one, line twenty-two, line"
+  text x=0 y=660 w=183.62 h=20 base=673.58 size=14 color=#000000 font=Helvetica "twenty-three, line twenty-four."
+page 5
+  text x=0 y=800 w=233.39 h=20 base=815.37 size=21 color=#000000 font=Helvetica-Bold "Heading on a new page"
+  heading x=0 y=800 w=400 h=20 level=2 "Heading on a new page"
+  rect x=0 y=837.43 w=400 h=250 color=#eeeeee
+  text x=0 y=837.43 w=235.03 h=20 base=851.01 size=14 color=#000000 font=Helvetica "Taller than a page, cannot be avoided"
+page 6
+  rect x=0 y=837.43 w=400 h=250 color=#eeeeee
