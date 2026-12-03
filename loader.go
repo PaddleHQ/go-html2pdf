@@ -671,13 +671,13 @@ func regularFile(f *os.File, err error) (fs.File, error) {
 // Results are cached by URL (without fragment), errors included, and
 // concurrent calls for the same URL share one load.
 func (l *loader) fetch(rawURL string, main bool) *resource {
-	return l.load(cacheKey(rawURL), main, 0)
+	return l.load(cacheKey(rawURL), main, false, 0)
 }
 
 // fetchKind is fetch (with main=false) for a sub-resource of the given kind,
 // which may come from, and is offered to, the shared Cache.
 func (l *loader) fetchKind(rawURL string, kind CacheKind) *resource {
-	return l.load(cacheKey(rawURL), false, kind)
+	return l.load(cacheKey(rawURL), false, false, kind)
 }
 
 // fetchFont is fetchKind for an @font-face source, which is served from
@@ -711,9 +711,11 @@ func cacheKey(rawURL string) string {
 	return rawURL
 }
 
-// load is fetch for a URL without fragment.
+// load is fetch for a URL without fragment. With contain set, a panic while
+// loading becomes the resource's error instead of propagating: prefetch
+// workers run on their own goroutines, where nothing could recover it.
 // kind is the kind of a cacheable sub-resource (see fetchKind), or 0.
-func (l *loader) load(rawURL string, main bool, kind CacheKind) *resource {
+func (l *loader) load(rawURL string, main, contain bool, kind CacheKind) *resource {
 	l.mu.Lock()
 	if e, ok := l.cache[rawURL]; ok {
 		l.mu.Unlock()
@@ -730,11 +732,11 @@ func (l *loader) load(rawURL string, main bool, kind CacheKind) *resource {
 			return
 		}
 		// fetchUncached panicked: settle the entry so that waiters do not
-		// block forever, then let the panic continue.
+		// block forever, then either contain the panic or let it continue.
 		p := recover()
 		e.res = &resource{url: rawURL, err: fmt.Errorf("%w %s: %v", errInternalLoad, rawURL, p)}
 		close(e.done)
-		if p != nil { // nil: runtime.Goexit, which carries on by itself
+		if !contain && p != nil { // nil: runtime.Goexit, which carries on by itself
 			panic(p)
 		}
 	}()
@@ -744,6 +746,98 @@ func (l *loader) load(rawURL string, main bool, kind CacheKind) *resource {
 	}
 	e.res = r
 	return r
+}
+
+// prefetchWorkers bounds the concurrent loads of one prefetch call; 0
+// disables prefetching (tests use that to compare with sequential loading).
+var prefetchWorkers = 6
+
+// prefetch loads sub-resources concurrently into the cache so that the
+// sequential conversion code finds them there. It must only be given URLs
+// that the conversion is certain to fetch with main=false, each with the
+// kind it will be fetched as (fetchKind or fetchFont; 0 for fetch): it makes
+// no request that would not have been made anyway, only makes them sooner.
+// Only http and https URLs are loaded; local files and data URLs are cheap
+// enough to load when needed. Errors are cached like any fetch result and
+// reported by the sequential code, which also does all of the logging.
+//
+// prefetch returns once every load it started has finished.
+func (l *loader) prefetch(reqs []fetchReq) {
+	if prefetchWorkers <= 0 || l.ctx.Err() != nil {
+		return
+	}
+	var todo []fetchReq
+	seen := map[string]bool{}
+	l.mu.Lock()
+	for _, r := range reqs {
+		u := cacheKey(r.url)
+		if seen[u] || !l.prefetchable(u, r.kind) {
+			continue
+		}
+		seen[u] = true
+		if _, ok := l.cache[u]; !ok {
+			todo = append(todo, fetchReq{u, r.kind})
+		}
+	}
+	l.mu.Unlock()
+	if len(todo) < 2 { // nothing to overlap
+		return
+	}
+	l.loadAll(todo)
+}
+
+// prefetchable reports whether prefetch loads URL u, a sub-resource of the
+// given kind: a remote one that is not preloaded.
+func (l *loader) prefetchable(u string, kind CacheKind) bool {
+	return isRemote(u) && (kind != CacheFonts || l.preloaded(u) == nil)
+}
+
+// loadAll loads todo on up to prefetchWorkers goroutines, stopping early
+// when the conversion's context is done, and returns once every load it
+// started has finished.
+func (l *loader) loadAll(todo []fetchReq) {
+	work := make(chan fetchReq)
+	var wg sync.WaitGroup
+	for range min(prefetchWorkers, len(todo)) {
+		wg.Add(1)
+		go func() { //nolint:modernize // waitgroupgo: wg.Go allocates a second closure for every worker
+			defer wg.Done()
+			for r := range work {
+				l.load(r.url, false, true, r.kind)
+			}
+		}()
+	}
+feed:
+	for _, u := range todo {
+		select {
+		case work <- u:
+		case <-l.ctx.Done():
+			break feed // leave the rest to the sequential code
+		}
+	}
+	close(work)
+	wg.Wait()
+}
+
+// fetchReq is a URL to prefetch, with the kind of sub-resource it is (see
+// fetchKind), or 0.
+type fetchReq struct {
+	url  string
+	kind CacheKind
+}
+
+// ofKind returns prefetch requests for URLs of one kind.
+func ofKind(kind CacheKind, urls []string) []fetchReq {
+	reqs := make([]fetchReq, len(urls))
+	for i, u := range urls {
+		reqs[i] = fetchReq{u, kind}
+	}
+	return reqs
+}
+
+func isRemote(u string) bool {
+	scheme, _, ok := strings.Cut(u, ":")
+	return ok && (strings.EqualFold(scheme, schemeHTTP) || strings.EqualFold(scheme, schemeHTTPS))
 }
 
 func (l *loader) fetchUncached(rawURL string, main bool, kind CacheKind) *resource {
