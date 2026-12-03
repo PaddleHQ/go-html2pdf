@@ -13,6 +13,7 @@ import (
 	"github.com/PaddleHQ/go-html2pdf/internal/css"
 	"github.com/PaddleHQ/go-html2pdf/internal/dom"
 	"github.com/PaddleHQ/go-html2pdf/internal/font"
+	"github.com/PaddleHQ/go-html2pdf/internal/pdf"
 )
 
 var (
@@ -340,6 +341,33 @@ func positiveOr(v, def float64) float64 {
 		return def
 	}
 	return v
+}
+
+// Draw renders the image into the rectangle (x, y, w, h) of the page, in
+// the page's current coordinate system. The viewBox is fitted into the
+// rectangle as preserveAspectRatio directs (an image without a viewBox is
+// treated as having one of its intrinsic size), and drawing is clipped to
+// the rectangle unless the root element has overflow="visible". The
+// graphics state is left as it was found.
+func (im *Image) Draw(doc *pdf.Document, pg *pdf.Page, x, y, w, h float64) {
+	if im == nil || im.root == nil || doc == nil || pg == nil || !drawable(x, y, w, h) {
+		return
+	}
+	box := rect{x, y, w, h}
+	d := &drawer{doc: doc, pg: pg}
+	d.save()
+	defer d.restore()
+	if im.clip {
+		pg.ClipRect(x, y, w, h)
+	}
+	d.node(im.root, viewBoxMatrix(im.viewBox, im.aspect, box), 1, 0)
+}
+
+// drawable reports whether (x, y, w, h) is a finite rectangle with a
+// positive size.
+func drawable(x, y, w, h float64) bool {
+	return w > 0 && h > 0 && !math.IsInf(w, 0) && !math.IsInf(h, 0) &&
+		!math.IsNaN(x) && !math.IsNaN(y) && !math.IsInf(x, 0) && !math.IsInf(y, 0)
 }
 
 // overflowVisible reports whether an element that establishes a viewport
