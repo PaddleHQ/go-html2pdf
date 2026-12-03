@@ -37,3 +37,11 @@ func BenchmarkHasRTL(b *testing.B) {
 		HasRTL(s)
 	}
 }
+
+func BenchmarkShape(b *testing.B) {
+	text := []rune(strings.Repeat("السلام عليكم ورحمة الله وبركاته، لا إله إلا الله ", 200))
+	b.ReportAllocs()
+	for b.Loop() {
+		Shape(text, nil)
+	}
+}
