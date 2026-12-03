@@ -77,6 +77,8 @@ type Item struct {
 	On         bool      // ICheck, IField: checked
 	Kern       bool      // IText: apply the face's pair kerning
 	Deco       *Deco
+	// layer is the positioned box (see layers.go) the item belongs to.
+	layer int32
 }
 
 // Painter draws display items onto a PDF page. The caller sets up the
