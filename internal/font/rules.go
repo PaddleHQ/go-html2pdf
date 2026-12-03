@@ -1,0 +1,415 @@
+package font
+
+import (
+	"bytes"
+	"sort"
+	"strings"
+	"sync"
+)
+
+// FaceRule describes a face declared by a CSS @font-face rule: the family
+// it joins, the weights and style it is declared for, and the characters
+// it may be used for. Several rules may declare faces of one family, for
+// instance one per weight and, as Google Fonts serves them, one per subset
+// of Unicode for each weight.
+type FaceRule struct {
+	Family string
+	// MinWeight and MaxWeight are the declared font-weight (a range for a
+	// variable font); 0 means 400.
+	MinWeight, MaxWeight int
+	Italic               bool
+	// Ranges is the unicode-range: inclusive code point ranges. nil means
+	// every character.
+	Ranges [][2]rune
+}
+
+// ruleFace is a face registered for a family by a FaceRule. The rule (and
+// so its unicode-range) belongs to the registration, not to the font data,
+// which several rules may share: each registration decodes a Face of its
+// own.
+type ruleFace struct {
+	rule   FaceRule
+	lo, hi int       // weight range
+	ranges []rr      // sorted and merged; nil means every character
+	ascii  [2]uint64 // which of U+0000 to U+007F the ranges cover
+
+	once sync.Once
+	face *Face
+}
+
+type rr struct{ lo, hi rune }
+
+func newRuleFace(rule FaceRule) *ruleFace {
+	e := &ruleFace{rule: rule, lo: rule.MinWeight, hi: rule.MaxWeight}
+	if e.lo == 0 && e.hi == 0 {
+		e.lo, e.hi = 400, 400
+	}
+	if e.hi < e.lo {
+		e.lo, e.hi = e.hi, e.lo
+	}
+	if rule.Ranges != nil {
+		e.ranges = mergeRanges(rule.Ranges)
+		e.ascii = asciiCoverage(e.ranges)
+	}
+	return e
+}
+
+// mergeRanges returns the valid ranges sorted, with overlapping and
+// adjacent ones merged. It never returns nil: no valid range covers
+// nothing.
+func mergeRanges(ranges [][2]rune) []rr {
+	rs := make([]rr, 0, len(ranges))
+	for _, r := range ranges {
+		if r[0] <= r[1] {
+			rs = append(rs, rr{r[0], r[1]})
+		}
+	}
+	sort.Slice(rs, func(i, j int) bool { return rs[i].lo < rs[j].lo })
+	merged := rs[:0]
+	for _, r := range rs {
+		if n := len(merged); n > 0 && r.lo <= merged[n-1].hi+1 {
+			merged[n-1].hi = max(merged[n-1].hi, r.hi)
+			continue
+		}
+		merged = append(merged, r)
+	}
+	if merged == nil {
+		merged = []rr{} // ranges given, none valid: covers nothing
+	}
+	return merged
+}
+
+// asciiCoverage returns a bit set of the ASCII characters the ranges
+// cover.
+func asciiCoverage(ranges []rr) [2]uint64 {
+	var ascii [2]uint64
+	for _, r := range ranges {
+		for c := max(r.lo, 0); c <= min(r.hi, 0x7F); c++ {
+			ascii[c>>6] |= 1 << (c & 63)
+		}
+	}
+	return ascii
+}
+
+// covers reports whether the rule's unicode-range includes r.
+func (e *ruleFace) covers(r rune) bool {
+	if e.ranges == nil {
+		return true
+	}
+	if uint32(r) < 0x80 {
+		return e.ascii[r>>6]&(1<<(r&63)) != 0
+	}
+	i := sort.Search(len(e.ranges), func(i int) bool { return e.ranges[i].hi >= r })
+	return i < len(e.ranges) && e.ranges[i].lo <= r
+}
+
+// get returns the face, loading it from the first source that yields a
+// usable font the first time it is asked for, or nil if none does.
+func (e *ruleFace) get() *Face {
+	return e.face
+}
+
+// adopt returns a face named after the rule, as the face is known to the
+// document, sharing f's font data.
+func (e *ruleFace) adopt(f *Face) *Face {
+	w := min(max(f.weight, e.lo), e.hi)
+	if e.lo == e.hi {
+		w = e.lo
+	}
+	return &Face{
+		psName: f.psName, family: e.rule.Family, subfamily: f.subfamily,
+		bold: w >= 600, italic: e.rule.Italic, weight: w, width: 5,
+		colorBitmaps: f.colorBitmaps, std: f.std, src: f.src,
+	}
+}
+
+// decodeFace returns the first usable face of a font held in memory.
+func decodeFace(data []byte) (*Face, error) {
+	faces, err := scanReader(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range faces {
+		f.src.data = data
+		if f.load() != nil {
+			return f, nil
+		}
+		if err == nil {
+			err = f.src.err
+		}
+	}
+	if err == nil {
+		err = errNoGlyf
+	}
+	return nil, err
+}
+
+// addRuleFace declares an already loaded face for a rule.
+func (c *Collection) addRuleFace(rule FaceRule, f *Face) {
+	e := newRuleFace(rule)
+	e.once.Do(func() {
+		e.face = e.adopt(f)
+	})
+	c.addRule(e)
+}
+
+func (c *Collection) addRule(e *ruleFace) {
+	key := strings.ToLower(e.rule.Family)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.rules == nil {
+		c.rules = map[string][]*ruleFace{}
+	}
+	if _, ok := c.rules[key]; !ok {
+		c.ruleFamilies = append(c.ruleFamilies, key)
+	}
+	c.rules[key] = append(c.rules[key], e)
+	c.reset()
+}
+
+// reset drops the cached decisions after the set of fonts changed; c.mu
+// must be held.
+func (c *Collection) reset() {
+	c.gen++
+	c.cands = nil
+}
+
+// cand is a face that may draw text in a family: an installed or added
+// face, or a face declared by a rule.
+type cand struct {
+	f    *Face
+	rule *ruleFace
+}
+
+func (k cand) covers(r rune) bool { return k.rule == nil || k.rule.covers(r) }
+
+func (k cand) face() *Face {
+	if k.rule != nil {
+		return k.rule.get()
+	}
+	if k.f.usable() {
+		return k.f
+	}
+	return nil
+}
+
+type candKey struct {
+	name   string
+	weight int
+	italic bool
+}
+
+// candidates returns the faces of one family name of a font-family list
+// (lower case) in order of preference for the style: the faces declared
+// for it by rules or, without any, the added or installed faces of the
+// family (or of the first family a generic name or alias group resolves
+// to). The slice must not be modified.
+func (c *Collection) candidates(name string, weight int, italic bool) []cand {
+	k := candKey{name, weight, italic}
+	c.mu.RLock()
+	cs, ok := c.cands[k]
+	rules := c.rules[name]
+	gen := c.gen
+	c.mu.RUnlock()
+	if ok {
+		return cs
+	}
+	if len(rules) > 0 {
+		cs = rankRules(rules, weight, italic)
+	} else {
+		cs = c.installed(name, weight, italic)
+	}
+	c.storeCands(k, cs, gen)
+	return cs
+}
+
+// storeCands caches a decision unless the set of fonts changed since gen was
+// read.
+func (c *Collection) storeCands(k candKey, cs []cand, gen uint64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.gen != gen {
+		return
+	}
+	if c.cands == nil {
+		c.cands = map[candKey][]cand{}
+	}
+	c.cands[k] = cs
+}
+
+// installed returns the added or system faces for a family name, by style.
+func (c *Collection) installed(name string, weight int, italic bool) []cand {
+	names := []string{name}
+	if list, ok := genericFamilies[name]; ok {
+		names = list
+	} else if g := aliasesOf(name); g != nil {
+		names = append(names, g...)
+	}
+	for _, n := range names {
+		faces := byStyle(c.lookup(n), weight, italic)
+		var cs []cand
+		for _, f := range faces {
+			if f.usable() {
+				cs = append(cs, cand{f: f})
+			}
+		}
+		if len(cs) > 0 {
+			return cs
+		}
+	}
+	return nil
+}
+
+// rankRules orders a family's rule faces as CSS font matching prefers
+// them: the requested style first, then by the CSS weight matching order,
+// and among faces with the same descriptors the last declared first.
+func rankRules(rules []*ruleFace, weight int, italic bool) []cand {
+	type ranked struct {
+		e          *ruleFace
+		style, wd  int
+		declaredAt int
+	}
+	rs := make([]ranked, len(rules))
+	for i, e := range rules {
+		s := 0
+		if e.rule.Italic != italic {
+			s = 1
+		}
+		rs[i] = ranked{e, s, weightDistance(e.lo, e.hi, weight), i}
+	}
+	sort.SliceStable(rs, func(i, j int) bool {
+		a, b := rs[i], rs[j]
+		if a.style != b.style {
+			return a.style < b.style
+		}
+		if a.wd != b.wd {
+			return a.wd < b.wd
+		}
+		return a.declaredAt > b.declaredAt
+	})
+	cs := make([]cand, len(rs))
+	for i, r := range rs {
+		cs[i] = cand{rule: r.e}
+	}
+	return cs
+}
+
+// weightDistance ranks a face declared for weights lo to hi for a request
+// of weight w by the CSS Fonts weight matching rules (lower is better): a
+// face covering w is best; for w from 400 to 500, heavier weights up to 500
+// come next, then lighter ones, then heavier ones; below 400, lighter
+// weights before heavier ones; above 500, heavier before lighter.
+func weightDistance(lo, hi, w int) int {
+	switch {
+	case lo <= w && w <= hi:
+		return 0
+	case w >= 400 && w <= 500:
+		return normalWeightDistance(lo, hi, w)
+	case w < 400:
+		if hi < w {
+			return w - hi
+		}
+		return 1000 + lo - w
+	default:
+		if lo > w {
+			return lo - w
+		}
+		return 1000 + w - hi
+	}
+}
+
+// normalWeightDistance is weightDistance for a request of weight w from
+// 400 to 500 that the face does not cover: heavier weights up to 500 come
+// first, then lighter ones, then heavier ones.
+func normalWeightDistance(lo, hi, w int) int {
+	switch {
+	case lo > w && lo <= 500:
+		return lo - w
+	case hi < w:
+		return 1000 + w - hi
+	default:
+		return 2000 + lo - w
+	}
+}
+
+// Selection chooses the faces that draw text for one CSS font-family list
+// in one style. It is not safe for concurrent use.
+type Selection struct {
+	c        *Collection
+	families []string // lower case, trimmed, without empty names
+	weight   int
+	italic   bool
+
+	primary *Face
+	// first is set when no face precedes primary in the order FaceFor
+	// tries faces, so that primary draws every character it covers.
+	first bool
+	prule *ruleFace // the rule that declared primary, if it has a unicode-range
+}
+
+// Select returns the selection for a CSS font-family list (in priority
+// order, case-insensitive, generic names allowed), a weight from 1 to 1000
+// (400 normal, 700 bold) and a style.
+func (c *Collection) Select(families []string, weight int, italic bool) *Selection {
+	s := &Selection{c: c, weight: weight, italic: italic}
+	s.families = normalizeFamilies(families)
+	s.primary, s.prule, s.first = c.primary(s.families, weight, italic)
+	if s.prule != nil && s.prule.ranges == nil {
+		s.prule = nil
+	}
+	return s
+}
+
+// normalizeFamilies returns the family names in lower case and trimmed,
+// without empty ones.
+func normalizeFamilies(families []string) []string {
+	var names []string
+	for _, name := range families {
+		if name = strings.ToLower(strings.TrimSpace(name)); name != "" {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// Weight returns the requested weight.
+func (s *Selection) Weight() int { return s.weight }
+
+// Italic reports whether italic was requested.
+func (s *Selection) Italic() bool { return s.italic }
+
+// Primary returns the first available font: the face that would draw a
+// space, whose metrics set the line height. It is never nil.
+func (s *Selection) Primary() *Face { return s.primary }
+
+// primary returns the first available font for a family list: the first
+// face whose unicode-range includes the space and that loads, as CSS
+// defines it, and the rule that declared it. Without one it falls back to
+// the default sans-serif family, then to a standard font. first reports
+// whether no face of the list was passed over to find it.
+func (c *Collection) primary(families []string, weight int, italic bool) (f *Face, rule *ruleFace, first bool) {
+	std := ""
+	first = true
+	for _, name := range families {
+		for _, k := range c.candidates(name, weight, italic) {
+			if k.covers(' ') {
+				if f := k.face(); f != nil {
+					return f, k.rule, first
+				}
+			}
+			first = false
+		}
+		if std == "" {
+			std = standardFamilyFor(name)
+		}
+	}
+	for _, k := range c.candidates(familySansSerif, weight, italic) {
+		if f := k.face(); f != nil {
+			return f, nil, first
+		}
+	}
+	if std == "" {
+		std = stdHelvetica
+	}
+	return standardFor(std, weight >= 600, italic), nil, first
+}
