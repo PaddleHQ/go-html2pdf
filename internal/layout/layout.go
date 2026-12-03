@@ -2,6 +2,7 @@ package layout
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/css"
 	"github.com/PaddleHQ/go-html2pdf/internal/dom"
@@ -37,6 +38,12 @@ type Result struct {
 	Err error
 }
 
+type faceKey struct {
+	fam    string
+	weight int
+	italic bool
+}
+
 type absEntry struct {
 	b    *Box
 	x, y float64 // static position
@@ -49,6 +56,7 @@ type ctx struct {
 	abs     []*[]absEntry
 	noBreak int
 	remSize float64
+	faces   map[faceKey]*font.Selection
 	styles  map[styleKey]cachedStyle // see (*ctx).style
 	envs    map[envKey]*varEnv       // interned custom property environments
 	strict  bool                     // a standards-mode document; see lenCtx
@@ -78,7 +86,7 @@ func (c *ctx) tick() bool {
 
 // Layout builds and lays out the box tree of a parsed document.
 func Layout(doc *dom.Node, cfg Config) *Result {
-	c := &ctx{cfg: cfg, remSize: 16, strict: standardsMode(doc)}
+	c := &ctx{cfg: cfg, remSize: 16, faces: map[faceKey]*font.Selection{}, strict: standardsMode(doc)}
 	res := &Result{}
 	root := c.buildRoot(doc)
 	if c.err != nil {
@@ -170,6 +178,80 @@ func (c *ctx) extent(res *Result) {
 	}
 }
 
+// ---- text helpers ----
+
+// sel returns the font selection for the style's font-family list,
+// weight and style.
+func (c *ctx) sel(st *Style) *font.Selection {
+	k := faceKey{strings.Join(st.Family, ","), st.FontWeight(), st.Italic}
+	if s, ok := c.faces[k]; ok {
+		return s
+	}
+	s := c.cfg.Fonts.Select(st.Family, k.weight, st.Italic)
+	c.faces[k] = s
+	return s
+}
+
+// face returns the style's first available font, which sets the line
+// metrics and draws spaces.
+func (c *ctx) face(st *Style) *font.Face { return c.sel(st).Primary() }
+
+// faceFor returns the face used to draw r: the first face of the
+// font-family list (and unicode-range) with a glyph for it, else another
+// font that has one, else the primary face, which draws it as .notdef.
+func (c *ctx) faceFor(sel *font.Selection, r rune) *font.Face {
+	if f := sel.FaceFor(r); f != nil {
+		return f
+	}
+	return sel.Primary()
+}
+
+// metrics returns the ascent and descent of a line of text in the style,
+// including half-leading, and the resulting line height.
+func (c *ctx) metrics(st *Style) (asc, desc, lh float64) {
+	f := c.face(st)
+	a := f.Ascent() * st.FontSize / 1000
+	d := f.Descent() * st.FontSize / 1000
+	switch st.LH.Kind {
+	case 1:
+		lh = st.LH.V * st.FontSize
+	case 2:
+		lh = st.LH.V
+	default:
+		lh = a + d + f.LineGap()*st.FontSize/1000
+	}
+	half := (lh - a - d) / 2
+	return a + half, d + half, lh
+}
+
+// measureText returns the width of s drawn in face f in the style's size
+// and spacing, with pair kerning if kern is set.
+func measureText(st *Style, f *font.Face, s string, kern bool) float64 {
+	w := 0.0
+	if !kern {
+		for _, r := range s {
+			w += f.Advance(r)*st.FontSize/1000 + st.LetterSp
+			if r == ' ' {
+				w += st.WordSp
+			}
+		}
+		return w
+	}
+	k, prev := 0.0, uint16(0)
+	for i, r := range s {
+		g := f.GlyphID(r)
+		w += f.GlyphAdvance(g)*st.FontSize/1000 + st.LetterSp
+		if r == ' ' {
+			w += st.WordSp
+		}
+		if i > 0 {
+			k += f.Kern(prev, g)
+		}
+		prev = g
+	}
+	return w + k*st.FontSize/1000
+}
+
 func (c *ctx) shift(from, to int, dx, dy float64) {
 	if dx == 0 && dy == 0 {
 		return
@@ -177,6 +259,7 @@ func (c *ctx) shift(from, to int, dx, dy float64) {
 	for i := from; i < to && i < len(c.items); i++ {
 		c.items[i].X += dx
 		c.items[i].Y += dy
+		c.items[i].Base += dy
 	}
 }
 
@@ -489,7 +572,12 @@ func (l *blockLayout) open() {
 // content lays out the content and sets its height.
 func (l *blockLayout) content() {
 	c, b := l.c, l.b
-	l.ch = c.layoutKids(b, l.contentX, l.contentY, l.w)
+	switch {
+	case b.InlineKids:
+		l.ch = c.layoutInline(b, l.contentX, l.contentY, l.w)
+	default:
+		l.ch = c.layoutKids(b, l.contentX, l.contentY, l.w)
+	}
 }
 
 // close ends the box's block formatting context: the box grows to contain
