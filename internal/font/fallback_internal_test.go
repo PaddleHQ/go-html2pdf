@@ -1,10 +1,12 @@
 package font
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestScript(t *testing.T) {
@@ -32,6 +34,51 @@ func TestScriptFamilies(t *testing.T) {
 	for _, l := range [][]string{chineseFamilies, japaneseFamilies, koreanFamilies, fallbackFamilies} {
 		for _, f := range l {
 			assert.Equal(t, strings.ToLower(f), f, "family %q is not lower case", f)
+		}
+	}
+}
+
+// With system CJK fonts installed, CJK text falls back to a CJK font of the
+// matching language and weight, the same one every time, and missing
+// characters are cached as such.
+func TestCJKSystemFallback(t *testing.T) {
+	c := NewCollection()
+	cases := []struct {
+		r     rune
+		lists []string
+	}{{'中', chineseFamilies}, {'あ', japaneseFamilies}, {'한', koreanFamilies}}
+	for _, tc := range cases {
+		f := c.Fallback(tc.r, 400, false)
+		if f == nil {
+			t.Logf("no system font covers %U", tc.r)
+			continue
+		}
+		// A font preferred for the script wins whenever one is installed.
+		for _, fam := range tc.lists {
+			if fs := installedFonts().byFamily[fam]; len(fs) > 0 && fs[0].Has(tc.r) {
+				assert.True(t, strings.ToLower(f.Family()) == fam || slices.Contains(tc.lists[:slices.Index(tc.lists, fam)], strings.ToLower(f.Family())),
+					"%U => %s, but preferred family %q has it", tc.r, f.Family(), fam)
+				break
+			}
+		}
+		b := c.Fallback(tc.r, 700, false)
+		require.NotNil(t, b, "bold fallback for %U", tc.r)
+		require.True(t, b.Has(tc.r), "bold fallback for %U = %v", tc.r, b)
+		assert.Same(t, f, NewCollection().Fallback(tc.r, 400, false), "fallback for %U differs between collections", tc.r)
+		t.Logf("%U => %s (outlines %v), bold %s", tc.r, f.PostScriptName(), f.Outlines(), b.PostScriptName())
+	}
+	// The negative result is cached for the process.
+	if c.Fallback(0x10FFFD, 400, false) == nil {
+		installedFonts().mu.RLock()
+		f, ok := installedFonts().fallbacks[fallbackKey{0x10FFFD, 400, false}]
+		installedFonts().mu.RUnlock()
+		assert.True(t, ok, "missing rune not cached")
+		assert.Nil(t, f, "missing rune not cached")
+	}
+	// Color bitmap fonts (whose glyphs a PDF cannot show) are skipped.
+	for _, f := range installedFonts().faces {
+		if f.colorBitmaps {
+			assert.NotSame(t, f, c.Fallback(0x1F600, 400, false), "fallback chose the color bitmap font %s", f.PostScriptName())
 		}
 	}
 }

@@ -205,6 +205,7 @@ func TestSyntheticStyles(t *testing.T) {
 	assert.Nil(t, c.Fallback(0x4E2D, 400, false), "Fallback found a CJK glyph in an empty collection")
 	assert.Same(t, Standard("Helvetica-Bold"), c.Fallback(0x20AC, 700, false), "Fallback(€)")
 	assert.Error(t, c.AddData([]byte("not a font at all"), "", 400, false), "AddData accepted garbage")
+	assert.Error(t, c.AddData(buildSFNT(map[string][]byte{tagCFF: {1}, "head": make([]byte, 54)}), "", 400, false), "AddData accepted a font without glyf")
 }
 
 func TestSyntheticSubset(t *testing.T) {
@@ -212,12 +213,13 @@ func TestSyntheticSubset(t *testing.T) {
 	c := NewEmptyCollection()
 	require.NoError(t, c.AddData(data, "", 400, false))
 	f := c.Match([]string{"Testy"}, 400, false)
-	sub, err := f.Subset(map[uint16]bool{2: true}) // composite 'B' pulls in glyph 1
+	prog, err := f.Subset([]uint16{2}) // composite 'B' pulls in glyph 1
 	require.NoError(t, err)
-	checkSubset(t, f, sub, []uint16{0, 1, 2}, []uint16{})
-	sub, err = f.Subset(map[uint16]bool{4: true, 1: true, 99: true})
+	assert.Equal(t, OutlineTrueType, prog.Format)
+	checkSubset(t, f, prog.Data, []uint16{0, 1, 2}, []uint16{})
+	prog, err = f.Subset([]uint16{4, 1, 99})
 	require.NoError(t, err)
-	checkSubset(t, f, sub, []uint16{0, 1}, []uint16{2, 3, 4})
+	checkSubset(t, f, prog.Data, []uint16{0, 1}, []uint16{2, 3, 4})
 }
 
 // checkSubset re-parses a subset and verifies structure, checksums, advances
@@ -536,13 +538,13 @@ func TestCollectionFile(t *testing.T) {
 	for _, r := range "Héllo" {
 		used[f.GlyphID(r)] = true
 	}
-	sub, err := f.Subset(used)
+	prog, err := f.Subset(gidList(used))
 	require.NoError(t, err)
 	kept := make([]uint16, 0, len(used))
 	for g := range used {
 		kept = append(kept, g)
 	}
-	checkSubset(t, f, sub, kept, nil)
+	checkSubset(t, f, prog.Data, kept, nil)
 }
 
 func TestSubsetArial(t *testing.T) {
@@ -559,8 +561,9 @@ func TestSubsetArial(t *testing.T) {
 		used[g] = true
 		kept = append(kept, g)
 	}
-	sub, err := f.Subset(used)
+	prog, err := f.Subset(gidList(used))
 	require.NoError(t, err)
+	sub := prog.Data
 	orig, _ := os.ReadFile(arialPath)
 	assert.LessOrEqual(t, len(sub), len(orig)/4, "subset is %d bytes of %d", len(sub), len(orig))
 	t.Logf("Arial subset: %d of %d bytes", len(sub), len(orig))
