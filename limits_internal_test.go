@@ -1,8 +1,14 @@
 package html2pdf
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/binary"
 	"fmt"
+	"hash/crc32"
+	"image"
+	"image/png"
 	"io"
 	"math"
 	"net"
@@ -84,6 +90,172 @@ func TestPanicContained(t *testing.T) {
 		assert.Fail(t, "runtime.Goexit was swallowed: the conversion returned")
 	default:
 	}
+}
+
+func dataURI(mime string, data []byte) string {
+	return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data)
+}
+
+// pngHeader returns a PNG that declares w×h pixels but holds almost no data.
+func pngHeader(w, h uint32) []byte {
+	var b bytes.Buffer
+	b.WriteString("\x89PNG\r\n\x1a\n")
+	chunk := func(typ string, data []byte) {
+		_ = binary.Write(&b, binary.BigEndian, uint32(len(data)))
+		b.WriteString(typ)
+		b.Write(data)
+		_ = binary.Write(&b, binary.BigEndian, crc32.ChecksumIEEE(append([]byte(typ), data...)))
+	}
+	ihdr := make([]byte, 13)
+	binary.BigEndian.PutUint32(ihdr[0:], w)
+	binary.BigEndian.PutUint32(ihdr[4:], h)
+	ihdr[8], ihdr[9] = 8, 6 // 8-bit RGBA
+	chunk("IHDR", ihdr)
+	chunk("IDAT", []byte{0x78, 0x9c, 0x03, 0x00, 0x00, 0x00, 0x00, 0x01})
+	chunk("IEND", nil)
+	return b.Bytes()
+}
+
+func grayPNG(w, h int) []byte {
+	var b bytes.Buffer
+	_ = png.Encode(&b, image.NewGray(image.Rect(0, 0, w, h)))
+	return b.Bytes()
+}
+
+// useBomb is an SVG whose <use> references fan out ten ways per level
+// over a path of segs segments.
+func useBomb(levels, segs int) string {
+	var sb strings.Builder
+	sb.WriteString("<svg width=100 height=100><defs><path id=a0 d='M0 0" + strings.Repeat(" L1 1", segs) + "'/>")
+	for i := 1; i <= levels; i++ {
+		fmt.Fprintf(&sb, "<g id=a%d>%s</g>", i, strings.Repeat(fmt.Sprintf("<use href='#a%d'/>", i-1), 10))
+	}
+	fmt.Fprintf(&sb, "</defs><use href='#a%d'/></svg>", levels)
+	return sb.String()
+}
+
+// Hostile documents finish quickly, with a PDF or with ErrLimitExceeded.
+// Without the limits each case hangs, crashes or uses gigabytes.
+//
+// "Quickly" is at most 30s, or a hundred times the conversion of a benign
+// 1000-paragraph document measured in the same process, whichever is
+// longer: the race detector with coverage slows conversions fifty-fold or
+// more (deep nesting most), and more when every package's tests run at once.
+func TestHostileInputs(t *testing.T) {
+	benign := strings.Repeat("<p>Paragraph with <b>bold</b> text.</p>", 1000)
+	baseline := time.Duration(math.MaxInt64)
+	for range 2 {
+		start := time.Now()
+		_, err := FromHTML(benign)
+		require.NoError(t, err)
+		baseline = min(baseline, time.Since(start))
+	}
+	bound := max(30*time.Second, 100*baseline)
+	rep := strings.Repeat
+	nest := func(open, end string, n int, mid string) string {
+		return rep(open, n) + mid + rep(end, n)
+	}
+	cases := []struct {
+		name    string
+		html    string
+		opts    []Option
+		limit   bool  // the typed limit error is expected
+		maxMB   int64 // bound on bytes allocated, in MB (0: not checked)
+		withTOC bool
+	}{
+		{name: "nested divs", html: nest("<div>", "</div>", 10000, "x")},
+		{name: "nested lists", html: nest("<ul><li>", "</li></ul>", 1500, "x")},
+		{name: "unclosed formatting", html: rep("<b><i><u>", 10000) + "x"},
+		{name: "unclosed tables", html: rep("<table><tr><td>", 1500) + "x"},
+		{name: "descendant selector backtracking", html: "<style>p div div div div div div div div{color:red}</style>" +
+			nest("<div>", "</div>", 400, "x")},
+		{name: "deep @media", html: "<style>" + nest("@media all{", "}", 50000, "p{color:red}") + "</style><p>x"},
+		{name: "deep :not", html: "<style>" + nest(":not(", ")", 50000, "p") + "{color:red}</style><p>x"},
+		{name: "huge colspan", html: "<table><tr><td colspan=1000000000>x<td rowspan=1000000000>y</table>"},
+		{name: "many colspans", html: "<table><tr>" + rep("<td colspan=1000>x", 3000) + "</table>", maxMB: 400},
+		{name: "many rowspans", html: "<table>" + rep("<tr>"+rep("<td rowspan=65534>x", 20), 300) + "</table>", maxMB: 600},
+		{name: "giant lengths", html: "<div style='width:1e300px;padding:1e300px;letter-spacing:1e300px;font-size:1e300px'>hi</div>", limit: true},
+		{name: "NaN lengths", html: "<div style='width:calc(1e308px*10);font-size:calc(0px/0)'>x</div>"},
+		{name: "1e9px tall", html: "<div style='height:1e9px'>x</div>", limit: true, maxMB: 50},
+		{name: "huge line height", html: "<p style='line-height:1e7px'>" + rep("a ", 100) + "</p>", limit: true},
+		{name: "page breaks", html: rep("<p style='page-break-before:always'>x</p>", 2000), opts: []Option{MaxPages(500)}, limit: true},
+		{name: "copies", html: "<p>x", opts: []Option{Copies(1000000)}, limit: true},
+		{name: "list numbering", html: "<ol start=9223372036854775807 type=a><li>a<li>b</ol><ol start=-2147483648 type=i><li>c</ol>"},
+		{name: "many floats", html: rep("<div style='float:left;width:1px;height:1px'></div>", 20000)},
+		{name: "big TOC", html: rep("<h1>Heading</h1>", 2000), withTOC: true},
+		{name: "box budget", html: rep("<p>x</p>", 5000), opts: []Option{MaxBoxes(1000)}, limit: true},
+		{name: "svg use cycles", html: "<svg><g id=a><use href='#a'/></g><use id=b href='#c'/><use id=c href='#b'/></svg>"},
+		{name: "svg deep groups", html: "<svg>" + nest("<g>", "</g>", 50000, "<rect width=1 height=1/>") + "</svg>"},
+		{name: "png declaring 16000x16000", html: "<img width=10 src='" + dataURI("image/png", pngHeader(16000, 16000)) + "'>", maxMB: 100},
+		{
+			name: "image budget", html: rep("<img width=5 src='"+dataURI("image/png", grayPNG(40, 40))+"'>", 1) +
+				"<img width=5 src='" + dataURI("image/png", grayPNG(41, 40)) + "'>",
+			opts: []Option{MaxTotalImagePixels(2000)}, limit: true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			d := New(append([]Option{Quiet(true)}, tc.opts...)...)
+			d.AddHTML(tc.html)
+			if tc.withTOC {
+				d.AddTOC()
+			}
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			start := time.Now()
+			data, err := d.Bytes()
+			elapsed := time.Since(start)
+			runtime.ReadMemStats(&after)
+			switch {
+			case tc.limit:
+				assert.ErrorIs(t, err, ErrLimitExceeded)
+			case err != nil:
+				assert.NoError(t, err)
+			default:
+				pdfPages(t, data)
+			}
+			assert.LessOrEqual(t, elapsed, bound, "bound is 100 x %v for a benign document", baseline)
+			if tc.maxMB > 0 {
+				mb := int64(after.TotalAlloc-before.TotalAlloc) >> 20
+				assert.LessOrEqual(t, mb, tc.maxMB, "allocated MB")
+			}
+		})
+	}
+}
+
+// Many SVG images, or one drawn many times, are stopped by the document's
+// SVG budget (each image is bounded by its own budget in package svg).
+func TestSVGBudget(t *testing.T) {
+	old := maxSVGWork
+	maxSVGWork = 1000000
+	t.Cleanup(func() { maxSVGWork = old })
+	svg := "<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'>" + strings.Repeat("<rect width='1' height='1'/>", 1000) + "</svg>"
+	img := "<img width=10 height=10 src='" + dataURI("image/svg+xml", []byte(svg)) + "'>"
+	_, err := FromHTML(strings.Repeat(img, 20))
+	require.NoError(t, err, "within budget")
+	for name, html := range map[string]string{
+		"one image drawn often": strings.Repeat(img, 100),
+		"inline use fan-outs":   strings.Repeat(useBomb(3, 100), 20),
+	} {
+		start := time.Now()
+		_, err = FromHTML(html)
+		assert.ErrorIs(t, err, ErrLimitExceeded, name)
+		assert.LessOrEqual(t, time.Since(start), 30*time.Second, "%s: duration", name)
+	}
+}
+
+// An image above MaxImagePixels is left out like a broken image.
+func TestMaxImagePixels(t *testing.T) {
+	html := "<img src='" + dataURI("image/png", grayPNG(20, 20)) + "'>"
+	has := func(opts ...Option) bool {
+		d := New(opts...)
+		d.AddHTML(html)
+		data, err := d.Bytes()
+		require.NoError(t, err)
+		return bytes.Contains(data, []byte("/Subtype /Image"))
+	}
+	assert.True(t, has(), "image missing with the default limit")
+	assert.False(t, has(MaxImagePixels(399)), "image kept above MaxImagePixels")
 }
 
 // A long layout stops promptly when its context expires or is canceled.
