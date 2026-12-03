@@ -1,9 +1,17 @@
 package svg
 
 import (
+	"bytes"
 	"fmt"
+	"image/png"
 	"math"
+	"math/rand"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/css"
@@ -174,6 +182,9 @@ func TestIsSVG(t *testing.T) {
 	} {
 		assert.Equal(t, want, IsSVG([]byte(in)), "IsSVG(%q)", in)
 	}
+	for name, src := range fixtures {
+		assert.True(t, IsSVG([]byte(src)), "fixture %s not recognized", name)
+	}
 }
 
 func TestParseErrors(t *testing.T) {
@@ -191,7 +202,11 @@ func TestParseErrors(t *testing.T) {
 	for _, src := range []string{`<svg/>`, `<svg viewBox="0 0 0 0"><rect width="1" height="1"/></svg>`, `<svg display="none"><rect width="1" height="1"/></svg>`} {
 		im := mustParse(t, src)
 		assert.Nil(t, im.root, "%s: has content", src)
+		doc := pdf.New()
+		im.Draw(doc, doc.AddPage(10, 10), 0, 0, 10, 10)
 	}
+	var nilImage *Image
+	nilImage.Draw(nil, nil, 0, 0, 1, 1)
 }
 
 func TestUseAndDefs(t *testing.T) {
@@ -248,6 +263,8 @@ func TestUseExpansionIsBounded(t *testing.T) {
 	b.WriteString(`</defs><use href="#l40"/></svg>`)
 	im := mustParse(t, b.String())
 	assert.LessOrEqual(t, im.nodes, maxNodes+100, "render tree nodes")
+	doc := pdf.New()
+	im.Draw(doc, doc.AddPage(100, 100), 0, 0, 100, 100)
 }
 
 func TestStylePrecedence(t *testing.T) {
@@ -838,4 +855,412 @@ func TestTextLayout(t *testing.T) {
 		assert.InDelta(t, w.spacing, g.spacing, 1e-9, "run %d spacing", i)
 	}
 	assert.InDelta(t, textWidth(font.Standard("Times-Italic"), 10, "it", 0)+4, got[8].width, 1e-6, "letter-spaced width")
+}
+
+// pageContent returns the content stream of the first page of an
+// uncompressed document.
+func pageContent(t testing.TB, doc *pdf.Document) string {
+	t.Helper()
+	var buf bytes.Buffer
+	_, err := doc.WriteTo(&buf)
+	require.NoError(t, err)
+	return pageContentOf(t, buf.String())
+}
+
+// pageContentOf returns the content stream of the first page of an
+// uncompressed PDF.
+func pageContentOf(t testing.TB, s string) string {
+	t.Helper()
+	i := strings.Index(s, "stream\n1 0 0 -1 0 ")
+	require.GreaterOrEqual(t, i, 0, "no page content stream")
+	s = s[i+len("stream\n"):]
+	return s[strings.Index(s, "\n")+1 : strings.Index(s, "\nendstream")]
+}
+
+func TestDrawContent(t *testing.T) {
+	im := mustParse(t, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">
+  <rect x="1" y="1" width="8" height="8" fill="#f00" stroke="#00f" stroke-width="2"/>
+  <g transform="scale(2 1)" opacity=".5"><path d="M0 0L2 2" fill="none" stroke="#000" stroke-dasharray="1 2" stroke-dashoffset="-1"/></g>
+  <path d="M0 5H10" fill="none" stroke="#000" stroke-width="2"/>
+</svg>`)
+	doc := pdf.New()
+	doc.SetCompression(false)
+	pg := doc.AddPage(200, 200)
+	pg.SetFillColor(0, 1, 0)
+	im.Draw(doc, pg, 10, 10, 100, 100)
+	pg.SetFillColor(0, 1, 0) // unchanged as far as the page is concerned: nothing emitted
+	pg.FillRect(0, 0, 1, 1)
+	got := pageContent(t, doc)
+	want := `0 1 0 rg
+q
+10 10 100 100 re W n
+1 0 0 rg
+20 20 m
+100 20 l
+100 100 l
+20 100 l
+h
+f
+0 0 1 RG
+20 w
+0 J
+0 j
+4 M
+[] 0 d
+20 20 m
+100 20 l
+100 100 l
+20 100 l
+h
+S
+0 G
+/GS1 gs
+q
+20 0 0 10 10 10 cm
+1 w
+[1 2] 2 d
+0 0 m
+2 2 l
+S
+Q
+/GS2 gs
+10 60 m
+110 60 l
+S
+Q
+0 0 1 1 re f
+`
+	assert.Equal(t, want, got, "content")
+}
+
+func TestDrawGroupOpacityIsComposited(t *testing.T) {
+	im := mustParse(t, `<svg viewBox="0 0 10 10"><g opacity=".5">
+  <rect width="8" height="8" fill="#f00"/><rect x="2" y="2" width="8" height="8" fill="#00f"/></g></svg>`)
+	doc := pdf.New()
+	doc.SetCompression(false)
+	pg := doc.AddPage(100, 100)
+	im.Draw(doc, pg, 0, 0, 10, 10)
+	var buf bytes.Buffer
+	_, err := doc.WriteTo(&buf)
+	require.NoError(t, err)
+	out := buf.String()
+	assert.Contains(t, out, "/Group << /Type /Group /S /Transparency", "the children form a transparency group")
+	assert.Contains(t, pageContentOf(t, out), "/Im1 Do", "the group is painted on the page")
+	assert.NotContains(t, pageContentOf(t, out), "1 0 0 rg", "the children are not drawn on the page itself")
+	assert.Contains(t, out, "/ca 0.5", "the group is painted with its opacity")
+}
+
+func TestDrawSingleObjectOpacityIsNotGrouped(t *testing.T) {
+	im := mustParse(t, `<svg viewBox="0 0 10 10"><g opacity=".5"><rect width="8" height="8" fill="#f00"/></g></svg>`)
+	doc := pdf.New()
+	doc.SetCompression(false)
+	pg := doc.AddPage(100, 100)
+	im.Draw(doc, pg, 0, 0, 10, 10)
+	var buf bytes.Buffer
+	_, err := doc.WriteTo(&buf)
+	require.NoError(t, err)
+	assert.NotContains(t, buf.String(), "/Subtype /Form", "one painted object needs no group")
+}
+
+func TestDrawDeepRenderTree(t *testing.T) {
+	leafNode := &node{m: identity, opacity: 1, leaf: &shapeLeaf{
+		paintOps: paintOps{fill: paint{c: css.Color{R: 1, A: 1}}},
+		path:     rectPath(0, 0, 10, 10, 0, 0),
+	}}
+	root := leafNode
+	for range 3 * maxDepth {
+		root = &node{m: identity, opacity: 1, kids: []*node{root}}
+	}
+	im := &Image{Width: 10, Height: 10, root: root, viewBox: rect{0, 0, 10, 10}, aspect: parseAspect("")}
+	doc := pdf.New()
+	doc.SetCompression(false)
+	pg := doc.AddPage(100, 100)
+	im.Draw(doc, pg, 0, 0, 10, 10)
+	assert.Contains(t, pageContent(t, doc), "1 0 0 rg", "content below the old depth cap is drawn")
+}
+
+func TestDrawLeavesStateBalanced(t *testing.T) {
+	for _, name := range fixtureNames {
+		im := mustParse(t, fixtures[name])
+		doc := pdf.New()
+		doc.SetCompression(false)
+		pg := doc.AddPage(300, 300)
+		im.Draw(doc, pg, 10, 10, 200, 150)
+		pg.FillRect(0, 0, 1, 1)
+		content := pageContent(t, doc)
+		depth := 0
+		for line := range strings.SplitSeq(content, "\n") {
+			switch {
+			case line == "q":
+				depth++
+			case line == "Q":
+				depth--
+			case strings.HasPrefix(line, "q "): // DrawImage: "q ... cm /Im1 Do Q"
+				assert.True(t, strings.HasSuffix(line, " Q"), "%s: unbalanced inline save: %s", name, line)
+			}
+			require.GreaterOrEqual(t, depth, 0, "%s: restore without save", name)
+		}
+		assert.Equal(t, 0, depth, "%s: unbalanced saves", name)
+		assert.True(t, strings.HasPrefix(content, "q\n10 10 200 150 re W n\n") && strings.HasSuffix(content, "Q\n0 0 1 1 re f\n"), "%s: drawing is not wrapped in save, clip, restore", name)
+		for _, bad := range []string{"NaN", "Inf", "e+", "e-"} {
+			assert.NotContains(t, content, bad, "%s: content contains %q", name, bad)
+		}
+	}
+}
+
+func TestDrawDegenerateRect(t *testing.T) {
+	im := mustParse(t, fixtures["shapes"])
+	doc := pdf.New()
+	doc.SetCompression(false)
+	pg := doc.AddPage(100, 100)
+	for _, r := range [][4]float64{{0, 0, 0, 10}, {0, 0, 10, -1}, {0, 0, math.NaN(), 10}, {math.Inf(1), 0, 10, 10}, {0, 0, math.Inf(1), 10}, {math.NaN(), 0, 10, 10}} {
+		im.Draw(doc, pg, r[0], r[1], r[2], r[3])
+	}
+	im.Draw(nil, pg, 0, 0, 10, 10)
+	im.Draw(doc, nil, 0, 0, 10, 10)
+	assert.Empty(t, strings.TrimSpace(pageContent(t, doc)), "degenerate rectangles produced output")
+}
+
+func TestOverflowVisible(t *testing.T) {
+	const body = `><circle cx="5" cy="5" r="20"/></svg>`
+	for src, wantClip := range map[string]bool{
+		`<svg viewBox="0 0 10 10"` + body:                           true,
+		`<svg viewBox="0 0 10 10" overflow="visible"` + body:        false,
+		`<svg viewBox="0 0 10 10" style="overflow: visible"` + body: false,
+		`<svg viewBox="0 0 10 10" overflow="hidden"` + body:         true,
+	} {
+		doc := pdf.New()
+		doc.SetCompression(false)
+		pg := doc.AddPage(100, 100)
+		mustParse(t, src).Draw(doc, pg, 10, 10, 50, 50)
+		assert.Equal(t, wantClip, strings.Contains(pageContent(t, doc), "10 10 50 50 re W n"), "%s: clipped", src)
+	}
+}
+
+// nasty holds inputs that have tripped up SVG renderers.
+var nasty = []string{
+	`<svg viewBox="0 0 1 02"width="1e308">`,
+	`<svg viewBox="0 0 1e308 1e-308" height="1e300"><rect width="1" height="1"/></svg>`,
+	`<svg viewBox="0 0 -1 -1"><rect width="1" height="1"/></svg>`,
+	`<svg viewBox="0 0 1e308 1e308" width="1e308" height="1e-320"><rect width="1e308" height="1e308" stroke="red" stroke-width="1e308"/></svg>`,
+	`<svg><path d="M 1e308 1e308 L -1e308 -1e308 A 1e308 1e308 1e308 1 1 0 0 Z" stroke="red"/></svg>`,
+	`<svg><path d="M0 0A1e-300 1e-300 0 0 1 1 1A1e300 1e-300 45 1 0 5 5"/></svg>`,
+	`<svg><path d="M0 0a"/><path d="M"/><path d="MZ"/><path d="M0 0zzzzL"/><path d="m1 1 1"/><path/></svg>`,
+	`<svg><g transform="scale(1e308) scale(1e308)"><rect width="1" height="1"/></g></svg>`,
+	`<svg><g transform="matrix(0 0 0 0 0 0)"><rect width="1" height="1"/></g><rect transform="rotate(" width="1" height="1"/></svg>`,
+	`<svg><rect width="10" height="10" rx="-5" ry="1e308" stroke="red" stroke-dasharray="1e308 1e308" stroke-dashoffset="-1e308"/></svg>`,
+	`<svg><rect width="10" height="10" stroke="red" stroke-dasharray="1e-320" stroke-miterlimit="0" stroke-width="-1"/></svg>`,
+	`<svg><linearGradient id="g" href="#g"><stop offset="nan"/></linearGradient><rect width="1" height="1" fill="url(#g)"/></svg>`,
+	`<svg><linearGradient id="g" gradientTransform="scale(0)"><stop/><stop offset="1"/></linearGradient><rect width="1" height="1" fill="url(#g)"/></svg>`,
+	`<svg><radialGradient id="g" r="0" fx="1e308" fr="5"><stop/><stop offset="1" stop-opacity="0"/></radialGradient><rect width="1" height="1" fill="url(#g)" stroke="url(#g)"/></svg>`,
+	`<svg><radialGradient id="g" r="1e308" cx="-1e308"><stop/><stop offset="1" stop-opacity="0"/></radialGradient><rect width="1" height="1" fill="url(#g)" stroke="url(#g)"/></svg>`,
+	`<svg><clipPath id="c"><rect width="1" height="1" clip-path="url(#c)"/><use href="#u"/></clipPath><g id="u" clip-path="url(#c)"><rect width="1" height="1"/></g></svg>`,
+	`<svg><clipPath id="c" clipPathUnits="objectBoundingBox"><rect width="1" height="1"/></clipPath><line x2="5" stroke="red" clip-path="url(#c)"/></svg>`,
+	`<svg><use href="#s" width="-1" height="0"/><symbol id="s" viewBox="0 0 0 0"><use href="#s"/></symbol></svg>`,
+	`<svg id="r"><use href="#r"/><svg><use href="#r"/></svg></svg>`,
+	`<svg><text x="nan" y="1e308" font-size="1e308" dx="a b c" letter-spacing="1e308">text<tspan font-size="-5">x</tspan><tspan><tspan><tspan/></tspan></tspan></text></svg>`,
+	`<svg><text font-size="10" stroke="red" fill="url(#none)" transform="skewX(90)">` + "\x00�\U0001F600 emoji ́" + `</text></svg>`,
+	`<svg><style>*{fill:url(</style><style>@media{{{{</style><rect style="fill:;;;:;stroke:" width="1" height="1"/></svg>`,
+	`<svg><rect width="1" height="1" fill="url(" stroke="url(#" opacity="nan" fill-opacity="1e308"/></svg>`,
+	`<svg><svg><svg><svg width="0"><rect width="1" height="1"/></svg></svg></svg><svg viewBox="1 2 3"/></svg>`,
+	`<svg><switch/><switch><switch><g/></switch></switch><a/><g/><defs><rect width="1" height="1"/></defs></svg>`,
+	`<svg preserveAspectRatio="xMidYMid slice slice slice" viewBox="0,0,,10"><circle r="1"/></svg>`,
+	`<svg width="100%" height="100%" viewBox="0 0 10 1e-300"><circle r="1"/></svg>`,
+	`<svg><polygon points="0,0 1e308,1e308 -1e308,5 nan"/><polyline points="1"/><polyline points="1 2"/><line stroke="red"/></svg>`,
+	`<svg><rect width="1" height="1" transform="` + strings.Repeat("rotate(1) ", 5000) + `"/></svg>`,
+	`<svg>` + strings.Repeat("<g>", 3000) + `<rect width="1" height="1"/>` + strings.Repeat("</g>", 3000) + `</svg>`,
+	`<svg>` + strings.Repeat(`<svg x="1">`, 600) + `<rect width="1" height="1"/>`,
+	`<svg><text>` + strings.Repeat("<tspan>", 3000) + `x</text></svg>`,
+	`<svg><path d="` + strings.Repeat("M0 0A5 5 0 1 1 1 1", 20000) + `"/></svg>`,
+}
+
+// exercise parses src and, when that succeeds, draws it in several ways. It
+// must never panic or hang whatever the input.
+func exercise(t testing.TB, src []byte, o Options) {
+	im, err := ParseBytes(src, o)
+	if err != nil {
+		return
+	}
+	require.True(t, im.Width > 0 && im.Height > 0 && !math.IsInf(im.Width, 0) && !math.IsInf(im.Height, 0), "intrinsic size %v x %v for %q", im.Width, im.Height, truncate(src))
+	doc := pdf.New()
+	pg := doc.AddPage(200, 200)
+	im.Draw(doc, pg, 10, 10, 100, 80)
+	pg.Transform(0.5, 0.2, -0.3, 2, 5, 5)
+	im.Draw(doc, pg, -10, -10, 1e-3, 1e6)
+	_, err = doc.WriteTo(discard{})
+	require.NoError(t, err, "WriteTo for %q", truncate(src))
+}
+
+type discard struct{}
+
+func (discard) Write(p []byte) (int, error) { return len(p), nil }
+
+func truncate(b []byte) string {
+	if len(b) > 300 {
+		return string(b[:300]) + "..."
+	}
+	return string(b)
+}
+
+func TestRobustness(t *testing.T) {
+	for _, src := range nasty {
+		exercise(t, []byte(src), testOptions)
+	}
+
+	// A DOM built by hand can be deeper than anything the parser produces.
+	root := dom.NewElement("svg")
+	cur := root
+	for range 100000 {
+		g := dom.NewElement("g")
+		cur.AppendChild(g)
+		cur = g
+	}
+	rect := dom.NewElement("rect")
+	rect.SetAttr("width", "1")
+	rect.SetAttr("height", "1")
+	cur.AppendChild(rect)
+	im, err := Parse(root, testOptions)
+	require.NoError(t, err)
+	assert.Nil(t, im.root, "content below the nesting cap was rendered")
+}
+
+// TestMutations feeds truncated and randomly corrupted fixtures through the
+// whole pipeline.
+func TestMutations(t *testing.T) {
+	rng := rand.New(rand.NewSource(1))
+	alphabet := []byte("<>/=\"' #().,-+%;:&0123456789eEzZmMaAcCxy\x00\xff\n")
+	names := append([]string{}, fixtureNames...)
+	inputs := map[string][]byte{}
+	for _, n := range names {
+		inputs[n] = []byte(fixtures[n])
+	}
+
+	step, mutations := 11, 200
+	if testing.Short() {
+		step, mutations = 41, 40
+	}
+	for _, name := range names {
+		src := inputs[name]
+		for cut := 0; cut < len(src); cut += step {
+			exercise(t, src[:cut], testOptions)
+			exercise(t, src[cut:], testOptions)
+		}
+		for i := 0; i < mutations; i++ {
+			m := append([]byte{}, src...)
+			for k := rng.Intn(4) + 1; k > 0; k-- {
+				pos := rng.Intn(len(m))
+				switch rng.Intn(4) {
+				case 0: // overwrite
+					m[pos] = alphabet[rng.Intn(len(alphabet))]
+				case 1: // delete a span
+					end := min(len(m), pos+rng.Intn(20))
+					m = append(m[:pos], m[end:]...)
+				case 2: // duplicate a span
+					end := min(len(m), pos+rng.Intn(60))
+					m = append(m[:end], append(append([]byte{}, m[pos:end]...), m[end:]...)...)
+				case 3: // swap a number for an extreme one
+					extreme := []string{"1e308", "-1e308", "0", "-0", "1e-320", "NaN", "999999999999", ".", "-"}
+					m = append(m[:pos], append([]byte(extreme[rng.Intn(len(extreme))]), m[pos:]...)...)
+				}
+				if len(m) == 0 {
+					break
+				}
+			}
+			exercise(t, m, testOptions)
+		}
+	}
+}
+
+func FuzzParseBytes(f *testing.F) {
+	for _, n := range fixtureNames {
+		f.Add([]byte(fixtures[n]))
+	}
+	for _, s := range nasty[:20] {
+		f.Add([]byte(s))
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		if len(data) > 1<<16 {
+			return
+		}
+		exercise(t, data, testOptions)
+	})
+}
+
+func TestConcurrentDraw(t *testing.T) {
+	im := mustParse(t, fixtures["gradients"])
+	text := mustParse(t, fixtures["text"])
+	var wg sync.WaitGroup
+	outputs := make([][]byte, 8)
+	for i := range outputs {
+		wg.Go(func() {
+			doc := pdf.New()
+			pg := doc.AddPage(300, 300)
+			im.Draw(doc, pg, 0, 0, 300, 200)
+			text.Draw(doc, pg, 0, 200, 300, 100)
+			var buf bytes.Buffer
+			_, err := doc.WriteTo(&buf)
+			assert.NoError(t, err)
+			outputs[i] = buf.Bytes()
+		})
+	}
+	wg.Wait()
+	for i, out := range outputs {
+		// Only the trailer /ID and offsets could differ, and they do not.
+		assert.Equal(t, outputs[0], out, "output %d differs from output 0", i)
+	}
+}
+
+// TestRasterise renders the first showcase page with the system PDF
+// renderer and checks the probes against its pixels. TestRenderTree checks
+// most of the same probes on every platform.
+func TestRasterise(t *testing.T) {
+	sips, err := exec.LookPath("sips")
+	if err != nil {
+		if runtime.GOOS == "darwin" {
+			t.Fatalf("sips is part of macOS but was not found: %v", err)
+		}
+		t.Skip("sips not available")
+	}
+	data, cells := renderShowcase(t, font.NewEmptyCollection())
+	dir := t.TempDir()
+	pdfPath, pngPath := filepath.Join(dir, "showcase.pdf"), filepath.Join(dir, "showcase.png")
+	require.NoError(t, os.WriteFile(pdfPath, data, 0o644))
+	out, err := exec.CommandContext(t.Context(), sips, "-s", "format", "png", "-Z", "2376", pdfPath, "--out", pngPath).CombinedOutput()
+	require.NoError(t, err, "sips failed: %s", out)
+	f, err := os.Open(pngPath)
+	require.NoError(t, err)
+	defer func() { _ = f.Close() }()
+	img, err := png.Decode(f)
+	require.NoError(t, err)
+	b := img.Bounds()
+	scale := float64(b.Dy()) / 792
+	sizes := map[string][2]float64{
+		"shapes": {240, 160}, "icons": {120, 80}, "paths": {200, 120}, "transforms": {200, 120},
+		"gradients": {300, 200}, "clip": {240, 100},
+	}
+	// at samples the page at a point given in a fixture's user units.
+	at := func(name string, ux, uy float64) (int, int, int) {
+		c, vb := cells[name], sizes[name]
+		s := math.Min(c.w/vb[0], c.h/vb[1])
+		x := c.x + (c.w-vb[0]*s)/2 + ux*s
+		y := c.y + (c.h-vb[1]*s)/2 + uy*s
+		pr, pg, pb, pa := img.At(b.Min.X+int(x*scale), b.Min.Y+int(y*scale)).RGBA()
+		over := func(v uint32) int { return int((v + 0xFFFF - pa) >> 8) }
+		return over(pr), over(pg), over(pb)
+	}
+	// The renderer color-manages DeviceRGB, which shifts saturated colors
+	// noticeably; the probes only tell clearly different colors apart.
+	const tolerance = 100
+	for _, pr := range probes {
+		r, g, bl := at(pr.fixture, pr.x, pr.y)
+		assert.False(t, abs(r-pr.want[0]) > tolerance || abs(g-pr.want[1]) > tolerance || abs(bl-pr.want[2]) > tolerance,
+			"%s (%v, %v) %s: got (%d, %d, %d), want about %v", pr.fixture, pr.x, pr.y, pr.what, r, g, bl, pr.want)
+	}
+}
+
+func abs(v int) int {
+	if v < 0 {
+		return -v
+	}
+	return v
 }
