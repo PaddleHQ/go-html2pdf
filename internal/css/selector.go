@@ -104,6 +104,20 @@ const (
 	specType  = 1
 )
 
+// parseSelectorList parses a comma-separated selector list. Per CSS, one
+// invalid selector invalidates the whole list.
+func parseSelectorList(s string) ([]*selector, bool) {
+	var out []*selector
+	for _, part := range splitTop(s, ',') {
+		sel, ok := parseSelector(part)
+		if !ok {
+			return nil, false
+		}
+		out = append(out, sel)
+	}
+	return out, len(out) > 0
+}
+
 type selParser struct {
 	s      string
 	i      int
