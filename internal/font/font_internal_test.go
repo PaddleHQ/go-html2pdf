@@ -8,10 +8,24 @@ import (
 	"path/filepath"
 	"sort"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+const (
+	arialPath     = "/System/Library/Fonts/Supplemental/Arial.ttf"
+	arialBoldPath = "/System/Library/Fonts/Supplemental/Arial Bold.ttf"
+	timesPath     = "/System/Library/Fonts/Supplemental/Times New Roman.ttf"
+)
+
+func needFile(t *testing.T, path string) {
+	t.Helper()
+	if _, err := os.Stat(path); err != nil {
+		t.Skipf("font %s not available", path)
+	}
+}
 
 // be assembles big-endian binary data from uint16/int16/uint32/string/[]byte
 // values.
@@ -162,6 +176,34 @@ func TestSyntheticFont(t *testing.T) {
 		assert.InDelta(t, 60, f.UnderlineThickness(), 1e-9, "underline thickness")
 		assert.Equal(t, [4]float64{-10, -200, 900, 800}, f.BBox(), "bbox")
 	}
+}
+
+func TestSyntheticStyles(t *testing.T) {
+	c := NewEmptyCollection()
+	for _, st := range [][2]bool{{false, false}, {true, false}, {false, true}, {true, true}} {
+		require.NoError(t, c.AddData(testFont(4, "Testy", st[0], st[1]), "", false, false))
+	}
+	for _, st := range [][2]bool{{false, false}, {true, false}, {false, true}, {true, true}} {
+		f := c.Match([]string{"nope", "testy"}, st[0], st[1])
+		assert.Equal(t, st[0], f.Bold(), "Match(%v) = %s", st, f.PostScriptName())
+		assert.Equal(t, st[1], f.Italic(), "Match(%v) = %s", st, f.PostScriptName())
+		assert.Equal(t, "Testy", f.Family(), "Match(%v) = %s", st, f.PostScriptName())
+		if st[1] {
+			assert.InDelta(t, -12, f.ItalicAngle(), 1e-9, "italic angle")
+		}
+		assert.Same(t, f, c.Fallback('A', st[0], st[1]), "Fallback(%v)", st)
+	}
+	// Explicit family and style override the font's own.
+	require.NoError(t, c.AddData(testFont(4, "Other", false, false), "Custom", true, false))
+	f := c.Match([]string{"custom"}, false, false)
+	assert.Equal(t, "Custom", f.Family(), "override")
+	assert.True(t, f.Bold(), "override")
+	// Nothing in the list matches: default to whatever sans-serif exists,
+	// which in an empty collection is the standard Helvetica.
+	assert.Same(t, Standard("Helvetica"), c.Match([]string{"missing"}, false, false))
+	assert.Nil(t, c.Fallback(0x4E2D, false, false), "Fallback found a CJK glyph in an empty collection")
+	assert.Same(t, Standard("Helvetica-Bold"), c.Fallback(0x20AC, true, false), "Fallback(€)")
+	assert.Error(t, c.AddData([]byte("not a font at all"), "", false, false), "AddData accepted garbage")
 }
 
 func TestStandard(t *testing.T) {
@@ -333,6 +375,142 @@ func TestEmptyCollectionStandardFallbacks(t *testing.T) {
 	}
 }
 
+func TestArial(t *testing.T) {
+	needFile(t, arialPath)
+	c := NewEmptyCollection()
+	require.NoError(t, c.AddFile(arialPath))
+	f := c.Match([]string{"arial"}, false, false)
+	require.False(t, f.IsStandard(), "got %q / %q", f.Family(), f.PostScriptName())
+	require.Equal(t, "Arial", f.Family(), "got %q / %q", f.Family(), f.PostScriptName())
+	require.Equal(t, "ArialMT", f.PostScriptName(), "got %q / %q", f.Family(), f.PostScriptName())
+	require.False(t, f.Bold(), "got %q / %q", f.Family(), f.PostScriptName())
+	require.False(t, f.Italic(), "got %q / %q", f.Family(), f.PostScriptName())
+	// Arial is metric-compatible with Helvetica.
+	h := Standard("Helvetica")
+	for _, r := range "AWi @abcxyz0123.,é" {
+		assert.True(t, f.Has(r), "Arial lacks %q", r)
+		assert.NotZero(t, f.GlyphID(r), "Arial lacks %q", r)
+		assert.InDelta(t, h.Advance(r), f.Advance(r), 0.6, "Advance(%q)", r)
+		assert.InDelta(t, f.GlyphAdvance(f.GlyphID(r)), f.Advance(r), 1e-9, "Advance and GlyphAdvance disagree for %q", r)
+	}
+	assert.True(t, f.Has(0x20AC), "cmap coverage wrong")
+	assert.True(t, f.Has(0x416), "cmap coverage wrong")
+	assert.False(t, f.Has(0x4E2D), "cmap coverage wrong")
+	assert.Zero(t, f.GlyphID(0x4E2D), "cmap coverage wrong")
+	assert.InDelta(t, f.GlyphAdvance(0), f.Advance(0x4E2D), 1e-9, "missing rune should have the .notdef advance")
+	assert.NotZero(t, f.GlyphID(0xA0), "no glyph for NBSP")
+	assert.InDelta(t, 905, f.Ascent(), 1, "line metrics")
+	assert.InDelta(t, 212, f.Descent(), 1, "line metrics")
+	assert.InDelta(t, 33, f.LineGap(), 1, "line metrics")
+	assert.InDelta(t, 519, f.XHeight(), 2, "x-height")
+	assert.InDelta(t, 716, f.CapHeight(), 2, "cap-height")
+	assert.Positive(t, f.UnderlinePosition(), "underline position")
+	assert.Positive(t, f.UnderlineThickness(), "underline thickness")
+	assert.Zero(t, f.ItalicAngle(), "italic angle")
+	bb := f.BBox()
+	assert.Negative(t, bb[0], "bbox %v", bb)
+	assert.Negative(t, bb[1], "bbox %v", bb)
+	assert.GreaterOrEqual(t, bb[2], 1000.0, "bbox %v", bb)
+	assert.GreaterOrEqual(t, bb[3], 900.0, "bbox %v", bb)
+
+	// Aliases: Helvetica and Liberation Sans resolve to Arial when absent.
+	for _, name := range []string{"Helvetica", "Liberation Sans", "Arimo", "sans-serif", "system-ui", "fantasy", "No Such Font"} {
+		assert.Same(t, f, c.Match([]string{name}, false, false), "Match(%q)", name)
+	}
+	// Only a regular face is present: other styles still resolve to it.
+	assert.Same(t, f, c.Match([]string{"Arial"}, true, true), "Match bold italic")
+	assert.Same(t, f, c.Fallback(0x20AC, true, false), "Fallback")
+
+	needFile(t, arialBoldPath)
+	require.NoError(t, c.AddFile(arialBoldPath))
+	b := c.Match([]string{"Arial"}, true, false)
+	assert.True(t, b.Bold(), "bold match = %s", b.PostScriptName())
+	assert.False(t, b.Italic(), "bold match = %s", b.PostScriptName())
+	assert.Equal(t, "Arial", b.Family(), "bold match = %s", b.PostScriptName())
+	assert.InDelta(t, 556, b.Advance('a'), 0.6, "Arial Bold advance of a")
+	assert.InDelta(t, 611, b.Advance('b'), 0.6, "Arial Bold advance of b")
+	assert.Same(t, f, c.Match([]string{"Arial"}, false, true), "italic request should prefer the regular face over bold")
+}
+
+func TestTimesNewRoman(t *testing.T) {
+	needFile(t, timesPath)
+	c := NewEmptyCollection()
+	require.NoError(t, c.AddFile(timesPath))
+	f := c.Match([]string{"Times"}, false, false) // alias
+	require.Equal(t, "Times New Roman", f.Family())
+	tr := Standard("Times-Roman")
+	for _, r := range "AaM é€" {
+		assert.True(t, f.Has(r), "Advance(%q)", r)
+		assert.InDelta(t, tr.Advance(r), f.Advance(r), 0.6, "Advance(%q)", r)
+	}
+	assert.Same(t, f, c.Match([]string{"serif"}, false, false), "serif")
+	assert.Same(t, f, c.Match([]string{"Liberation Serif"}, false, false), "alias")
+}
+
+func TestSystemCollection(t *testing.T) {
+	sys := installedFonts()
+	t.Logf("system scan: %d faces in %d families", len(sys.faces), len(sys.families))
+	if len(sys.faces) == 0 {
+		t.Skip("no system fonts found")
+	}
+
+	c := NewCollection()
+	// Whatever is installed, generic families resolve to an embeddable font.
+	for _, g := range []string{"sans-serif", "serif", "monospace", "system-ui", "cursive"} {
+		f := c.Match([]string{g}, false, false)
+		require.NotNil(t, f, "Match(%s)", g)
+		t.Logf("%-10s => %s (%s)", g, f.PostScriptName(), f.Family())
+		if !f.IsStandard() {
+			assert.True(t, f.Has('A'), "%s: unusable face %s", g, f.PostScriptName())
+			assert.Positive(t, f.Advance('A'), "%s: unusable face %s", g, f.PostScriptName())
+		}
+	}
+	if _, ok := sys.byFamily["arial"]; ok {
+		for _, st := range [][2]bool{{false, false}, {true, false}, {false, true}, {true, true}} {
+			f := c.Match([]string{"Nonexistent Font", "ARIAL", "serif"}, st[0], st[1])
+			assert.Equal(t, "Arial", f.Family(), "Match(Arial, %v) = %s", st, f.PostScriptName())
+			assert.Equal(t, st[0], f.Bold(), "Match(Arial, %v) = %s", st, f.PostScriptName())
+			assert.Equal(t, st[1], f.Italic(), "Match(Arial, %v) = %s", st, f.PostScriptName())
+		}
+		assert.Equal(t, "Arial-BoldItalicMT", c.Match([]string{"Arial"}, true, true).PostScriptName(), "bold italic")
+		assert.Equal(t, "ArialMT", c.Match([]string{"sans-serif"}, false, false).PostScriptName(), "sans-serif")
+		alias := c.Match([]string{"Liberation Sans"}, true, false)
+		assert.Contains(t, []string{"Arial", "Helvetica"}, alias.Family(), "alias = %s", alias.PostScriptName())
+	}
+	if _, ok := sys.byFamily["times new roman"]; ok {
+		f := c.Match([]string{"serif"}, false, true)
+		assert.Equal(t, "Times New Roman", f.Family(), "serif italic = %s", f.PostScriptName())
+		assert.True(t, f.Italic(), "serif italic = %s", f.PostScriptName())
+		assert.False(t, f.Bold(), "serif italic = %s", f.PostScriptName())
+	}
+	if _, ok := sys.byFamily["courier new"]; ok {
+		f := c.Match([]string{"monospace"}, true, false)
+		assert.Equal(t, "Courier New", f.Family(), "monospace bold = %s", f.PostScriptName())
+		assert.True(t, f.Bold(), "monospace bold = %s", f.PostScriptName())
+	}
+	// Added fonts shadow system fonts of the same family.
+	require.NoError(t, c.AddData(testFont(4, "Arial", false, false), "", false, false))
+	assert.Equal(t, "Arial-Regular", c.Match([]string{"Arial"}, false, false).PostScriptName(), "added font did not shadow the system one")
+
+	for _, r := range []rune{0x4E2D, 0x3042, 0x416, 0x2603} {
+		start := time.Now()
+		f := NewCollection().Fallback(r, false, false)
+		if f == nil {
+			t.Logf("no system font covers %U", r)
+			continue
+		}
+		t.Logf("Fallback(%U) => %s in %v", r, f.PostScriptName(), time.Since(start))
+		assert.True(t, f.Has(r), "Fallback(%U) returned %s, which lacks it", r, f.PostScriptName())
+		assert.NotZero(t, f.GlyphID(r), "Fallback(%U) returned %s, which lacks it", r, f.PostScriptName())
+		assert.Positive(t, f.Advance(r), "Fallback(%U) returned %s, which lacks it", r, f.PostScriptName())
+	}
+	start := time.Now()
+	if f := c.Fallback(0x10FFFD, false, false); f != nil {
+		t.Logf("private-use rune covered by %s", f.PostScriptName())
+	}
+	t.Logf("full fallback sweep (every system font loaded): %v", time.Since(start))
+}
+
 func TestScanIgnoresJunk(t *testing.T) {
 	dir := t.TempDir()
 	files := []struct {
@@ -422,4 +600,31 @@ func buildSFNT(tables map[string][]byte) []byte {
 		put32(out, headOff+8, 0xB1B0AFBA-tableChecksum(out))
 	}
 	return out
+}
+
+func TestConcurrentUse(t *testing.T) {
+	c := NewCollection()
+	require.NoError(t, c.AddData(testFont(12, "Testy", false, false), "", false, false))
+	done := make(chan bool)
+	for i := range 8 {
+		go func(i int) {
+			defer func() { done <- true }()
+			for j := range 50 {
+				f := c.Match([]string{"Testy", "sans-serif"}, j%2 == 0, i%2 == 0)
+				assert.InDelta(t, 600, f.Advance('A'), 1e-9, "Advance")
+				c.Match([]string{"serif"}, false, false).Advance('x')
+				fb := c.Fallback(0x1F600, false, false)
+				if assert.NotNil(t, fb, "fallback failed") {
+					assert.True(t, fb.Has(0x1F600), "fallback failed")
+				}
+				c.Fallback(rune(0x4E00+j), false, false)
+				if i == 0 && j == 10 {
+					assert.NoError(t, c.AddData(testFont(4, "Late", true, false), "", false, false))
+				}
+			}
+		}(i)
+	}
+	for range 8 {
+		<-done
+	}
 }
