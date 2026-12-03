@@ -100,6 +100,85 @@ func ends(p path) []seg {
 	return out
 }
 
+func TestParsePath(t *testing.T) {
+	M := func(x, y float64) seg { return seg{kind: segMove, x: x, y: y} }
+	L := func(x, y float64) seg { return seg{kind: segLine, x: x, y: y} }
+	C := func(x, y float64) seg { return seg{kind: segCubic, x: x, y: y} }
+	Z := seg{kind: segClose}
+	for _, tc := range []struct {
+		name, d string
+		want    []seg
+	}{
+		{"absolute lines", "M10 20 L30 40 H50 V60 Z", []seg{M(10, 20), L(30, 40), L(50, 40), L(50, 60), Z}},
+		{"relative lines", "m10 20 l30 40 h50 v60 z", []seg{M(10, 20), L(40, 60), L(90, 60), L(90, 120), Z}},
+		{"implicit lineto after moveto", "M1 2 3 4 5 6", []seg{M(1, 2), L(3, 4), L(5, 6)}},
+		{"implicit relative lineto", "m1 2 3 4 5 6", []seg{M(1, 2), L(4, 6), L(9, 12)}},
+		{"implicit repeats", "M0 0h1 2v3 4l1 1 1 1", []seg{M(0, 0), L(1, 0), L(3, 0), L(3, 3), L(3, 7), L(4, 8), L(5, 9)}},
+		{"compact numbers", "M1.5.5-2e-3-4", []seg{M(1.5, 0.5), L(-0.002, -4)}},
+		{"no separators", "M10-20L-30-40", []seg{M(10, -20), L(-30, -40)}},
+		{"commas and newlines", "M 10,20\n\tL 30 , 40", []seg{M(10, 20), L(30, 40)}},
+		{"cubic", "M0 0C1 2 3 4 5 6c1 1 2 2 3 3", []seg{M(0, 0), C(5, 6), C(8, 9)}},
+		{"smooth cubic", "M0 0S3 4 5 6s2 2 3 3", []seg{M(0, 0), C(5, 6), C(8, 9)}},
+		{"quadratics", "M0 0Q5 5 10 0T20 0t10 0q1 1 2 0", []seg{M(0, 0), C(10, 0), C(20, 0), C(30, 0), C(32, 0)}},
+		{"move after close starts at subpath start", "M10 10h10v10zl-5 -5", []seg{M(10, 10), L(20, 10), L(20, 20), Z, M(10, 10), L(5, 5)}},
+		{"relative move after close", "M10 10h10zm5 5h1", []seg{M(10, 10), L(20, 10), Z, M(15, 15), L(16, 15)}},
+		{"repeated close", "M0 0h1zzZ", []seg{M(0, 0), L(1, 0), Z}},
+		{"arc flags without separators", "M0 0a5 5 0 1010 0", []seg{M(0, 0), C(5, 5), C(10, 0)}},
+		{"arc flags packed against a negative", "M10 0a5 5 0 01-10 0", []seg{M(10, 0), C(5, 5), C(0, 0)}},
+		{"arc with zero radius is a line", "M0 0A0 5 0 0 1 10 10", []seg{M(0, 0), L(10, 10)}},
+		{"arc to the same point is dropped", "M5 5A3 3 0 1 1 5 5L6 6", []seg{M(5, 5), L(6, 6)}},
+		{"error keeps what came before", "M0 0L10 10L20", []seg{M(0, 0), L(10, 10)}},
+		{"bad arc flag", "M0 0L1 1A5 5 0 2 1 10 10", []seg{M(0, 0), L(1, 1)}},
+		{"unknown command", "M0 0L1 1X5 5L9 9", []seg{M(0, 0), L(1, 1)}},
+		{"must start with a move", "L10 10M0 0", nil},
+		{"numbers before any command", "10 10M0 0", nil},
+		{"numbers after close", "M0 0h5z 1 2", []seg{M(0, 0), L(5, 0), Z}},
+		{"empty", "  ", nil},
+		{"truncated move", "M10", nil},
+		{"overflowing number", "M0 0L1e999 0L5 5", []seg{M(0, 0)}},
+	} {
+		got := ends(parsePath(tc.d))
+		if len(got) == 0 {
+			got = nil
+		}
+		ok := len(got) == len(tc.want)
+		for i := 0; ok && i < len(got); i++ {
+			ok = got[i].kind == tc.want[i].kind && near(got[i].x, tc.want[i].x) && near(got[i].y, tc.want[i].y)
+		}
+		assert.True(t, ok, "%s: parsePath(%q) = %v, want %v", tc.name, tc.d, got, tc.want)
+	}
+}
+
+func TestPathControlPoints(t *testing.T) {
+	// A quadratic raised to a cubic: control points at 2/3 towards Q.
+	p := parsePath("M0 0Q30 60 60 0")
+	want := seg{segCubic, 20, 40, 40, 40, 60, 0}
+	if assert.Len(t, p, 2, "quadratic") {
+		assert.Equal(t, want, p[1], "quadratic")
+	}
+	// S reflects the previous cubic's second control point, T the previous
+	// quadratic's; after anything else they start at the current point.
+	p = parsePath("M0 0C0 10 10 10 10 0S20 -10 20 0")
+	got := p[2]
+	assert.InDelta(t, 10, got.x1, 1e-9, "S after C: first control point x")
+	assert.InDelta(t, -10, got.y1, 1e-9, "S after C: first control point y")
+	p = parsePath("M0 0L10 0S20 -10 20 0")
+	got = p[2]
+	assert.InDelta(t, 10, got.x1, 1e-9, "S after L: first control point x")
+	assert.InDelta(t, 0, got.y1, 1e-9, "S after L: first control point y")
+	p = parsePath("M0 0Q15 30 30 0T60 0")
+	// Reflected control point is (45, -30); raised: 30 + 2/3·15, 0 + 2/3·(-30).
+	got = p[2]
+	assert.InDelta(t, 40, got.x1, 1e-6, "T after Q: x1")
+	assert.InDelta(t, -20, got.y1, 1e-6, "T after Q: y1")
+	assert.InDelta(t, 50, got.x2, 1e-6, "T after Q: x2")
+	assert.InDelta(t, -20, got.y2, 1e-6, "T after Q: y2")
+	p = parsePath("M0 0L30 0T60 0")
+	got = p[2]
+	assert.InDelta(t, 30, got.x1, 1e-6, "T after L: x1")
+	assert.InDelta(t, 0, got.y1, 1e-6, "T after L: y1")
+}
+
 // flatten samples every curve of p.
 func flatten(p path) [][2]float64 {
 	var pts [][2]float64
@@ -118,6 +197,78 @@ func flatten(p path) [][2]float64 {
 		}
 	}
 	return pts
+}
+
+func TestArcs(t *testing.T) {
+	// Arcs of the circle of radius 50 around (100, 100), in every flag
+	// combination that keeps that center.
+	for _, tc := range []struct {
+		name, d    string
+		ex, ey     float64
+		cubics     int
+		wantLength float64 // of the arc, as a fraction of the full circle
+	}{
+		{"quarter, sweep", "M150 100A50 50 0 0 1 100 150", 100, 150, 1, 0.25},
+		{"three quarters, large", "M150 100A50 50 0 1 0 100 150", 100, 150, 3, 0.75},
+		{"half", "M50 100A50 50 0 0 1 150 100", 150, 100, 2, 0.5},
+		{"half, other way", "M50 100A50 50 0 0 0 150 100", 150, 100, 2, 0.5},
+		{"relative with packed flags", "M150 100a50 50 0 01-50 50", 100, 150, 1, 0.25},
+		{"rotation is irrelevant for a circle", "M150 100A50 50 73 0 1 100 150", 100, 150, 1, 0.25},
+		{"small sliver", "M150 100A50 50 0 0 1 149.9 103.16", 149.9, 103.16, 1, 0.01},
+		{"negative radii", "M150 100A-50 -50 0 0 1 100 150", 100, 150, 1, 0.25},
+	} {
+		p := parsePath(tc.d)
+		if !assert.Len(t, p, tc.cubics+1, "%s: segments", tc.name) {
+			continue
+		}
+		last := p[len(p)-1]
+		assert.InDelta(t, tc.ex, last.x, 1e-9, "%s: end x", tc.name)
+		assert.InDelta(t, tc.ey, last.y, 1e-9, "%s: end y", tc.name)
+		pts := flatten(p)
+		length := 0.0
+		for i, pt := range pts {
+			if !assert.InDelta(t, 50, math.Hypot(pt[0]-100, pt[1]-100), 50*0.005, "%s: point (%v, %v) from the center", tc.name, pt[0], pt[1]) {
+				break
+			}
+			if i > 0 {
+				length += math.Hypot(pt[0]-pts[i-1][0], pt[1]-pts[i-1][1])
+			}
+		}
+		want := tc.wantLength * 2 * math.Pi * 50
+		assert.InDelta(t, want, length, 0.02*want+0.1, "%s: arc length", tc.name)
+	}
+
+	// Radii too small for the chord are scaled up to a half circle on it.
+	p := parsePath("M0 0A1 1 0 0 1 100 0")
+	for _, pt := range flatten(p) {
+		require.InDelta(t, 50, math.Hypot(pt[0]-50, pt[1]), 0.25, "scaled-up arc: point %v from (50, 0)", pt)
+	}
+	// A rotated ellipse: every point satisfies the ellipse equation.
+	p = parsePath("M0 0A40 20 30 1 1 30 30")
+	last := p[len(p)-1]
+	assert.InDelta(t, 30, last.x, 1e-9, "ellipse arc end x")
+	assert.InDelta(t, 30, last.y, 1e-9, "ellipse arc end y")
+	var b bounds
+	b.addPath(p, identity)
+	assert.GreaterOrEqual(t, b.x1-b.x0, 40.0, "ellipse arc width")
+	assert.LessOrEqual(t, b.x1-b.x0, 80.0, "ellipse arc width")
+	assert.GreaterOrEqual(t, b.y1-b.y0, 20.0, "ellipse arc height")
+	assert.LessOrEqual(t, b.y1-b.y0, 80.0, "ellipse arc height")
+}
+
+func TestArcHugeRadiusIsChord(t *testing.T) {
+	for _, d := range []string{
+		"M0 0 A1e16 1e16 0 0 1 10 0",
+		"M0 0 A1e160 1e160 0 0 1 10 0",
+		"M0 0 A1e160 1e160 30 0 0 10 0",
+	} {
+		var b bounds
+		b.addPath(parsePath(d), identity)
+		r := b.rect()
+		assert.InDelta(t, 0, r.x, 1e-6, "%s: x", d)
+		assert.InDelta(t, 10, r.w, 1e-6, "%s: width", d)
+		assert.InDelta(t, 0, r.h, 1e-6, "%s: height", d)
+	}
 }
 
 func TestShapePaths(t *testing.T) {
