@@ -18,6 +18,8 @@ func finite(m pdf.Matrix) bool {
 	return true
 }
 
+func (m matrix) det() float64 { return m[0]*m[3] - m[1]*m[2] }
+
 // similarity reports whether m scales uniformly (possibly with rotation or
 // reflection), and by how much. Strokes keep their shape under such a
 // transform, so they can be drawn with a scaled line width.
