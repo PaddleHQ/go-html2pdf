@@ -149,6 +149,7 @@ func (c *Collection) addRule(e *ruleFace) {
 // must be held.
 func (c *Collection) reset() {
 	c.gen++
+	c.fallbacks = nil
 	c.cands = nil
 }
 

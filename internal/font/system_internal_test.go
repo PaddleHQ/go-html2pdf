@@ -43,3 +43,28 @@ func TestDedupeDirs(t *testing.T) {
 	want := []string{filepath.Clean("/usr/share/fonts"), filepath.Clean("/usr/local/share/fonts"), filepath.Clean("/opt/fonts")}
 	assert.Equal(t, want, dedupeDirs(in))
 }
+
+// TestSystemFontDiscovery checks that scanning the machine's fonts finishes
+// without error on every OS and that the result is usable: either a system
+// face is found for the generic families, or the standard fonts take over.
+func TestSystemFontDiscovery(t *testing.T) {
+	set := installedFonts()
+	t.Logf("%s: %d system faces in %d families", runtime.GOOS, len(set.faces), len(set.families))
+	c := NewCollection()
+	for _, fam := range []string{"sans-serif", "serif", "monospace", "Arial", "no such family"} {
+		for _, style := range [][2]bool{{false, false}, {true, false}, {false, true}, {true, true}} {
+			f := c.Match([]string{fam}, style[0], style[1])
+			require.NotNil(t, f, "Match(%q, bold=%v, italic=%v)", fam, style[0], style[1])
+			assert.Positive(t, f.Advance('A'), "Match(%q): %s has no usable metrics", fam, f.PostScriptName())
+			assert.Positive(t, f.Advance(' '), "Match(%q): %s has no usable metrics", fam, f.PostScriptName())
+			if len(set.faces) == 0 {
+				assert.True(t, f.IsStandard(), "no system fonts, but Match(%q) is not a standard font: %s", fam, f.PostScriptName())
+			}
+		}
+	}
+	fb := c.Fallback('A', false, false)
+	require.NotNil(t, fb, "no fallback face for 'A'")
+	assert.True(t, fb.Has('A'), "no fallback face for 'A'")
+	// A rune no font has may have no fallback; asking must not panic.
+	c.Fallback(0x10FFFD, false, false)
+}
