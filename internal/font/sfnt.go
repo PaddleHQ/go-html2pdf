@@ -575,6 +575,8 @@ type ttFont struct {
 	outlines   OutlineFormat
 	dir        tableDir   // for reading the tables loadTT leaves unread
 	gids       glyphCache // resolved GlyphID results, see Face.GlyphID
+	kernOnce   sync.Once  // reads kern, on the first Face.Kern call
+	kern       *kerning   // nil without kerning data
 
 	metrics
 }
