@@ -48,6 +48,7 @@ func FuzzParse(f *testing.F) {
 		} {
 			c := NewCascade()
 			c.Add(Parse(src, o), OriginAuthor)
+			c.Page()
 			for _, n := range nodes {
 				c.Compute(n)
 				c.ComputePseudo(n, "before")
