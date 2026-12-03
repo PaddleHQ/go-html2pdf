@@ -726,7 +726,30 @@ func (c *ctx) boxItem(st *Style, x, y, w, h float64) Item {
 		it.Color = st.BgColor
 		it.Color.A *= st.Alpha
 	}
+	if st.hasBorder() || st.Radius != [4]float64{} || (st.BgImage != "" && !c.cfg.NoBackground) {
+		it.Deco = c.boxDeco(st)
+	}
 	return it
+}
+
+// boxDeco returns the borders, radii and background image of a box.
+func (c *ctx) boxDeco(st *Style) *Deco {
+	d := &Deco{BW: st.BorderW, BS: st.BorderS, BC: st.BorderC, Radius: st.Radius, Alpha: st.Alpha}
+	if c.cfg.NoBackground || st.BgImage == "" {
+		return d
+	}
+	d.Img, d.Repeat, d.Pos, d.Size = st.BgImage, st.BgRepeat, st.BgPos, st.BgSize
+	if c.cfg.ResolveURL != nil {
+		d.Img = c.cfg.ResolveURL(d.Img)
+	}
+	if c.cfg.ImageSize != nil {
+		if iw, ih, ok := c.cfg.ImageSize(d.Img); ok {
+			d.IW, d.IH = float64(iw), float64(ih)
+		} else {
+			d.Img = ""
+		}
+	}
+	return d
 }
 
 // layoutKids lays out block-level children and returns the content height.
