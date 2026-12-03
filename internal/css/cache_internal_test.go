@@ -98,8 +98,10 @@ func TestComputeCacheSharing(t *testing.T) {
 	}{
 		{"cells of one column in odd rows", tds[0], tds[4], true},
 		{"odd and even rows", tds[0], tds[2], false},
+		{"width hint", tds[1], tds[5], false},
 		{"nowrap hint", tds[2], tds[6], false},
 		{"different enclosing table hints", tds[0], tds[8], false},
+		{"bgcolor hint", tds[8], tds[9], false},
 		{"identical style attributes", ps[0], ps[1], true},
 		{"different style attributes", ps[1], ps[2], false},
 	} {

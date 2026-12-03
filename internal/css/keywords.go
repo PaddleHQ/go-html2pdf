@@ -7,8 +7,10 @@ const (
 	kwAuto   = "auto"
 	kwAvoid  = "avoid"
 	kwBottom = "bottom"
+	kwCenter = "center"
 	kwDisc   = "disc"
 	kwLeft   = "left"
+	kwMiddle = "middle"
 	kwNone   = "none"
 	kwNormal = "normal"
 	kwNot    = "not"
@@ -38,5 +40,6 @@ const (
 
 // HTML tag names with presentational hints of their own.
 const (
+	tagFont  = "font"
 	tagTable = "table"
 )
