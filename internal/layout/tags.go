@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
+	"github.com/PaddleHQ/go-html2pdf/internal/bidi"
 	"github.com/PaddleHQ/go-html2pdf/internal/dom"
 	"github.com/PaddleHQ/go-html2pdf/internal/pdf"
 )
@@ -460,4 +461,111 @@ func (c *ctx) markArtifacts(from int) {
 	for i := from; i < len(c.items); i++ {
 		c.items[i].Tag = TagArtifact
 	}
+}
+
+// ---- painting ----
+
+// markState is the marked-content sequence the painter has open.
+type markState struct {
+	open   bool
+	elem   *pdf.StructElem // nil for an artifact
+	actual bool            // the sequence carries /ActualText
+}
+
+// mark opens the marked-content sequence an item belongs in, closing the
+// current one when it differs. Clips close it: a sequence must not
+// straddle q/Q.
+func (p *Painter) mark(it *Item) {
+	if it.Kind == IClipPush || it.Kind == IClipPop {
+		p.endMark()
+		return
+	}
+	e, drawn := p.markElem(it)
+	if !drawn {
+		return
+	}
+	actual := actualText(it, e)
+	if p.mk.open && p.mk.elem == e && !p.mk.actual && actual == "" {
+		return
+	}
+	p.endMark()
+	p.beginMark(it, e, actual)
+}
+
+// actualText returns the /ActualText of a tagged item: the logical order
+// of right-to-left text, which is stored in visual order.
+func actualText(it *Item, e *pdf.StructElem) string {
+	if e != nil && it.Kind == IText && it.Level == 1 {
+		return logicalText(it.Text)
+	}
+	return ""
+}
+
+// markElem returns the structure element an item is drawn under (nil for
+// an artifact), and false if the item draws nothing.
+func (p *Painter) markElem(it *Item) (*pdf.StructElem, bool) {
+	switch it.Kind {
+	case IText:
+		if it.Color.A <= 0 || it.Text == "" {
+			return nil, false
+		}
+		return p.Struct(it.Tag), true
+	case IImage:
+		if it.W <= 0 || it.H <= 0 {
+			return nil, false
+		}
+		return p.Struct(it.Tag), true
+	default:
+		return nil, artifactDrawn(it)
+	}
+}
+
+// artifactDrawn reports whether an item other than text or an image draws
+// anything.
+func artifactDrawn(it *Item) bool {
+	switch it.Kind {
+	case IRect:
+		if it.Color.A <= 0 && it.Deco == nil {
+			return false
+		}
+		return true
+	case IEllipse, ICheck:
+		return true
+	default:
+		return false // not drawn
+	}
+}
+
+// beginMark opens the marked-content sequence for e, or an artifact when
+// e is nil.
+func (p *Painter) beginMark(it *Item, e *pdf.StructElem, actual string) {
+	if e == nil {
+		p.Page.BeginArtifact("")
+	} else {
+		p.Page.BeginTagged(e, actual)
+		if it.Kind == IImage {
+			p.Page.TagBBox(e, it.X, it.Y, it.W, it.H)
+		}
+	}
+	p.mk = markState{open: true, elem: e, actual: actual != ""}
+}
+
+func (p *Painter) endMark() {
+	if p.mk.open {
+		p.Page.EndMarked()
+		p.mk = markState{}
+	}
+}
+
+// logicalText undoes the reversal and mirroring of right-to-left text
+// stored in visual order (see visualText).
+func logicalText(s string) string {
+	rs := []rune(s)
+	for i, j := 0, len(rs)-1; i < j; i, j = i+1, j-1 {
+		rs[i], rs[j] = rs[j], rs[i]
+	}
+	for i, r := range rs {
+		rs[i] = bidi.Mirror(r)
+	}
+	return string(rs)
 }
