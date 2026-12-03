@@ -10,6 +10,7 @@ const (
 	resFont resKind = iota
 	resXObject
 	resExtGState
+	resPattern
 )
 
 // resKinds gives, per kind, the /Resources key and the resource name prefix.
@@ -18,6 +19,7 @@ var resKinds = [...]struct{ dictKey, prefix string }{
 	resFont:      {"Font", "F"},
 	resXObject:   {"XObject", "Im"},
 	resExtGState: {"ExtGState", "GS"},
+	resPattern:   {"Pattern", "P"},
 }
 
 // resource is an entry of a page's /Resources, shared by the pages using it.
