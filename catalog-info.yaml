@@ -1,0 +1,15 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: go-html2pdf
+  namespace: paddlehq
+  description: A pure Go HTML to PDF library modelled on wkhtmltopdf, with no browser, binary or cgo.
+  annotations:
+    backstage.io/techdocs-ref: dir:.
+    github.com/project-slug: PaddleHQ/go-html2pdf
+  tags:
+    - go
+spec:
+  type: library
+  owner: dashboard
+  lifecycle: experimental
