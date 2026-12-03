@@ -1,0 +1,95 @@
+package layout
+
+import (
+	"strings"
+	"testing"
+	"unsafe"
+
+	"github.com/stretchr/testify/assert"
+)
+
+func TestMathLengths(t *testing.T) {
+	lc := lenCtx{em: 10, rem: 16, vw: 200, vh: 100}
+	tests := []struct {
+		in   string
+		base float64
+		want float64
+		unit Unit
+	}{
+		{"calc(10px + 5px)", 0, 15, UPx},
+		{"calc(2em + 1rem)", 0, 36, UPx},
+		{"calc(100% - 40px)", 400, 360, UCalc},
+		{"calc(100% - (2 * 10px))", 400, 380, UCalc},
+		{"calc(50%)", 400, 200, UPct},
+		{"calc(50% + 0px)", 400, 200, UPct},
+		{"calc((100% - 10px) / 2)", 210, 100, UCalc},
+		{"calc(1in - 72pt + 10vw)", 0, 20, UPx},
+		{"calc(10mm + 1cm)", 0, 2 * 96 / 2.54, UPx},
+		{"calc(-1 * 10px)", 0, -10, UPx},
+		{"calc(3 * (2px + 1px))", 0, 9, UPx},
+		{"calc(1px + 2px * 3)", 0, 7, UPx},
+		{"calc(10vh/2)", 0, 5, UPx},
+		{"calc(1e1px)", 0, 10, UPx},
+		{"calc(calc(5px + 5px) * 2)", 0, 20, UPx},
+		{"-webkit-calc(100% - 10px)", 100, 90, UCalc},
+		{"min(10px, 20px)", 0, 10, UPx},
+		{"max(10px, 2em, 1rem)", 0, 20, UPx},
+		{"min(30%, 50%)", 100, 30, UPct},
+		{"clamp(10px, 5px, 20px)", 0, 10, UPx},
+		{"clamp(10px, 50px, 20px)", 0, 20, UPx},
+		{"clamp(30px, 10px, 20px)", 0, 30, UPx}, // min wins over max
+		// these depend on the percentage base
+		{"min(100%, 600px)", 400, 400, UExpr},
+		{"min(100%, 600px)", 800, 600, UExpr},
+		{"max(50%, 100px)", 100, 100, UExpr},
+		{"clamp(100px, 50%, 300px)", 400, 200, UExpr},
+		{"clamp(100px, 50%, 300px)", 1000, 300, UExpr},
+		{"calc(min(100%, 600px) - 2 * 10px)", 400, 380, UExpr},
+		{"calc(10px + max(10%, 5px))", 100, 20, UExpr},
+	}
+	for _, tt := range tests {
+		l, ok := parseLength(tt.in, lc)
+		if !assert.True(t, ok, "parseLength(%q) failed", tt.in) {
+			continue
+		}
+		assert.Equal(t, tt.unit, l.U, "parseLength(%q) unit", tt.in)
+		assert.InDelta(t, tt.want, l.px(tt.base), 0.01, "parseLength(%q) at base %v", tt.in, tt.base)
+	}
+	for _, in := range []string{
+		"calc(10px + 5)", "calc(5 + 10px)", "calc(10px * 5px)", "calc(10px / 2px)", "calc(1px / 0)",
+		"calc()", "calc(10px, 2px)", "calc(10px", "calc(10px))", "calc(10foo)", "calc(10px +)",
+		"min(1px, 2)", "clamp(1px, 2px)", "calc(1)", "min(2, 3)", "foo(1px)", "calc(var(--x))",
+		"calc(" + strings.Repeat("(", 100) + "1px" + strings.Repeat(")", 100) + ")",
+		"calc(1px)garbage",
+	} {
+		l, ok := parseLength(in, lc)
+		assert.False(t, ok, "parseLength(%q) = %+v, want failure", in, l)
+	}
+}
+
+func TestMathNumbers(t *testing.T) {
+	for in, want := range map[string]float64{
+		"calc(1 + 2)": 3, "calc(3 / 2)": 1.5, "min(1, 0.5)": 0.5, "clamp(0, 2, 1)": 1, "0.5": 0.5, "calc(2 * (1 + 1))": 4,
+	} {
+		got, ok := parseNumber(in)
+		if assert.True(t, ok, "parseNumber(%q)", in) {
+			assert.InDelta(t, want, got, 0.01, "parseNumber(%q)", in)
+		}
+	}
+	for _, in := range []string{"calc(1px)", "calc(50%)", "x", "calc(1 + 1px)"} {
+		got, ok := parseNumber(in)
+		assert.False(t, ok, "parseNumber(%q) = %v, want failure", in, got)
+	}
+}
+
+func TestLengthStaysSmall(t *testing.T) {
+	// Every Style holds about twenty Lengths; growing it costs every box.
+	assert.Equal(t, uintptr(16), unsafe.Sizeof(Length{}), "Length size in bytes")
+}
+
+func TestExprInterning(t *testing.T) {
+	a, _ := parseLength("min(100%, 123.5px)", lenCtx{})
+	b, _ := parseLength("min( 100% ,123.5px )", lenCtx{})
+	assert.Equal(t, a, b, "equal expressions interned twice")
+	assert.Equal(t, UExpr, a.U)
+}
