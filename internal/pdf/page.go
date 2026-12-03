@@ -37,9 +37,8 @@ type gstate struct {
 var initialGState = gstate{ctm: Identity, lineWidth: 1, fillAlpha: 1, strokeAlpha: 1}
 
 type extGState struct {
+	resource
 	fill, stroke float64
-	name         string
-	id           int
 }
 
 // Page is a single page. Drawing methods append to its content stream.
@@ -52,7 +51,7 @@ type Page struct {
 	gs    gstate
 	stack []gstate
 
-	extGStates   map[*extGState]bool
+	used         map[*resource]bool
 	transparency bool
 
 	// inText is set while a BT text object is open: consecutive DrawText
@@ -187,16 +186,13 @@ func (p *Page) SetOpacity(fill, stroke float64) {
 	p.gs.fillAlpha, p.gs.strokeAlpha = fill, stroke
 	d := p.doc
 	key := [2]float64{fill, stroke}
-	g := d.extGStates[key]
+	g := d.gstates.get(key)
 	if g == nil {
-		g = &extGState{fill: fill, stroke: stroke, name: fmt.Sprintf("GS%d", len(d.extGStateList)+1)}
-		d.extGStates[key] = g
-		d.extGStateList = append(d.extGStateList, g)
+		g = &extGState{fill: fill, stroke: stroke}
+		d.register(&g.resource, resExtGState)
+		d.gstates.add(key, g)
 	}
-	if p.extGStates == nil {
-		p.extGStates = map[*extGState]bool{}
-	}
-	p.extGStates[g] = true
+	p.use(&g.resource)
 	p.transparency = true
 	p.op("/" + g.name + " gs")
 }
@@ -318,6 +314,21 @@ func (p *Page) Line(x1, y1, x2, y2 float64) {
 	p.end(append(appendNums(b, x2, y2), " l S"...))
 }
 
+// DrawImage paints img, which must have been added to the page's document,
+// into the given rectangle. An image of another document is ignored.
+func (p *Page) DrawImage(img *Image, x, y, w, h float64) {
+	if img == nil || img.doc != p.doc || w == 0 || h == 0 {
+		return
+	}
+	p.use(&img.resource)
+	if img.alpha != nil {
+		p.transparency = true
+	}
+	// Image space has its origin at the bottom-left of the unit square.
+	b := appendNums(append(p.begin(64, false), "q "...), w, 0, 0, -h, x, y+h)
+	p.end(append(append(append(b, " cm /"...), img.name...), " Do Q"...))
+}
+
 func (p *Page) write(w *pdfWriter) {
 	for len(p.stack) > 0 {
 		p.Restore()
@@ -338,20 +349,21 @@ func (p *Page) write(w *pdfWriter) {
 func (p *Page) resources() string {
 	var res strings.Builder
 	res.WriteString("/ProcSet [/PDF /Text /ImageB /ImageC]")
-	if len(p.extGStates) > 0 {
-		res.WriteString(" /ExtGState <<")
-		p.extGStateResources(&res)
+	var byKind [len(resKinds)][]*resource
+	for _, r := range p.doc.resources {
+		if p.used[r] {
+			byKind[r.kind] = append(byKind[r.kind], r)
+		}
+	}
+	for kind, rs := range byKind {
+		if len(rs) == 0 {
+			continue
+		}
+		res.WriteString(" /" + resKinds[kind].dictKey + " <<")
+		for _, r := range rs {
+			res.WriteString(" /" + r.name + " " + ref(r.id))
+		}
 		res.WriteString(" >>")
 	}
 	return res.String()
-}
-
-// extGStateResources writes the /ExtGState resource entries of the page's
-// opacity states, each preceded by a space.
-func (p *Page) extGStateResources(b *strings.Builder) {
-	for _, g := range p.doc.extGStateList {
-		if p.extGStates[g] {
-			b.WriteString(" /" + g.name + " " + ref(g.id))
-		}
-	}
 }
