@@ -40,6 +40,10 @@ import (
 	"github.com/PaddleHQ/go-html2pdf/internal/svg"
 )
 
+// ErrXSLNotSupported is returned when a TOC object sets XSLStyleSheet:
+// the table of contents is generated natively, not through XSLT.
+var ErrXSLNotSupported = errors.New("html2pdf: custom TOC XSL style sheets are not supported")
+
 // PanicError is returned when the conversion panics, which is a bug in the
 // package. The panic is contained so that a malformed document cannot crash
 // the caller's goroutine; the error carries the panic value and the stack
@@ -76,11 +80,13 @@ type objectKind uint8
 const (
 	kindPage objectKind = iota
 	kindCover
+	kindTOC
 )
 
 // object is one input of a document: a page, a cover or a table of contents.
 type object struct {
 	opts pageOptions
+	toc  tocOptions
 
 	kind    objectKind
 	input   string
@@ -108,14 +114,14 @@ func New(opts ...Option) *Document {
 	return d
 }
 
-func (d *Document) add(kind objectKind, input, html string, hasHTML bool, opts []PageOption) {
+func (d *Document) add(kind objectKind, input, html string, hasHTML bool, opts []ObjectOption) {
 	o := &object{kind: kind, input: input, html: html, hasHTML: hasHTML}
 	for _, f := range d.defaults {
 		f(&o.opts)
 	}
 	o.opts.Err = nil // the defaults' errors were reported when they were given
 	for _, f := range opts {
-		f(&o.opts)
+		f.applyObject(o)
 	}
 	d.err = errors.Join(d.err, o.opts.Err)
 	d.objects = append(d.objects, o)
@@ -125,29 +131,40 @@ func (d *Document) add(kind objectKind, input, html string, hasHTML bool, opts [
 // wrapping ErrInvalidOption, or nil. Converting the document fails with the
 // same error before doing any work.
 func (d *Document) Err() error { return errors.Join(d.opts.Err, d.err) }
+func objectOpts(opts []PageOption) []ObjectOption {
+	out := make([]ObjectOption, len(opts))
+	for i, o := range opts {
+		out[i] = o
+	}
+	return out
+}
 
 // AddPage appends a page object loaded from a URL or a local file name.
 func (d *Document) AddPage(input string, opts ...PageOption) {
-	d.add(kindPage, input, "", false, opts)
+	d.add(kindPage, input, "", false, objectOpts(opts))
 }
 
 // AddHTML appends a page object rendered from an HTML string. Relative
 // references resolve against BaseURL, or else the working directory.
 func (d *Document) AddHTML(html string, opts ...PageOption) {
-	d.add(kindPage, "", html, true, opts)
+	d.add(kindPage, "", html, true, objectOpts(opts))
 }
 
 // AddCover appends a cover object loaded from a URL or a local file name.
 // A cover has no header or footer and does not appear in the outline or
 // table of contents.
 func (d *Document) AddCover(input string, opts ...PageOption) {
-	d.add(kindCover, input, "", false, opts)
+	d.add(kindCover, input, "", false, objectOpts(opts))
 }
 
 // AddCoverHTML appends a cover object rendered from an HTML string.
 func (d *Document) AddCoverHTML(html string, opts ...PageOption) {
-	d.add(kindCover, "", html, true, opts)
+	d.add(kindCover, "", html, true, objectOpts(opts))
 }
+
+// AddTOC appends a table of contents built from the headings of the
+// document's page objects. It accepts TOC options as well as page options.
+func (d *Document) AddTOC(opts ...ObjectOption) { d.add(kindTOC, "", "", false, opts) }
 
 // Write converts the document and writes the PDF to w.
 func (d *Document) Write(w io.Writer) error { return d.WriteContext(context.Background(), w) }
@@ -236,6 +253,8 @@ type run struct {
 	pdf            *pdf.Document
 	objs           []*objState
 	total          int
+	outline        []*outlineItem
+	flat           []*outlineItem
 	mediaErr       error
 	err            error                 // first limit or cancellation error raised inside a callback
 	svgs           map[string]*svg.Image // by resource URL or inline key; nil entries are known non-SVG
@@ -441,15 +460,20 @@ func (r *run) setMargins() error {
 }
 
 // loadObjects loads the document of every page and cover object, leaving
-// out those skipped.
+// out those skipped, and sets up the TOC objects.
 func (r *run) loadObjects() error {
 	for _, o := range r.d.objects {
+		if o.kind == kindTOC && o.toc.XSLStyleSheet != "" {
+			return ErrXSLNotSupported
+		}
 		ld, err := newLoader(r.ctx, &o.opts, &r.transports)
 		if err != nil {
 			return err
 		}
 		st := &objState{o: o, ld: ld}
-		if ok, err := r.load(st); err != nil {
+		if o.kind == kindTOC {
+			ld.local = true
+		} else if ok, err := r.load(st); err != nil {
 			return err
 		} else if !ok {
 			continue
@@ -462,19 +486,30 @@ func (r *run) loadObjects() error {
 	return nil
 }
 
-// layoutAll lays out the page and cover objects and numbers their pages.
+// layoutAll lays out the page and cover objects, then the TOC objects.
 func (r *run) layoutAll() error {
+	g := r.g
 	r.log.InfoContext(r.ctx, "Loading pages (1/3)")
 	for _, st := range r.objs {
-		if err := r.layoutObject(st); err != nil {
-			return err
+		if st.o.kind != kindTOC {
+			if err := r.layoutObject(st); err != nil {
+				return err
+			}
 		}
 	}
 	if r.mediaErr != nil {
 		return r.mediaErr
 	}
 	r.log.InfoContext(r.ctx, "Resolving links and table of contents (2/3)")
-	r.number()
+	if err := r.layoutTOCs(); err != nil {
+		return err
+	}
+	if g.DumpOutline != "" {
+		//nolint:gosec // G306: the outline is an output file the caller asked for, readable like the PDF (and as wkhtmltopdf writes it)
+		if err := os.WriteFile(g.DumpOutline, []byte(r.outlineXML()), 0o644); err != nil {
+			return fmt.Errorf("html2pdf: dumping outline: %w", err)
+		}
+	}
 	return nil
 }
 
@@ -1020,6 +1055,9 @@ func (r *run) paint() error {
 	if err := r.stop(); err != nil {
 		return err
 	}
+	if !g.NoOutline {
+		r.addOutline(nil, r.outline)
+	}
 	return nil
 }
 
@@ -1079,12 +1117,26 @@ func (r *run) drawJob(j pageJob, c int) error {
 	return nil
 }
 
+// addOutline adds outline items, and their children, under parent.
+func (r *run) addOutline(parent *pdf.OutlineItem, items []*outlineItem) {
+	for _, it := range items {
+		node := r.pdf.AddOutline(parent, it.title, r.pageIndex(it.page), it.y)
+		r.addOutline(node, it.kids)
+	}
+}
+
 // dest resolves an internal link target to a document page and a y
 // position in points.
 func (r *run) dest(st *objState, name string) (page int, y float64, ok bool) {
 	if dy, found := st.anchors[name]; found {
 		p := min(int(math.Floor((dy+0.01)/st.pageH)), st.pages-1)
 		return st.first + p, r.mt + (dy-float64(p)*st.pageH)*st.scale, true
+	}
+	if strings.HasPrefix(name, "__toc_") {
+		var i int
+		if _, err := fmt.Sscanf(name, "__toc_%d", &i); err == nil && i >= 0 && i < len(r.flat) {
+			return r.flat[i].page, r.flat[i].y, true
+		}
 	}
 	return 0, 0, false
 }
@@ -1129,6 +1181,10 @@ func (r *run) paintPage(pg *pdf.Page, st *objState, local int, first bool) {
 
 	a := annotPainter{r: r, pg: pg, st: st, local: local, yOff: yOff}
 	a.paint(items, first)
+	// back links from headings to their table of contents entry
+	if o.EnableTOCBackLinks && st.o.kind == kindPage {
+		r.paintBackLinks(pg, st, local)
+	}
 	if st.o.kind != kindCover {
 		vars := r.vars(st, local)
 		if st.header != nil {
@@ -1137,6 +1193,17 @@ func (r *run) paintPage(pg *pdf.Page, st *objState, local int, first bool) {
 		if st.footer != nil {
 			r.paintHF(pg, st, st.footer, vars)
 		}
+	}
+}
+
+// paintBackLinks links the headings on page local of an object back to
+// their table of contents entries.
+func (r *run) paintBackLinks(pg *pdf.Page, st *objState, local int) {
+	for _, oi := range r.flat {
+		if oi.obj != st || oi.localPage != local || oi.backPage < 0 {
+			continue
+		}
+		pg.LinkGoTo(r.ml+oi.hx*st.scale, oi.y, oi.hw*st.scale, math.Max(oi.hh*st.scale, 1), r.pageIndex(oi.backPage), oi.backY)
 	}
 }
 
