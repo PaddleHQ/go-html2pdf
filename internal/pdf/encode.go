@@ -1,0 +1,106 @@
+package pdf
+
+import (
+	"fmt"
+	"math"
+	"strconv"
+	"strings"
+	"unicode/utf16"
+)
+
+// appendNum appends v in the most compact plain decimal form with at most
+// prec decimals: no exponent, no trailing zeros and no negative zero.
+func appendNum(b []byte, v float64, prec int) []byte {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return append(b, '0')
+	}
+	start := len(b)
+	b = strconv.AppendFloat(b, v, 'f', prec, 64)
+	if prec > 0 {
+		for b[len(b)-1] == '0' {
+			b = b[:len(b)-1]
+		}
+		if b[len(b)-1] == '.' {
+			b = b[:len(b)-1]
+		}
+	}
+	if string(b[start:]) == "-0" {
+		b = append(b[:start], '0')
+	}
+	return b
+}
+
+func num(v float64) string { return string(appendNum(nil, v, 3)) }
+
+// nums formats values separated by spaces.
+func nums(vals ...float64) string { return string(appendNums(nil, vals...)) }
+
+// appendNums appends values, with three decimals, separated by spaces.
+func appendNums(b []byte, vals ...float64) []byte {
+	for i, v := range vals {
+		if i > 0 {
+			b = append(b, ' ')
+		}
+		b = appendNum(b, v, 3)
+	}
+	return b
+}
+
+// literal returns b as a PDF literal string.
+func literal(b []byte) string {
+	out := make([]byte, 0, len(b)+2)
+	out = append(out, '(')
+	for _, c := range b {
+		out = appendLiteralByte(out, c)
+	}
+	return string(append(out, ')'))
+}
+
+// appendLiteralByte appends c as it appears inside a PDF literal string.
+func appendLiteralByte(b []byte, c byte) []byte {
+	switch {
+	case c == '(' || c == ')' || c == '\\':
+		return append(b, '\\', c)
+	case c < 32 || c > 126:
+		return append(b, '\\', '0'+c>>6, '0'+c>>3&7, '0'+c&7)
+	}
+	return append(b, c)
+}
+
+// textString encodes s as a PDF text string: a literal when it is plain
+// ASCII (where PDFDocEncoding and ASCII coincide), otherwise UTF-16BE with a
+// byte order mark.
+func textString(s string) string {
+	ascii := true
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; c > 126 || (c < 32 && c != '\n' && c != '\r' && c != '\t') {
+			ascii = false
+			break
+		}
+	}
+	if ascii {
+		return literal([]byte(s))
+	}
+	var sb strings.Builder
+	sb.WriteString("<FEFF")
+	for _, u := range utf16.Encode([]rune(s)) {
+		fmt.Fprintf(&sb, "%04X", u)
+	}
+	sb.WriteByte('>')
+	return sb.String()
+}
+
+// name returns s as a PDF name object, escaping irregular characters.
+func name(s string) string {
+	var sb strings.Builder
+	sb.WriteByte('/')
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c <= 32 || c > 126 || strings.IndexByte("()<>[]{}/%#", c) >= 0 {
+			fmt.Fprintf(&sb, "#%02X", c)
+		} else {
+			sb.WriteByte(c)
+		}
+	}
+	return sb.String()
+}
