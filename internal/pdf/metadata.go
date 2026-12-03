@@ -79,9 +79,9 @@ func (d *Document) missingGlyph(f *font.Face, r rune) {
 }
 
 // version is the PDF version written in the header: PDF/A-2 and PDF/A-3 are
-// based on PDF 1.7.
+// based on PDF 1.7, and tagged output uses PDF 1.5+ entries (/Tabs).
 func (d *Document) version() string {
-	if d.meta.pdfaPart > 0 {
+	if d.meta.pdfaPart > 0 || d.tags.on {
 		return "1.7"
 	}
 	return "1.4"
