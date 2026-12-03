@@ -49,6 +49,12 @@ type lineBuilder struct {
 	open   []*Box // inline boxes open at the start of the current line
 	first  bool
 	space  bool // last character was a collapsible space (or line start)
+	lines  int
+
+	// pagination: the top of each line laid out, and the index of a line
+	// that must start a page (-1 for none), see layoutInline
+	tops    []float64
+	breakAt int
 
 	// bidirectional text: nil levels means the paragraph is purely
 	// left-to-right and none of this is used
@@ -61,13 +67,79 @@ type lineBuilder struct {
 
 // layoutInline lays out the inline content of a block container and
 // returns the content height.
+//
+// When the lines are split across pages, the block's orphans and widows
+// are enforced the way wkhtmltopdf's WebKit does it, which differs from
+// CSS 2.1 in that both properties start out as auto, enforcing nothing:
+//
+//   - orphans, when set, is checked at the first page break inside the
+//     block: if fewer than orphans lines precede it, the whole block is to
+//     move to the next page. The block's parent does that (see layoutKids),
+//     unless the block already starts a page or is taller than one.
+//   - widows, when set, is checked at the last page break: if fewer than
+//     widows lines follow it, the break moves up to leave widows lines for
+//     the next page, but no further than leaves orphans lines (2 while
+//     orphans is auto) before it. Lines are not taken from an earlier page.
 func (c *ctx) layoutInline(b *Box, x, y, w float64) float64 {
-	return c.inlineLines(b, x, y, w).y - y
+	st := b.St
+	if !c.paginating() || (st.Orphans == 0 && st.Widows == 0) {
+		return c.inlineLines(b, x, y, w, -1).y - y
+	}
+	s := c.snap()
+	lb := c.inlineLines(b, x, y, w, -1)
+	first, last, prev := pageBreaks(lb.tops, c.cfg.PageHeight)
+	switch {
+	case first < 0:
+	case st.Orphans > 0 && first < st.Orphans:
+		c.orphanMove = b
+	case st.Widows > 0 && len(lb.tops)-last < st.Widows:
+		if at, ok := widowBreak(st, len(lb.tops), last, prev); ok {
+			c.restore(s)
+			lb = c.inlineLines(b, x, y, w, at)
+		}
+	}
+	return lb.y - y
 }
 
-// inlineLines lays out the lines of a block container's inline content.
-func (c *ctx) inlineLines(b *Box, x, y, w float64) *lineBuilder {
-	lb := &lineBuilder{c: c, blk: b, x0: x, w: w, y: y, first: true, space: true}
+// pageBreaks returns the indexes of the lines with tops tops that start
+// the first and the last page break, or -1, and the start of the page
+// before the last.
+func pageBreaks(tops []float64, ph float64) (first, last, prev int) {
+	page := func(i int) float64 { return math.Floor((tops[i] + eps) / ph) }
+	first, last, prev = -1, -1, 0
+	for i := 1; i < len(tops); i++ {
+		if page(i) == page(i-1) {
+			continue
+		}
+		if first < 0 {
+			first = i
+		}
+		if last >= 0 {
+			prev = last
+		}
+		last = i
+	}
+	return first, last, prev
+}
+
+// widowBreak returns the line of n lines to move the last page break, at
+// line last, up to so as to leave widows lines after it, if it can move.
+func widowBreak(st *Style, n, last, prev int) (int, bool) {
+	orphans := st.Orphans
+	if orphans == 0 {
+		orphans = 2
+	}
+	avail := last - prev - orphans
+	if avail <= 0 {
+		return 0, false
+	}
+	return last - min(st.Widows-(n-last), avail), true
+}
+
+// inlineLines lays out the lines of a block container's inline content,
+// starting a new page at line breakAt (if >= 0) unless it starts one.
+func (c *ctx) inlineLines(b *Box, x, y, w float64, breakAt int) *lineBuilder {
+	lb := &lineBuilder{c: c, blk: b, x0: x, w: w, y: y, first: true, space: true, breakAt: breakAt}
 	lb.prepareBidi()
 	lb.startLine()
 	lb.walk(b.Kids)
@@ -730,6 +802,10 @@ func (lb *lineBuilder) finish(last bool) {
 	ls.metrics(cache)
 	lineH := ls.asc + ls.desc
 	y := c.fit(lb.y, lineH)
+	if lb.lines == lb.breakAt && c.paginating() && !c.atPageTop(y) {
+		y = c.nextPage(y)
+	}
+	lb.tops = append(lb.tops, y)
 	ls.y = y
 	ls.base = y + ls.asc
 	c.lastBaseline = ls.base
@@ -742,6 +818,7 @@ func (lb *lineBuilder) finish(last bool) {
 	lb.line = lb.line[:0]
 	lb.lineW = 0
 	lb.first = false
+	lb.lines++
 	lb.startLine()
 }
 
