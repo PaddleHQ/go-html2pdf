@@ -127,6 +127,9 @@ func (c *ctx) buildElement(n *dom.Node, ps *Style, env buildEnv) *Box {
 	if ps != nil && ps.WebkitAlign {
 		b.parentAlign = ps.TextAlign
 	}
+	if r, done := c.buildTag(b, ps, &env); done {
+		return r
+	}
 	if st.Display == displayInline {
 		b.Kind = KInline
 		vAlignShift(&env, st, ps)
@@ -139,6 +142,34 @@ func (c *ctx) buildElement(n *dom.Node, ps *Style, env buildEnv) *Box {
 	c.buildKids(b, env)
 	c.fixup(b)
 	return b
+}
+
+// buildTag does what is particular to the element's tag; for the elements
+// that become a box of their own kind it returns that box (or nil) and
+// true.
+func (c *ctx) buildTag(b *Box, ps *Style, env *buildEnv) (*Box, bool) {
+	n := b.Node
+	switch n.Tag {
+	case "br":
+		b.Kind = KBreak
+		return b, true
+	case elemWbr:
+		return &Box{Kind: KText, St: ps, Text: "\u200b"}, true
+	case "a":
+		if href := n.Attr("href"); href != "" {
+			b.Link = c.linkURL(href)
+			env.link = b.Link
+		}
+	}
+	return nil, false
+}
+
+// linkURL resolves the href of a link; fragments stay as they are.
+func (c *ctx) linkURL(href string) string {
+	if strings.HasPrefix(href, "#") || c.cfg.ResolveURL == nil {
+		return href
+	}
+	return c.cfg.ResolveURL(href)
 }
 
 // vAlignShift moves the baseline of an inline box's text for
