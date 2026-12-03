@@ -18,8 +18,13 @@ type Config struct {
 	Cascade        *css.Cascade
 	ResolveURL     func(string) string
 	ImageSize      func(url string) (w, h int, ok bool)
-	MinFontSize    float64
-	NoBackground   bool
+	// InlineSVG registers an inline <svg> element and returns the key its
+	// image item will carry as URL, with its intrinsic size. inherited holds
+	// the parent's computed values and custom properties (see svg.Options).
+	InlineSVG    func(n *dom.Node, inherited map[string]string) (key string, w, h float64, ok bool)
+	MinFontSize  float64
+	NoImages     bool
+	NoBackground bool
 	// MissingGlyph, if set, is called when no available font has a glyph
 	// for r (once per rune and style in a layout).
 	MissingGlyph func(r rune)
@@ -364,12 +369,21 @@ func (c *ctx) hExtra(b *Box, cw float64) float64 {
 	return st.Padding[left].px(cw) + st.Padding[right].px(cw) + st.BorderW[left] + st.BorderW[right]
 }
 
+func (c *ctx) vExtra(b *Box, cw float64) float64 {
+	st := b.St
+	return st.Padding[top].px(cw) + st.Padding[bottom].px(cw) + st.BorderW[top] + st.BorderW[bottom]
+}
+
 // usedWidth is the content width of a box that does not simply fill its
 // containing block (floats, inline-blocks, absolutely positioned boxes):
 // its own width if definite, otherwise shrink-to-fit. stretch >= 0 replaces
 // the shrink-to-fit result.
 func (c *ctx) usedWidth(b *Box, cw, stretch float64) float64 {
 	st := b.St
+	if b.Kind == KImage || b.Kind == KCheck {
+		w, _ := c.replacedSize(b, cw)
+		return w
+	}
 	hx := c.hExtra(b, cw)
 	var w float64
 	switch {
@@ -404,6 +418,72 @@ func clampWidth(st *Style, cw, hx, w float64) float64 {
 		w = max(w, m)
 	}
 	return w
+}
+
+func (c *ctx) replacedSize(b *Box, cw float64) (w, h float64) {
+	st := b.St
+	r := replacedBox{st: st, cw: cw, ratio: b.IH / b.IW, ws: st.W.set(), hs: st.H.U == UPx}
+	if st.BorderBox {
+		r.extraW, r.extraH = c.hExtra(b, cw), c.vExtra(b, cw)
+	}
+	w, h = r.specified(b.IW, b.IH)
+	w, h = r.limit(w, h)
+	return math.Max(w, 0), math.Max(h, 0)
+}
+
+// replacedBox holds what the size of a replaced box depends on.
+type replacedBox struct {
+	st             *Style
+	cw             float64
+	extraW, extraH float64 // padding and border, with box-sizing: border-box
+	ratio          float64 // intrinsic height / width
+	ws, hs         bool    // width set, height set in px
+}
+
+// specified returns the size from the width and height properties and the
+// intrinsic size iw x ih.
+func (r *replacedBox) specified(iw, ih float64) (w, h float64) {
+	st, cw := r.st, r.cw
+	switch {
+	case r.ws && r.hs:
+		w, h = st.W.px(cw)-r.extraW, st.H.V-r.extraH
+	case r.ws:
+		w = st.W.px(cw) - r.extraW
+		h = w * r.ratio
+	case r.hs:
+		h = st.H.V - r.extraH
+		w = h / r.ratio
+	default:
+		w, h = iw, ih
+	}
+	return w, h
+}
+
+// limit applies max-width, min-width and max-height to the size w x h,
+// keeping the aspect ratio of a dimension that is not set.
+func (r *replacedBox) limit(w, h float64) (lw, lh float64) {
+	st, cw := r.st, r.cw
+	if st.MaxW.set() {
+		if m := st.MaxW.px(cw) - r.extraW; w > m {
+			w = m
+			if !r.hs {
+				h = w * r.ratio
+			}
+		}
+	}
+	if m := st.MinW.px(cw) - r.extraW; w < m {
+		w = m
+		if !r.hs {
+			h = w * r.ratio
+		}
+	}
+	if st.MaxH.U == UPx && h > st.MaxH.V-r.extraH {
+		h = st.MaxH.V - r.extraH
+		if !r.ws {
+			w = h / r.ratio
+		}
+	}
+	return w, h
 }
 
 func collapse(a, b float64) float64 {
@@ -549,7 +629,7 @@ type blockLayout struct {
 	hx             float64 // horizontal padding and border
 	replaced, cell bool
 
-	w                  float64 // content width
+	w, rh              float64 // content width; replaced content height
 	x                  float64 // left edge of the border box
 	start              int     // index of the box's first item
 	contentX, contentY float64 // top left of the content box
@@ -575,6 +655,12 @@ func (l *blockLayout) edges() {
 // width resolves the content width.
 func (l *blockLayout) width() {
 	l.specifiedWidth()
+	if l.replaced && l.fw >= 0 {
+		var rw float64
+		if rw, l.rh = l.c.replacedSize(l.b, l.cw); rw > 0 && l.st.H.auto() {
+			l.rh *= l.fw / rw // keep the aspect ratio when a flex container resizes it
+		}
+	}
 	if !l.replaced && l.fw < 0 {
 		l.w = clampWidth(l.st, l.cw, l.hx, l.w)
 	}
@@ -583,10 +669,12 @@ func (l *blockLayout) width() {
 
 // specifiedWidth sets the content width before min and max widths apply.
 func (l *blockLayout) specifiedWidth() {
-	st, cw := l.st, l.cw
+	c, b, st, cw := l.c, l.b, l.st, l.cw
 	switch {
 	case l.fw >= 0:
 		l.w = l.fw
+	case l.replaced:
+		l.w, l.rh = c.replacedSize(b, cw)
 	case st.W.set():
 		l.w = st.W.px(cw)
 		if st.BorderBox {
@@ -667,8 +755,14 @@ func (l *blockLayout) open() {
 
 // content lays out the content and sets its height.
 func (l *blockLayout) content() {
-	c, b := l.c, l.b
+	c, b, st := l.c, l.b, l.st
 	switch {
+	case b.Kind == KImage:
+		l.ch = l.rh
+		c.items = append(c.items, Item{
+			Kind: IImage, X: l.contentX, Y: l.contentY, W: l.w, H: l.rh, URL: b.Src,
+			Color: Color{A: st.Alpha},
+		})
 	case b.InlineKids:
 		l.ch = c.layoutInline(b, l.contentX, l.contentY, l.w)
 	default:
