@@ -515,7 +515,7 @@ func setDecls(out *Computed, ds []Declaration, important bool) {
 	for _, d := range ds {
 		if d.Important == important {
 			out.Decls[d.Name] = d.Value
-			if d.Name == "display" && !modernDisplay.Has(d.Value) {
+			if d.Name == "display" && !modernDisplay.Has(d.Value) && !IsPending(d.Value) {
 				out.LegacyDisplay = d.Value
 			}
 		}
