@@ -177,3 +177,28 @@ func TestStyleCacheVarEnvironments(t *testing.T) {
 	// Style fields are identical, so the key must include it.
 	assert.Equal(t, inheritedOf(pa), inheritedOf(pb), "test parents differ in inherited fields; the test no longer isolates the environment")
 }
+
+func TestVarLayout(t *testing.T) {
+	r := run(t, reset+`<style>
+		:root { --gutter: 40px; --fill: red }
+		.box { width: calc(100% - var(--gutter)); height: 10px; background: var(--fill) }
+		.wide { --gutter: 0px }
+		.box::before { content: var(--label, "none"); --label: "B" }
+		@media screen { :root { --h: 20px } }
+		.tall { height: var(--h) }
+	</style>
+	<div style="width:400px">
+		<div class="box"></div>
+		<div class="wide"><div class="box" style="--fill: blue"></div></div>
+		<div class="box tall" style="--gutter: calc(50% + 10px)"></div>
+	</div>`, 800, 0)
+	rs := rects(r, red)
+	require.Len(t, rs, 2, "red boxes")
+	assert.InDelta(t, 360, rs[0].W, 0.01, "first red box w")
+	assert.InDelta(t, 190, rs[1].W, 0.01, "second red box w")
+	assert.InDelta(t, 20, rs[1].H, 0.01, "second red box h")
+	bs := rects(r, blue)
+	require.Len(t, bs, 1, "blue boxes")
+	assert.InDelta(t, 400, bs[0].W, 0.01, "blue box w")
+	find(t, r, "B")
+}

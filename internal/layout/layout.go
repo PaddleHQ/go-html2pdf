@@ -230,6 +230,31 @@ func (c *ctx) faceFor(sel *font.Selection, r rune) *font.Face {
 	return sel.Primary()
 }
 
+// textRun is a piece of text drawn in one face.
+type textRun struct {
+	face *font.Face
+	text string
+}
+
+// runs splits s into runs of characters drawn in the same face.
+func (c *ctx) runs(sel *font.Selection, s string) []textRun {
+	var out []textRun
+	start := 0
+	var cur *font.Face
+	for i, r := range s {
+		f := c.faceFor(sel, r)
+		if cur != nil && f != cur {
+			out = append(out, textRun{cur, s[start:i]})
+			start = i
+		}
+		cur = f
+	}
+	if cur != nil {
+		out = append(out, textRun{cur, s[start:]})
+	}
+	return out
+}
+
 // measureRuns returns the width of s drawn left to right in the style,
 // each character in the face that draws it; kern enables pair kerning
 // (within runs of one face) for faces that are not standard fonts.
@@ -281,6 +306,11 @@ func (c *ctx) metrics(st *Style) (asc, desc, lh float64) {
 	// QtWebKit's integer baseline position is.
 	half := pixelTrunc((lh - a - d) / 2)
 	return a + half, lh - a - half, lh
+}
+
+// textWidth returns the width of s drawn left to right in the style.
+func (c *ctx) textWidth(st *Style, f *font.Face, s string) float64 {
+	return measureText(st, f, s, st.Kerning() && !f.IsStandard())
 }
 
 // measureText returns the width of s drawn in face f in the style's size
@@ -689,6 +719,9 @@ func (l *blockLayout) decorate() {
 	if b.bgIdx >= 0 {
 		c.items[b.bgIdx] = c.boxItem(st, l.x, l.y, l.w+l.hx, l.h)
 	}
+	if b.MarkerKind != 0 && st.Visibility != kwHidden {
+		c.marker(b, l.start, l.contentX, l.contentY, l.w)
+	}
 	if b.Anchor != "" || b.Heading > 0 {
 		l.anchorItems()
 	}
@@ -788,6 +821,70 @@ func (c *ctx) boxDeco(st *Style, w, h float64) *Deco {
 		}
 	}
 	return d
+}
+
+func (c *ctx) marker(b *Box, start int, contentX, contentY, contentW float64) {
+	st := b.St
+	asc, _, _ := c.metrics(st)
+	base := c.firstBaseline(start, contentY+asc)
+	col := st.Color
+	col.A *= st.Alpha
+	if b.MarkerKind == 1 {
+		c.textMarker(b, col, base, asc, contentX, contentW)
+		return
+	}
+	d := st.FontSize * 0.35
+	it := Item{Kind: IEllipse, X: contentX - st.FontSize*0.6 - d, Y: base - st.FontSize*0.3 - d/2, W: d, H: d, Color: col}
+	if st.RTL {
+		it.X = contentX + contentW + st.FontSize*0.6
+	}
+	switch b.MarkerKind {
+	case 3:
+		it.Level = 1
+	case 4:
+		it.Kind = IRect
+	}
+	c.items = append(c.items, it)
+}
+
+// firstBaseline returns the baseline of the first text emitted since
+// item index start, or def.
+func (c *ctx) firstBaseline(start int, def float64) float64 {
+	for i := start; i < len(c.items); i++ {
+		if c.items[i].Kind == IText {
+			return c.items[i].Base
+		}
+	}
+	return def
+}
+
+// textMarker emits the text marker of list item b on the baseline base.
+func (c *ctx) textMarker(b *Box, col Color, base, asc, contentX, contentW float64) {
+	st := b.St
+	text := b.Marker
+	if st.RTL {
+		text = "." + strings.TrimSuffix(text, ".")
+	}
+	// Each run of characters in the face that draws them.
+	runs := c.runs(c.sel(st), text)
+	ws := make([]float64, len(runs))
+	w := 0.0
+	for i, r := range runs {
+		ws[i] = c.textWidth(st, r.face, r.text)
+		w += ws[i]
+	}
+	mx := contentX - w - st.FontSize*0.4
+	if st.RTL {
+		mx = contentX + contentW + st.FontSize*0.4
+	}
+	for i, r := range runs {
+		c.items = append(c.items, Item{
+			Kind: IText, X: mx, Y: base - asc, W: ws[i], H: st.FontSize,
+			Base: base, Text: r.text, Face: r.face, Size: st.FontSize, Color: col,
+			Kern: st.Kerning() && !r.face.IsStandard(),
+		})
+		mx += ws[i]
+	}
 }
 
 // layoutKids lays out block-level children and returns the content height.
