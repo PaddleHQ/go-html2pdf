@@ -147,3 +147,33 @@ func TestCustomEnvDeepChain(t *testing.T) {
 	assert.False(t, ok, "an invalid value hides the inherited one")
 	assert.Len(t, env.all(), 100, "every valid property in scope")
 }
+
+// TestStyleCacheVarEnvironments checks that the style cache never hands a
+// style computed under one set of custom properties to an element under
+// another: the cascade shares one declarations map between elements that
+// match the same rules, whatever variables they inherit.
+func TestStyleCacheVarEnvironments(t *testing.T) {
+	c := &ctx{cfg: Config{Width: 800}, remSize: 16}
+	shared := decls("width: var(--w); color: var(--c, red); --own: var(--w)")
+	root := rootStyle()
+	pa, ea := c.styleEnv(decls("--w: 100px; --c: blue"), root, nil)
+	pb, eb := c.styleEnv(decls("--w: 200px"), root, nil)
+	pc, ec := c.styleEnv(decls("--w: 100px; --c: blue"), root, nil)
+	require.Same(t, ea, ec, "environments a and c, want a == c")
+	require.NotSame(t, ea, eb, "environments a and b, want a != b")
+	a, va := c.styleEnv(shared, pa, ea)
+	b, vb := c.styleEnv(shared, pb, eb)
+	a2, va2 := c.styleEnv(shared, pc, ec)
+	assert.InDelta(t, 100, a.W.V, 1e-9, "under a: width")
+	assert.Equal(t, blue, a.Color, "under a: color")
+	assert.InDelta(t, 200, b.W.V, 1e-9, "under b: width (stale cache entry?)")
+	assert.Equal(t, red, b.Color, "under b: color (stale cache entry?)")
+	assert.InDelta(t, 100, a2.W.V, 1e-9, "under an equal environment: width")
+	assert.Same(t, va, va2, "under an equal environment: env")
+	v, _ := vb.lookup("--own")
+	assert.Equal(t, "200px", v, "child environment under b: --own (stale cache entry?)")
+	assert.Len(t, c.styles, 5, "style cache entries") // 3 parents and 2 children
+	// Only the environment differs between these parents: the inherited
+	// Style fields are identical, so the key must include it.
+	assert.Equal(t, inheritedOf(pa), inheritedOf(pb), "test parents differ in inherited fields; the test no longer isolates the environment")
+}
