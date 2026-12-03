@@ -92,6 +92,7 @@ type globalOptions struct {
 	CSSPageRules     bool
 	meta             metaOptions
 	security         securityOptions
+	tagged           bool
 
 	DumpOutline  string
 	NoOutline    bool
@@ -706,6 +707,16 @@ func MaxResourceSize(n int64) GlobalOption {
 // response served from c is not read again and does not count against
 // MaxTotalResourceSize; MaxResourceSize still applies to it.
 func ResourceCache(c *Cache) GlobalOption { return func(g *globalOptions) { g.Cache = c } }
+
+// TaggedPDF produces a tagged PDF: the document's logical structure
+// (headings, paragraphs, lists, tables, figures with their alt text, links,
+// languages) is written as a structure tree that screen readers and other
+// assistive technology read, and the content that is not part of it
+// (backgrounds, borders, page headers and footers, decorative images) is
+// marked as artifacts. Off by default; it makes the file larger (see the
+// README). Conformance with PDF/UA has not been checked with a validator,
+// and no tool can judge whether alt text is meaningful.
+func TaggedPDF(v bool) GlobalOption { return func(g *globalOptions) { g.tagged = v } }
 
 // ---------------------------------------------------------------------------
 // Page options
