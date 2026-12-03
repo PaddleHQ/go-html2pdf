@@ -40,6 +40,7 @@ type Result struct {
 type ctx struct {
 	cfg     Config
 	items   []Item
+	noBreak int
 	remSize float64
 	styles  map[styleKey]cachedStyle // see (*ctx).style
 	envs    map[envKey]*varEnv       // interned custom property environments
@@ -82,6 +83,9 @@ func Layout(doc *dom.Node, cfg Config) *Result {
 	}
 	res.Background = canvasBackground(root)
 	mt := c.marginTop(root, cfg.Width)
+	if c.paginating() {
+		mt = c.truncateMargin(0, mt)
+	}
 	h := c.layoutBlock(root, 0, mt, cfg.Width, -1)
 	res.Height = h + mt + c.marginBottom(root, cfg.Width)
 	if c.err == nil && cfg.Check != nil {
@@ -155,6 +159,60 @@ func (c *ctx) extent(res *Result) {
 		res.Overflow = max(res.Overflow, r)
 		res.Height = max(res.Height, b)
 	}
+}
+
+// ---- pagination helpers ----
+
+func (c *ctx) paginating() bool { return c.cfg.PageHeight > 0 && c.noBreak == 0 }
+
+const eps = 0.01
+
+func (c *ctx) nextPage(y float64) float64 {
+	ph := c.cfg.PageHeight
+	return (math.Floor((y+eps)/ph) + 1) * ph
+}
+
+func (c *ctx) atPageTop(y float64) bool {
+	ph := c.cfg.PageHeight
+	return math.Abs(y-math.Round(y/ph)*ph) < eps
+}
+
+// straddles reports whether a box of height h at y crosses a page boundary
+// although it would fit on a single page.
+func (c *ctx) straddles(y, h float64) bool {
+	if !c.paginating() || h <= 0 || h > c.cfg.PageHeight+eps {
+		return false
+	}
+	ph := c.cfg.PageHeight
+	return math.Floor((y+eps)/ph) != math.Floor((y+h-eps)/ph)
+}
+
+// truncateMargin returns where a block whose margin starts at y and ends at
+// top is placed: a margin that starts at a page top or crosses into the
+// next page is truncated there, as WebKit does (RenderBlock::collapseMargins).
+// This drops the top margin of the first block of a document, and of a
+// block after a forced page break, the way wkhtmltopdf does.
+func (c *ctx) truncateMargin(y, top float64) float64 {
+	if top <= y {
+		return top
+	}
+	if !c.atPageTop(y) {
+		y = c.nextPage(y)
+	}
+	return math.Min(top, y)
+}
+
+type snapshot struct {
+	items int
+}
+
+func (c *ctx) snap() snapshot {
+	s := snapshot{items: len(c.items)}
+	return s
+}
+
+func (c *ctx) restore(s snapshot) {
+	c.items = c.items[:s.items]
 }
 
 // ---- box geometry ----
@@ -499,6 +557,7 @@ type kidsLayout struct {
 
 // flowKid lays out the in-flow block-level child k.
 func (c *ctx) flowKid(l *kidsLayout, k *Box) {
+	st := k.St
 	cy := c.kidTop(l, k)
 	kx, kw := l.x, l.w
 	cy, h := c.layoutKid(k, kx, cy, kw)
@@ -510,6 +569,10 @@ func (c *ctx) flowKid(l *kidsLayout, k *Box) {
 	}
 	l.cursor = cy + h
 	l.pend = c.marginBottom(k, l.w)
+	if st.BreakAfter && c.paginating() {
+		l.cursor = c.nextPage(l.cursor + math.Max(l.pend, 0) - eps*2)
+		l.pend = 0
+	}
 	l.first = false
 	l.last = k
 }
@@ -531,6 +594,12 @@ func (c *ctx) kidTop(l *kidsLayout, k *Box) float64 {
 		mt = 0
 	}
 	cy := l.cursor + collapse(l.pend, mt)
+	if c.paginating() {
+		cy = c.truncateMargin(l.cursor, cy)
+	}
+	if st.BreakBefore && c.paginating() && !c.atPageTop(cy) {
+		cy = c.nextPage(cy)
+	}
 	return cy
 }
 
@@ -538,8 +607,20 @@ func (c *ctx) kidTop(l *kidsLayout, k *Box) float64 {
 // when it must not break or would leave too few lines behind; it returns
 // its top and height.
 func (c *ctx) layoutKid(k *Box, kx, cy, kw float64) (ky, h float64) {
+	s := c.snap()
 	h = c.layoutBlock(k, kx, cy, kw, -1)
+	if unbreakable(k) && c.straddles(cy, h) {
+		c.restore(s)
+		cy = c.nextPage(cy)
+		h = c.layoutBlock(k, kx, cy, kw, -1)
+	}
 	return cy, h
+}
+
+// unbreakable reports whether a block must not break across pages.
+func unbreakable(k *Box) bool {
+	st := k.St
+	return st.AvoidInside || k.Kind == KImage || k.Kind == KCheck
 }
 
 // textColor is the color -webkit-text stands for: the body's, else black.
