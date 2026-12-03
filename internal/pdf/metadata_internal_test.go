@@ -5,9 +5,6 @@ import (
 	"encoding/binary"
 	"encoding/xml"
 	"io"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -346,10 +343,6 @@ func TestPDFAProblems(t *testing.T) {
 // TestPDFKitMetadata checks, on macOS, that PDFKit reads the metadata and
 // the version of a PDF/A document.
 func TestPDFKitMetadata(t *testing.T) {
-	osascript, err := exec.LookPath("osascript")
-	if err != nil {
-		t.Skip("osascript not available")
-	}
 	face := sansFace(400, false)
 	if face == nil {
 		t.Skip("no embeddable system font")
@@ -361,8 +354,6 @@ func TestPDFKitMetadata(t *testing.T) {
 		Creator: "creator app", Producer: "go-html2pdf", Created: time.Date(2024, 3, 9, 15, 4, 5, 0, time.UTC), Lang: "fr",
 	}
 	d.AddPage(100, 100).DrawText(face, 12, 10, 20, "Bonjour", 0, 0)
-	path := filepath.Join(t.TempDir(), "meta.pdf")
-	require.NoError(t, os.WriteFile(path, render(t, d), 0o644))
 	const script = `ObjC.import('PDFKit');
 function run(argv) {
   var doc = $.PDFDocument.alloc.initWithURL($.NSURL.fileURLWithPath(argv[0]));
@@ -373,12 +364,7 @@ function run(argv) {
   out += "Keywords=" + (kw.isNil() ? "" : ObjC.deepUnwrap(kw).join("|")) + "\n";
   return out + "text=" + ObjC.unwrap(doc.pageAtIndex(0).string) + "\n";
 }`
-	raw, err := exec.CommandContext(t.Context(), osascript, "-l", "JavaScript", "-e", script, path).CombinedOutput()
-	out := string(raw)
-	if err != nil || !strings.HasPrefix(out, "version=") {
-		require.NotContains(t, out, "FAILED TO OPEN", "PDFKit could not open the document")
-		t.Skipf("PDFKit scripting unavailable: %v\n%s", err, out)
-	}
+	out := runPDFKit(t, script, render(t, d))
 	for _, want := range []string{
 		"version=1.7\n", "Title=Zoë’s title\n", "Author=An Author\n", "Subject=About <things>\n",
 		"Creator=creator app\n", "Producer=go-html2pdf\n", "Keywords=one|two\n", "text=Bonjour",

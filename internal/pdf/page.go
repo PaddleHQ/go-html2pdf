@@ -409,17 +409,19 @@ func (p *Page) writeAnnots(w *pdfWriter) []string {
 		}
 	}
 	for _, l := range p.links {
-		body := "<< /Type /Annot /Subtype /Link /Rect " + l.rect + " /F 4 /Border [0 0 0]"
 		if l.uri == "" && (l.page < 0 || l.page >= len(d.pages)) {
 			continue
 		}
 		id := w.alloc()
-		if l.uri != "" {
-			body += " /A << /S /URI /URI " + w.str(id, []byte(l.uri)) + " >>"
-		} else {
-			body += " /Dest " + d.dest(l.page, l.y)
-		}
-		w.object(id, body+" >>")
+		w.objectWith(id, func(o *objBuf) string {
+			body := "<< /Type /Annot /Subtype /Link /Rect " + l.rect + " /F 4 /Border [0 0 0]"
+			if l.uri != "" {
+				body += " /A << /S /URI /URI " + o.str([]byte(l.uri)) + " >>"
+			} else {
+				body += " /Dest " + d.dest(l.page, l.y)
+			}
+			return body + " >>"
+		})
 		annots = append(annots, ref(id))
 	}
 	return annots
