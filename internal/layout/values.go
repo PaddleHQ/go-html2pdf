@@ -43,6 +43,11 @@ type Length struct {
 	expr *mathNode // UExpr: the expression, never modified once parsed
 }
 
+var (
+	autoLen = Length{U: UAuto}
+	noneLen = Length{U: UNone}
+)
+
 // px resolves the length against a percentage base; auto and none give 0.
 func (l Length) px(base float64) float64 {
 	switch l.U {
