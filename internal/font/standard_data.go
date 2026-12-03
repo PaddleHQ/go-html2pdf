@@ -130,62 +130,98 @@ const (
 var stdFonts = []*stdFont{
 	{
 		name: "Helvetica", family: stdFamilyHelvetica, bold: false, italic: false, widths: &widthsHelvetica,
-		ascent: 718, descent: 207, capHeight: 718, xHeight: 523, ulPos: 100, ulThick: 50,
-		bbox: [4]float64{-166, -225, 1000, 931}, italicAngle: 0, stemV: 88,
+		afmAscent: 718, afmDescent: 207, stemV: 88,
+		metrics: metrics{
+			ascent: 905, descent: 212, lineGap: 33, capHeight: 718, xHeight: 523, ulPos: 100, ulThick: 50,
+			bbox: [4]float64{-166, -225, 1000, 931}, italicAngle: 0,
+		},
 	},
 	{
 		name: "Helvetica-Bold", family: stdFamilyHelvetica, bold: true, italic: false, widths: &widthsHelveticaBold,
-		ascent: 718, descent: 207, capHeight: 718, xHeight: 532, ulPos: 100, ulThick: 50,
-		bbox: [4]float64{-170, -228, 1003, 962}, italicAngle: 0, stemV: 140,
+		afmAscent: 718, afmDescent: 207, stemV: 140,
+		metrics: metrics{
+			ascent: 905, descent: 212, lineGap: 33, capHeight: 718, xHeight: 532, ulPos: 100, ulThick: 50,
+			bbox: [4]float64{-170, -228, 1003, 962}, italicAngle: 0,
+		},
 	},
 	{
 		name: "Helvetica-Oblique", family: stdFamilyHelvetica, bold: false, italic: true, widths: &widthsHelvetica,
-		ascent: 718, descent: 207, capHeight: 718, xHeight: 523, ulPos: 100, ulThick: 50,
-		bbox: [4]float64{-170, -225, 1116, 931}, italicAngle: -12, stemV: 88,
+		afmAscent: 718, afmDescent: 207, stemV: 88,
+		metrics: metrics{
+			ascent: 905, descent: 212, lineGap: 33, capHeight: 718, xHeight: 523, ulPos: 100, ulThick: 50,
+			bbox: [4]float64{-170, -225, 1116, 931}, italicAngle: -12,
+		},
 	},
 	{
 		name: "Helvetica-BoldOblique", family: stdFamilyHelvetica, bold: true, italic: true, widths: &widthsHelveticaBold,
-		ascent: 718, descent: 207, capHeight: 718, xHeight: 532, ulPos: 100, ulThick: 50,
-		bbox: [4]float64{-174, -228, 1114, 962}, italicAngle: -12, stemV: 140,
+		afmAscent: 718, afmDescent: 207, stemV: 140,
+		metrics: metrics{
+			ascent: 905, descent: 212, lineGap: 33, capHeight: 718, xHeight: 532, ulPos: 100, ulThick: 50,
+			bbox: [4]float64{-174, -228, 1114, 962}, italicAngle: -12,
+		},
 	},
 	{
 		name: "Times-Roman", family: stdFamilyTimes, bold: false, italic: false, widths: &widthsTimesRoman,
-		ascent: 683, descent: 217, capHeight: 662, xHeight: 450, ulPos: 100, ulThick: 50,
-		bbox: [4]float64{-168, -218, 1000, 898}, italicAngle: 0, stemV: 84,
+		afmAscent: 683, afmDescent: 217, stemV: 84,
+		metrics: metrics{
+			ascent: 891, descent: 216, lineGap: 42, capHeight: 662, xHeight: 450, ulPos: 100, ulThick: 50,
+			bbox: [4]float64{-168, -218, 1000, 898}, italicAngle: 0,
+		},
 	},
 	{
 		name: "Times-Bold", family: stdFamilyTimes, bold: true, italic: false, widths: &widthsTimesBold,
-		ascent: 683, descent: 217, capHeight: 676, xHeight: 461, ulPos: 100, ulThick: 50,
-		bbox: [4]float64{-168, -218, 1000, 935}, italicAngle: 0, stemV: 139,
+		afmAscent: 683, afmDescent: 217, stemV: 139,
+		metrics: metrics{
+			ascent: 891, descent: 216, lineGap: 42, capHeight: 676, xHeight: 461, ulPos: 100, ulThick: 50,
+			bbox: [4]float64{-168, -218, 1000, 935}, italicAngle: 0,
+		},
 	},
 	{
 		name: "Times-Italic", family: stdFamilyTimes, bold: false, italic: true, widths: &widthsTimesItalic,
-		ascent: 683, descent: 217, capHeight: 653, xHeight: 441, ulPos: 100, ulThick: 50,
-		bbox: [4]float64{-169, -217, 1010, 883}, italicAngle: -15.5, stemV: 76,
+		afmAscent: 683, afmDescent: 217, stemV: 76,
+		metrics: metrics{
+			ascent: 891, descent: 216, lineGap: 42, capHeight: 653, xHeight: 441, ulPos: 100, ulThick: 50,
+			bbox: [4]float64{-169, -217, 1010, 883}, italicAngle: -15.5,
+		},
 	},
 	{
 		name: "Times-BoldItalic", family: stdFamilyTimes, bold: true, italic: true, widths: &widthsTimesBoldItalic,
-		ascent: 683, descent: 217, capHeight: 669, xHeight: 462, ulPos: 100, ulThick: 50,
-		bbox: [4]float64{-200, -218, 996, 921}, italicAngle: -15, stemV: 121,
+		afmAscent: 683, afmDescent: 217, stemV: 121,
+		metrics: metrics{
+			ascent: 891, descent: 216, lineGap: 42, capHeight: 669, xHeight: 462, ulPos: 100, ulThick: 50,
+			bbox: [4]float64{-200, -218, 996, 921}, italicAngle: -15,
+		},
 	},
 	{
 		name: "Courier", family: stdFamilyCourier, bold: false, italic: false, widths: &widthsCourier,
-		ascent: 629, descent: 157, capHeight: 562, xHeight: 426, ulPos: 100, ulThick: 50,
-		bbox: [4]float64{-23, -250, 715, 805}, italicAngle: 0, stemV: 51,
+		afmAscent: 629, afmDescent: 157, stemV: 51,
+		metrics: metrics{
+			ascent: 833, descent: 300, lineGap: 0, capHeight: 562, xHeight: 426, ulPos: 100, ulThick: 50,
+			bbox: [4]float64{-23, -250, 715, 805}, italicAngle: 0,
+		},
 	},
 	{
 		name: "Courier-Bold", family: stdFamilyCourier, bold: true, italic: false, widths: &widthsCourier,
-		ascent: 629, descent: 157, capHeight: 562, xHeight: 439, ulPos: 100, ulThick: 50,
-		bbox: [4]float64{-113, -250, 749, 801}, italicAngle: 0, stemV: 106,
+		afmAscent: 629, afmDescent: 157, stemV: 106,
+		metrics: metrics{
+			ascent: 833, descent: 300, lineGap: 0, capHeight: 562, xHeight: 439, ulPos: 100, ulThick: 50,
+			bbox: [4]float64{-113, -250, 749, 801}, italicAngle: 0,
+		},
 	},
 	{
 		name: "Courier-Oblique", family: stdFamilyCourier, bold: false, italic: true, widths: &widthsCourier,
-		ascent: 629, descent: 157, capHeight: 562, xHeight: 426, ulPos: 100, ulThick: 50,
-		bbox: [4]float64{-27, -250, 849, 805}, italicAngle: -12, stemV: 51,
+		afmAscent: 629, afmDescent: 157, stemV: 51,
+		metrics: metrics{
+			ascent: 833, descent: 300, lineGap: 0, capHeight: 562, xHeight: 426, ulPos: 100, ulThick: 50,
+			bbox: [4]float64{-27, -250, 849, 805}, italicAngle: -12,
+		},
 	},
 	{
 		name: "Courier-BoldOblique", family: stdFamilyCourier, bold: true, italic: true, widths: &widthsCourier,
-		ascent: 629, descent: 157, capHeight: 562, xHeight: 439, ulPos: 100, ulThick: 50,
-		bbox: [4]float64{-57, -250, 869, 801}, italicAngle: -12, stemV: 106,
+		afmAscent: 629, afmDescent: 157, stemV: 106,
+		metrics: metrics{
+			ascent: 833, descent: 300, lineGap: 0, capHeight: 562, xHeight: 439, ulPos: 100, ulThick: 50,
+			bbox: [4]float64{-57, -250, 869, 801}, italicAngle: -12,
+		},
 	},
 }
