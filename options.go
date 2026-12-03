@@ -89,6 +89,7 @@ type globalOptions struct {
 	TimeFormat       string
 	Location         *time.Location
 	Now              time.Time
+	CSSPageRules     bool
 
 	DumpOutline  string
 	NoOutline    bool
@@ -410,6 +411,21 @@ func PageHeight(s string) GlobalOption {
 	_, err := parseUnitReal(s)
 	return func(g *globalOptions) { g.PageHeight = s; g.fail("PageHeight", err) }
 }
+
+// CSSPageRules takes the page size and margins from the @page rules of the
+// document's style sheets ("@page { size: A5 landscape; margin: 1cm }"),
+// for the settings not given through PageSize, PageWidth, PageHeight,
+// Orientation and the Margin options, which always win. The rules of the
+// first page or cover object that declares a size or margin apply to the
+// whole document, and only rules for every page: @page :first, :left and
+// :right are ignored. @page rules inside @media print apply only with
+// PrintMediaType. HTML headers and footers still grow the top and bottom
+// margins to fit when no explicit margin option is given.
+//
+// It has no wkhtmltopdf equivalent and is off by default: wkhtmltopdf
+// ignores @page rules, so honoring them would change the output of
+// documents that declare one.
+func CSSPageRules(v bool) GlobalOption { return func(g *globalOptions) { g.CSSPageRules = v } }
 
 // NoPDFCompression (--no-pdf-compression) does not compress PDF objects.
 func NoPDFCompression(v bool) GlobalOption { return func(g *globalOptions) { g.NoPDFCompression = v } }

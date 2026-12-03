@@ -296,6 +296,7 @@ type objState struct {
 	title   string
 	doc     *dom.Node
 	cascade *css.Cascade
+	base    string // base URL the cascade was built with, when built ahead of layout
 
 	scale float64 // points per CSS pixel
 	vw    float64 // viewport width in px
@@ -522,6 +523,9 @@ func (r *run) convert() error {
 	// Load every document first: header heights and the TOC depend on them.
 	if err := r.loadObjects(); err != nil {
 		return err
+	}
+	if r.g.CSSPageRules {
+		r.applyPageRules()
 	}
 	if err := r.prepareHeaders(); err != nil {
 		return err
@@ -1144,6 +1148,8 @@ func (r *run) layoutObject(st *objState) error {
 	base := st.url
 	if st.cascade == nil {
 		st.cascade = r.styles(st.doc, &base, st.ld, o, st.vw)
+	} else if st.base != "" {
+		base = st.base
 	}
 	st.res = layout.Layout(st.doc, r.layoutConfig(st, base, st.vw, st.pageH))
 	if st.res.Err != nil {
