@@ -42,6 +42,390 @@ func (p *path) CurveTo(x1, y1, x2, y2, x, y float64) {
 // ClosePath closes the current subpath.
 func (p *path) ClosePath() { *p = append(*p, seg{kind: segClose}) }
 
+// quadTo appends a quadratic Bézier from (x0, y0), raised to a cubic.
+func (p *path) quadTo(x0, y0, qx, qy, x, y float64) {
+	p.cubicTo(x0+2.0/3*(qx-x0), y0+2.0/3*(qy-y0), x+2.0/3*(qx-x), y+2.0/3*(qy-y), x, y)
+}
+
+// arcTo appends an SVG elliptical arc from (x0, y0) to (x, y) as cubic
+// Béziers of at most a quarter turn each (SVG implementation notes F.6).
+func (p *path) arcTo(x0, y0, rx, ry, rotation float64, large, sweep bool, x, y float64) {
+	if x0 == x && y0 == y {
+		return
+	}
+	rx, ry = math.Abs(rx), math.Abs(ry)
+	if rx == 0 || ry == 0 {
+		p.lineTo(x, y)
+		return
+	}
+	if !large && arcIsChord(x0, y0, rx, ry, rotation, x, y) {
+		p.lineTo(x, y)
+		return
+	}
+	a := centerArc(x0, y0, rx, ry, rotation, large, sweep, x, y)
+	if math.IsNaN(a.delta) || math.IsNaN(a.cx) || math.IsNaN(a.cy) {
+		p.lineTo(x, y)
+		return
+	}
+	p.arcCubics(a, x, y)
+}
+
+// arcIsChord reports whether the radii dwarf the chord so far that the small
+// arc is a straight line; its center would lose all precision or overflow.
+func arcIsChord(x0, y0, rx, ry, rotation, x, y float64) bool {
+	sinPhi, cosPhi := math.Sincos(rotation * math.Pi / 180)
+	u := (cosPhi*(x0-x) + sinPhi*(y0-y)) / (2 * rx)
+	v := (-sinPhi*(x0-x) + cosPhi*(y0-y)) / (2 * ry)
+	return u*u+v*v < 1e-12
+}
+
+// centeredArc is an elliptical arc in center parameterization.
+type centeredArc struct {
+	cx, cy, rx, ry float64
+	sinPhi, cosPhi float64 // the ellipse's rotation
+	theta, delta   float64 // start angle and sweep, in radians
+}
+
+// centerArc converts an arc from end point to center parameterization.
+func centerArc(x0, y0, rx, ry, rotation float64, large, sweep bool, x, y float64) centeredArc {
+	sinPhi, cosPhi := math.Sincos(rotation * math.Pi / 180)
+	dx, dy := (x0-x)/2, (y0-y)/2
+	x1 := cosPhi*dx + sinPhi*dy
+	y1 := -sinPhi*dx + cosPhi*dy
+	// Radii too small to span the end points are scaled up uniformly.
+	if l := x1*x1/(rx*rx) + y1*y1/(ry*ry); l > 1 {
+		s := math.Sqrt(l)
+		rx, ry = rx*s, ry*s
+	}
+	coef := arcCenterCoef(rx, ry, x1, y1, large == sweep)
+	cxp, cyp := coef*rx*y1/ry, -coef*ry*x1/rx
+	cx := cosPhi*cxp - sinPhi*cyp + (x0+x)/2
+	cy := sinPhi*cxp + cosPhi*cyp + (y0+y)/2
+	theta := math.Atan2((y1-cyp)/ry, (x1-cxp)/rx)
+	delta := math.Atan2((-y1-cyp)/ry, (-x1-cxp)/rx) - theta
+	switch {
+	case sweep && delta < 0:
+		delta += 2 * math.Pi
+	case !sweep && delta > 0:
+		delta -= 2 * math.Pi
+	}
+	return centeredArc{cx, cy, rx, ry, sinPhi, cosPhi, theta, delta}
+}
+
+// arcCenterCoef is the signed factor that places the center of the ellipse
+// relative to the midpoint of the chord, in the rotated frame.
+func arcCenterCoef(rx, ry, x1, y1 float64, negate bool) float64 {
+	num := rx*rx*ry*ry - rx*rx*y1*y1 - ry*ry*x1*x1
+	den := rx*rx*y1*y1 + ry*ry*x1*x1
+	coef := 0.0
+	if den != 0 && num > 0 {
+		coef = math.Sqrt(num / den)
+	}
+	if negate {
+		coef = -coef
+	}
+	return coef
+}
+
+// arcCubics appends the cubics of a, ending exactly on (x, y).
+func (p *path) arcCubics(a centeredArc, x, y float64) {
+	cx, cy, rx, ry, sinPhi, cosPhi := a.cx, a.cy, a.rx, a.ry, a.sinPhi, a.cosPhi
+	theta, delta := a.theta, a.delta
+	n := int(math.Ceil(math.Abs(delta)/(math.Pi/2) - 1e-9))
+	n = max(1, min(n, 4))
+	step := delta / float64(n)
+	t := 4.0 / 3 * math.Tan(step/4)
+	// point maps a position on the unit circle to the rotated ellipse.
+	point := func(u, v float64) (float64, float64) {
+		return cx + rx*cosPhi*u - ry*sinPhi*v, cy + rx*sinPhi*u + ry*cosPhi*v
+	}
+	for i := range n {
+		s0, c0 := math.Sincos(theta)
+		theta += step
+		s1, c1 := math.Sincos(theta)
+		ax, ay := point(c0-t*s0, s0+t*c0)
+		bx, by := point(c1+t*s1, s1-t*c1)
+		ex, ey := point(c1, s1)
+		if i == n-1 {
+			ex, ey = x, y // land exactly on the requested end point
+		}
+		p.cubicTo(ax, ay, bx, by, ex, ey)
+	}
+}
+
+// maxPathSegs bounds the size of a single parsed path.
+const maxPathSegs = 1 << 20
+
+// pathParser is the state of parsePath.
+type pathParser struct {
+	d      string
+	i      int
+	p      path
+	cx, cy float64 // current point
+	sx, sy float64 // start of the current subpath
+	px, py float64 // previous control point, for S and T
+	prev   byte    // previous command, upper-cased
+	cmd    byte
+	closed bool       // a close has just been emitted: drawing needs a fresh move
+	v      [6]float64 // the numbers read by nums
+}
+
+// parsePath parses SVG path data. As the specification requires, an error
+// ends the path but everything before it is kept.
+func parsePath(d string) path {
+	pp := pathParser{d: d}
+	for pp.i < len(d) && isSpace(d[pp.i]) {
+		pp.i++
+	}
+	for len(pp.p) < maxPathSegs {
+		if !pp.step() {
+			break
+		}
+	}
+	return pp.p
+}
+
+// step parses one command's worth of data. It reports false at the end of
+// the data or at an error.
+func (pp *pathParser) step() bool {
+	pp.i = skipSep(pp.d, pp.i)
+	if pp.i >= len(pp.d) || !pp.nextCommand() {
+		return false
+	}
+	if len(pp.p) == 0 && pp.cmd|0x20 != 'm' {
+		return false
+	}
+	rel := pp.cmd >= 'a'
+	up := pp.cmd &^ 0x20
+	ox, oy := 0.0, 0.0
+	if rel {
+		ox, oy = pp.cx, pp.cy
+	}
+	if !pp.segment(up, ox, oy) {
+		return false
+	}
+	pp.prev = up
+	return true
+}
+
+// nextCommand reads a command letter, or works out the implicit command of
+// further coordinates. It reports false when the data cannot continue.
+func (pp *pathParser) nextCommand() bool {
+	c := pp.d[pp.i]
+	isCmd := c|0x20 >= 'a' && c|0x20 <= 'z' && c|0x20 != 'e'
+	switch {
+	case isCmd:
+		pp.cmd = c
+		pp.i++
+	case pp.cmd == 0:
+		return false // data must begin with a command
+	case pp.cmd == 'M':
+		pp.cmd = 'L' // further coordinate pairs after a move are lines
+	case pp.cmd == 'm':
+		pp.cmd = 'l'
+	case pp.cmd|0x20 == 'z':
+		return false // numbers cannot follow a close
+	}
+	return true
+}
+
+// segment draws one segment of the upper-cased command up, with (ox, oy)
+// the offset of relative coordinates. It reports false on malformed data.
+func (pp *pathParser) segment(up byte, ox, oy float64) bool {
+	switch up {
+	case 'M':
+		return pp.move(ox, oy)
+	case 'Z':
+		return pp.closePath()
+	case 'L':
+		return pp.line(ox, oy)
+	case 'H':
+		return pp.horizontal(ox)
+	case 'V':
+		return pp.vertical(oy)
+	}
+	return pp.curve(up, ox, oy)
+}
+
+// curve draws one segment of a curve command, like segment.
+func (pp *pathParser) curve(up byte, ox, oy float64) bool {
+	switch up {
+	case 'C':
+		return pp.cubic(ox, oy)
+	case 'S':
+		return pp.smoothCubic(ox, oy)
+	case 'Q':
+		return pp.quad(ox, oy)
+	case 'T':
+		return pp.smoothQuad(ox, oy)
+	case 'A':
+		return pp.arc(ox, oy)
+	}
+	return false
+}
+
+func (pp *pathParser) num() (float64, bool) {
+	pp.i = skipSep(pp.d, pp.i)
+	v, n, ok := scanNumber(pp.d, pp.i)
+	pp.i = n
+	return v, ok
+}
+
+func (pp *pathParser) flag() (value, ok bool) {
+	pp.i = skipSep(pp.d, pp.i)
+	if pp.i < len(pp.d) && (pp.d[pp.i] == '0' || pp.d[pp.i] == '1') {
+		pp.i++
+		return pp.d[pp.i-1] == '1', true
+	}
+	return false, false
+}
+
+// nums reads n numbers into v.
+func (pp *pathParser) nums(n int) bool {
+	for k := range n {
+		x, ok := pp.num()
+		if !ok {
+			return false
+		}
+		pp.v[k] = x
+	}
+	return true
+}
+
+// reopen starts a new subpath where the previous one was closed.
+func (pp *pathParser) reopen() {
+	if pp.closed {
+		pp.p.moveTo(pp.cx, pp.cy)
+		pp.closed = false
+	}
+}
+
+func (pp *pathParser) move(ox, oy float64) bool {
+	if !pp.nums(2) {
+		return false
+	}
+	pp.cx, pp.cy = pp.v[0]+ox, pp.v[1]+oy
+	pp.sx, pp.sy = pp.cx, pp.cy
+	pp.p.moveTo(pp.cx, pp.cy)
+	pp.closed = false
+	return true
+}
+
+func (pp *pathParser) closePath() bool {
+	if !pp.closed {
+		pp.p.close()
+	}
+	pp.cx, pp.cy = pp.sx, pp.sy
+	pp.closed = true
+	return true
+}
+
+func (pp *pathParser) line(ox, oy float64) bool {
+	if !pp.nums(2) {
+		return false
+	}
+	pp.reopen()
+	pp.cx, pp.cy = pp.v[0]+ox, pp.v[1]+oy
+	pp.p.lineTo(pp.cx, pp.cy)
+	return true
+}
+
+func (pp *pathParser) horizontal(ox float64) bool {
+	if !pp.nums(1) {
+		return false
+	}
+	pp.reopen()
+	pp.cx = pp.v[0] + ox
+	pp.p.lineTo(pp.cx, pp.cy)
+	return true
+}
+
+func (pp *pathParser) vertical(oy float64) bool {
+	if !pp.nums(1) {
+		return false
+	}
+	pp.reopen()
+	pp.cy = pp.v[0] + oy
+	pp.p.lineTo(pp.cx, pp.cy)
+	return true
+}
+
+func (pp *pathParser) cubic(ox, oy float64) bool {
+	if !pp.nums(6) {
+		return false
+	}
+	pp.reopen()
+	v := &pp.v
+	pp.px, pp.py = v[2]+ox, v[3]+oy
+	pp.p.cubicTo(v[0]+ox, v[1]+oy, pp.px, pp.py, v[4]+ox, v[5]+oy)
+	pp.cx, pp.cy = v[4]+ox, v[5]+oy
+	return true
+}
+
+func (pp *pathParser) smoothCubic(ox, oy float64) bool {
+	if !pp.nums(4) {
+		return false
+	}
+	pp.reopen()
+	v := &pp.v
+	x1, y1 := pp.cx, pp.cy
+	if pp.prev == 'C' || pp.prev == 'S' {
+		x1, y1 = 2*pp.cx-pp.px, 2*pp.cy-pp.py
+	}
+	pp.px, pp.py = v[0]+ox, v[1]+oy
+	pp.p.cubicTo(x1, y1, pp.px, pp.py, v[2]+ox, v[3]+oy)
+	pp.cx, pp.cy = v[2]+ox, v[3]+oy
+	return true
+}
+
+func (pp *pathParser) quad(ox, oy float64) bool {
+	if !pp.nums(4) {
+		return false
+	}
+	pp.reopen()
+	v := &pp.v
+	pp.px, pp.py = v[0]+ox, v[1]+oy
+	pp.p.quadTo(pp.cx, pp.cy, pp.px, pp.py, v[2]+ox, v[3]+oy)
+	pp.cx, pp.cy = v[2]+ox, v[3]+oy
+	return true
+}
+
+func (pp *pathParser) smoothQuad(ox, oy float64) bool {
+	if !pp.nums(2) {
+		return false
+	}
+	pp.reopen()
+	v := &pp.v
+	if pp.prev == 'Q' || pp.prev == 'T' {
+		pp.px, pp.py = 2*pp.cx-pp.px, 2*pp.cy-pp.py
+	} else {
+		pp.px, pp.py = pp.cx, pp.cy
+	}
+	pp.p.quadTo(pp.cx, pp.cy, pp.px, pp.py, v[0]+ox, v[1]+oy)
+	pp.cx, pp.cy = v[0]+ox, v[1]+oy
+	return true
+}
+
+func (pp *pathParser) arc(ox, oy float64) bool {
+	if !pp.nums(3) {
+		return false
+	}
+	large, ok1 := pp.flag()
+	sweep, ok2 := pp.flag()
+	if !ok1 || !ok2 {
+		return false
+	}
+	rx, ry, rot := pp.v[0], pp.v[1], pp.v[2]
+	if !pp.nums(2) {
+		return false
+	}
+	pp.reopen()
+	x, y := pp.v[0]+ox, pp.v[1]+oy
+	pp.p.arcTo(pp.cx, pp.cy, rx, ry, rot, large, sweep, x, y)
+	pp.cx, pp.cy = x, y
+	return true
+}
+
 func ellipsePath(cx, cy, rx, ry float64) path {
 	var p path
 	pdf.Ellipse(&p, cx, cy, rx, ry)
