@@ -52,8 +52,12 @@ func TestPanicContained(t *testing.T) {
 			"WriteContext": func() error { return doc().WriteContext(t.Context(), io.Discard) },
 			"Bytes":        func() error { _, err := doc().Bytes(); return err },
 			"BytesContext": func() error { _, err := doc().BytesContext(t.Context()); return err },
-			"FromHTML":     func() error { _, err := FromHTML(t.Context(), "<p>x</p>", hook); return err },
-			"FromURL":      func() error { _, err := FromURL(t.Context(), page, hook); return err },
+			"WriteFile":    func() error { return doc().WriteFile(filepath.Join(dir, "out.pdf")) },
+			"WriteFileContext": func() error {
+				return doc().WriteFileContext(t.Context(), filepath.Join(dir, "out.pdf"))
+			},
+			"FromHTML": func() error { _, err := FromHTML(t.Context(), "<p>x</p>", hook); return err },
+			"FromURL":  func() error { _, err := FromURL(t.Context(), page, hook); return err },
 		}
 		for name, f := range entries {
 			err := f()
@@ -65,6 +69,15 @@ func TestPanicContained(t *testing.T) {
 			assert.Contains(t, pe.Error(), "injected in "+stage, "%s (%s): panic error lacks value", name, stage)
 			assert.ErrorIs(t, err, io.ErrUnexpectedEOF, "%s (%s): an error panic value should be unwrappable", name, stage)
 		}
+	}
+
+	// a contained panic leaves no output or temporary file behind
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		names := make([]string, 0, len(entries))
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		t.Errorf("files left after contained panics: %v", names)
 	}
 
 	// a runtime error from a real fault is contained too

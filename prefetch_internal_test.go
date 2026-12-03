@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -12,6 +13,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+var volatilePDF = regexp.MustCompile(`/CreationDate \([^)]*\)|/ID \[[^\]]*\]`)
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
