@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/layout"
 
@@ -87,6 +88,44 @@ func TestCopies(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, 6, pdfPages(t, data), "noCollate=%v", noCollate)
 	}
+}
+
+func TestHeaderFooterVariables(t *testing.T) {
+	d := New()
+	d.now = func() time.Time { return time.Date(2024, 3, 9, 15, 4, 0, 0, time.UTC) }
+	d.AddHTML("<title>My Title</title><h1>Sec</h1><h2>Sub</h2><p style='page-break-before:always'>p2</p>",
+		PageOffset(10), Replace("who", "me"), HeaderCenter("x"))
+	r := render(t, d)
+	v := r.vars(r.objs[0], 1)
+	want := map[string]string{
+		"page": "12", "frompage": "11", "topage": "12", "section": "Sec", "subsection": "Sub",
+		"isodate": "2024-03-09", "title": "My Title", "doctitle": "My Title", "sitepage": "2", "sitepages": "2", "who": "me",
+	}
+	for k, w := range want {
+		assert.Equal(t, w, v[k], "[%s]", k)
+	}
+	assert.Equal(t, "12/12 me [unknown]", substitute("[page]/[toPage] [WHO] [unknown]", v))
+}
+
+func TestHTMLHeaderGrowsMargin(t *testing.T) {
+	dir := t.TempDir()
+	hdr := filepath.Join(dir, "h.html")
+	require.NoError(t, os.WriteFile(hdr, []byte(`<!DOCTYPE html><body style="margin:0"><div style="height:200px">Page <span class="page"></span> of <span class="topage"></span></div>`), 0o644))
+	d := New()
+	d.AddHTML("<p>body</p>", HeaderHTML(hdr))
+	r := render(t, d)
+	assert.InDelta(t, 200*0.6, r.mt, 1, "top margin") // 0.6pt per px: smart shrinking
+	res, _ := r.layoutHF(r.objs[0], r.objs[0].header, map[string]string{"page": "7", "topage": "9"})
+	var all strings.Builder
+	for _, it := range res.Items {
+		all.WriteString(it.Text)
+	}
+	assert.Equal(t, "Page 7 of 9", strings.Join(strings.Fields(all.String()), " "), "header text")
+	// an explicit margin is kept
+	d.opts.MarginTop = "5mm"
+	assert.LessOrEqual(t, render(t, d).mt, 5*mm+0.01, "explicit top margin changed")
+	_, err := d.Bytes()
+	require.NoError(t, err)
 }
 
 func TestLoadErrorHandling(t *testing.T) {
