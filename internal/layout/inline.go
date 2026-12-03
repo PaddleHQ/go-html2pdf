@@ -1318,6 +1318,8 @@ func (c *ctx) minMax(b *Box) (mn, mx float64) {
 		mn, mx = w, w
 	case b.isTable():
 		mn, mx = c.tableMinMax(b)
+	case b.isFlex():
+		mn, mx = c.flexMinMax(b)
 	case b.InlineKids:
 		mn, mx = c.inlineBoxMinMax(b)
 	default:
