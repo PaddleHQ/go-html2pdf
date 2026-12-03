@@ -68,6 +68,9 @@ func (l Length) px(base float64) float64 {
 	return 0
 }
 
+func (l Length) auto() bool { return l.U == UAuto }
+func (l Length) set() bool  { return l.U == UPx || l.U == UPct || l.U == UCalc || l.U == UExpr }
+
 // lenCtx carries what is needed to resolve relative units.
 type lenCtx struct {
 	em, rem, vw, vh float64

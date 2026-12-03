@@ -163,3 +163,18 @@ func TestCalcInComputedStyle(t *testing.T) {
 	assert.Equal(t, "calc(22px + 10%) center", s.BgPos, "background-position")
 	assert.Equal(t, "44px min(10%, 5px)", s.BgSize, "background-size")
 }
+
+func TestCalcLayout(t *testing.T) {
+	r := run(t, reset+`<div style="width:400px">
+		<div style="width:calc(100% - 40px);height:calc(5px * 2);margin-left:calc(5% + 10px);background:red"></div>
+		<div style="width:min(100%, 150px);height:10px;padding-left:max(10%, 4px);background:blue"></div>
+	</div>`, 800, 0)
+	rs := rects(r, red)
+	require.Len(t, rs, 1, "red")
+	assert.InDelta(t, 360, rs[0].W, 0.01, "red width")
+	assert.InDelta(t, 10, rs[0].H, 0.01, "red height")
+	assert.InDelta(t, 30, rs[0].X, 0.01, "red x")
+	bs := rects(r, blue)
+	require.Len(t, bs, 1, "blue")
+	assert.InDelta(t, 190, bs[0].W, 0.01, "blue width, want 150+40")
+}
