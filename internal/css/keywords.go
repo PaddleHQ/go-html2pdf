@@ -28,3 +28,10 @@ const (
 	propTextDecorationLine = "text-decoration-line"
 	propWidth              = "width"
 )
+
+// Pseudo-element names, as stored in selector.pseudo and accepted by
+// Cascade.ComputePseudo.
+const (
+	pseudoBefore = "before"
+	pseudoAfter  = "after"
+)
