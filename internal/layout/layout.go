@@ -88,6 +88,9 @@ type ctx struct {
 	rowStruts float64
 	// baseline of the last line box laid out (for inline-block alignment)
 	lastBaseline float64
+	treeOrd      int     // boxes built so far (Box.ord)
+	layers       []layer // positioned boxes laid out, see layers.go
+	openLayers   []int32 // the positioned boxes being laid out, innermost last
 	// orphanMove is a block whose lines broke across pages leaving fewer
 	// than its orphans on the first page, set by layoutInline for the
 	// block's parent to move it to the next page.
@@ -142,7 +145,7 @@ func Layout(doc *dom.Node, cfg Config) *Result {
 		return res
 	}
 	c.extent(res)
-	res.Items = c.items
+	res.Items = c.paintOrder()
 	return res
 }
 
@@ -797,6 +800,7 @@ func (l *blockLayout) open() {
 	l.positioned = st.Position != posStatic || (b.Node != nil && b.Node.Tag == elemHTML)
 	if l.positioned {
 		c.abs = append(c.abs, &[]absEntry{})
+		c.openLayer(b)
 	}
 }
 
@@ -975,6 +979,9 @@ func (l *blockLayout) finish() {
 	}
 	if st.Position == posRelative {
 		c.relativeShift(st, l.cw, l.start)
+	}
+	if l.positioned {
+		c.closeLayer(l.start)
 	}
 }
 
