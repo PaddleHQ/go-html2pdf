@@ -1,0 +1,92 @@
+package layout
+
+import (
+	"reflect"
+	"testing"
+	"unsafe"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// perturb changes v (which must be settable) to a different value.
+func perturb(v reflect.Value) {
+	if !v.CanSet() {
+		v = reflect.NewAt(v.Type(), unsafe.Pointer(v.UnsafeAddr())).Elem()
+	}
+	switch v.Kind() {
+	case reflect.String:
+		v.SetString(v.String() + "-x")
+	case reflect.Bool:
+		v.SetBool(!v.Bool())
+	case reflect.Float64, reflect.Float32:
+		v.SetFloat(v.Float()*2 + 3)
+	case reflect.Int, reflect.Int64, reflect.Int16:
+		v.SetInt(v.Int() + 3)
+	case reflect.Uint8:
+		v.SetUint(v.Uint() ^ 0x5)
+	case reflect.Slice:
+		s := reflect.MakeSlice(v.Type(), 1, 1)
+		perturb(s.Index(0))
+		v.Set(s)
+	case reflect.Array:
+		for i := 0; i < v.Len(); i++ {
+			perturb(v.Index(i))
+		}
+	case reflect.Struct:
+		for _, field := range v.Fields() {
+			perturb(field)
+		}
+	default:
+		panic("perturb: unhandled kind " + v.Kind().String())
+	}
+}
+
+// TestStyleCacheKeyCoversParent guards styleKey: for every Style field, a
+// parent differing only in that field must either produce a different cache
+// key or an identical computed style. If this fails after computeStyle
+// starts reading a new parent field, add that field to inheritedKey.
+func TestStyleCacheKeyCoversParent(t *testing.T) {
+	c := &ctx{cfg: Config{Width: 800, ViewportHeight: 600}, remSize: 16}
+	parent := rootStyle()
+	parent.LH = LineHeight{1, 1.2}
+	decls := []map[string]string{
+		nil,
+		{"font-size": "2em", "line-height": "1.5em", "margin-top": "1em", "opacity": "0.5"},
+		{"font-size": "larger", "vertical-align": "inherit", "border-top-style": "solid"},
+		{"display": "table-cell", "color": "inherit", "font-family": "inherit", "text-align": "inherit"},
+	}
+	typ := reflect.TypeFor[Style]()
+	for i := 0; i < typ.NumField(); i++ {
+		p2 := *parent
+		perturb(reflect.ValueOf(&p2).Elem().Field(i))
+		if inheritedOf(parent) != inheritedOf(&p2) {
+			continue
+		}
+		for _, d := range decls {
+			assert.Equal(t, c.computeStyle(d, parent), c.computeStyle(d, &p2), "computeStyle depends on parent field %s, which inheritedKey omits (decl %v)", typ.Field(i).Name, d)
+		}
+	}
+}
+
+func TestStyleCacheReturnsCopies(t *testing.T) {
+	c := &ctx{cfg: Config{Width: 800}, remSize: 16}
+	decl := map[string]string{"display": "block", "margin-left": "4px", "color": "red"}
+	p := rootStyle()
+	a := c.style(decl, p)
+	a.Display = "inline-block" // callers adjust the styles they are given
+	a.Margin[left] = Length{}
+	b := c.style(decl, p)
+	require.NotSame(t, a, b, "cache returned the same *Style twice")
+	assert.Equal(t, c.computeStyle(decl, p), b, "cached style")
+	assert.Len(t, c.styles, 1, "cache entries")
+
+	// a different parent or root font size is a different entry
+	p2 := *p
+	p2.FontSize = 20
+	assert.InDelta(t, 20, c.style(map[string]string{"margin-left": "1em"}, &p2).Margin[left].V, 1e-9, "margin-left")
+	rem := map[string]string{"margin-left": "2rem"}
+	assert.InDelta(t, 32, c.style(rem, p).Margin[left].V, 1e-9, "margin-left")
+	c.remSize = 10
+	assert.InDelta(t, 20, c.style(rem, p).Margin[left].V, 1e-9, "margin-left after rem change")
+}
