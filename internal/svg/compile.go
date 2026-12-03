@@ -74,7 +74,11 @@ func (*shapeLeaf) isLeaf() {}
 
 type compiler struct {
 	cascade *css.Cascade
+	root    *dom.Node
+	ids     map[string]*dom.Node
+	lookup  func(id string) *dom.Node // ids outside the root; built on first use when the caller gave none
 	initial *style
+	grads   map[*dom.Node]*gradDef
 	paths   map[*dom.Node]path
 }
 
@@ -97,6 +101,47 @@ func (c *compiler) props(n *dom.Node, parent *style) props {
 		p.vars, p.ownVars = inheritVars(p.css.Decls, parent.vars)
 	}
 	return p
+}
+
+// NewIDIndex returns a lookup over the ids of the whole document that contains
+// n; the first element with an id wins. Build it once per document and pass it
+// as Options.IDs.
+func NewIDIndex(n *dom.Node) func(id string) *dom.Node {
+	top := n
+	for top.Parent != nil {
+		top = top.Parent
+	}
+	ids := map[string]*dom.Node{}
+	indexIDs(top, ids)
+	return func(id string) *dom.Node { return ids[id] }
+}
+
+func indexIDs(n *dom.Node, ids map[string]*dom.Node) {
+	n.Walk(func(e *dom.Node) bool {
+		if e.Type == dom.ElementNode {
+			if id := e.Attrs["id"]; id != "" {
+				if _, dup := ids[id]; !dup {
+					ids[id] = e
+				}
+			}
+		}
+		return true
+	})
+}
+
+// byID finds an element by id, preferring the SVG itself and then looking
+// through the rest of the document, where icon sprites usually live.
+func (c *compiler) byID(id string) *dom.Node {
+	if id == "" {
+		return nil
+	}
+	if n := c.ids[id]; n != nil {
+		return n
+	}
+	if c.lookup == nil {
+		c.lookup = NewIDIndex(c.root)
+	}
+	return c.lookup(id)
 }
 
 func (c *compiler) newNode() *node {
@@ -371,19 +416,24 @@ func (c *compiler) shape(n *dom.Node, tag string, st *style, vp viewport) *node 
 	if !st.visible {
 		return nil
 	}
+	bbox := func() (rect, bool) {
+		var b bounds
+		b.addPath(geom, identity)
+		return b.rect(), b.ok
+	}
 	var fill, stroke paint
 	if tag != tagLine {
-		fill = c.resolvePaint(st.fill, st, st.fillOpacity)
+		fill = c.resolvePaint(st.fill, st, st.fillOpacity, bbox, vp)
 	}
 	if st.strokeWidth > 0 {
-		stroke = c.resolvePaint(st.stroke, st, st.strokeOpacity)
+		stroke = c.resolvePaint(st.stroke, st, st.strokeOpacity, bbox, vp)
 	}
-	if fill.kind == paintNone && stroke.kind == paintNone {
+	if fill.none() && stroke.none() {
 		return nil
 	}
 	out := c.newNode()
 	sh := &shapeLeaf{paintOps: paintOps{fill: fill, stroke: stroke, strokeFirst: st.strokeFirst}, path: geom, evenOdd: st.evenOdd}
-	if stroke.kind != paintNone {
+	if !stroke.none() {
 		sh.line = st.line()
 	}
 	out.leaf = sh
