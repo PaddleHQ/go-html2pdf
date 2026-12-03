@@ -90,6 +90,8 @@ type globalOptions struct {
 	Location         *time.Location
 	Now              time.Time
 	CSSPageRules     bool
+	meta             metaOptions
+	security         securityOptions
 
 	DumpOutline  string
 	NoOutline    bool
@@ -461,6 +463,129 @@ func Location(loc *time.Location) GlobalOption {
 // Together with the rest of the input being unchanged it makes the output
 // byte-for-byte reproducible. The zero time restores the real clock.
 func Now(t time.Time) GlobalOption { return func(g *globalOptions) { g.Now = t } }
+
+// Author sets the document author (default: the content of the first
+// document's <meta name="author">). Like Title, Subject, Keywords and
+// Creator it is written to the PDF Info dictionary and, when enabled, to
+// the XMP metadata.
+func Author(s string) GlobalOption { return func(g *globalOptions) { g.meta.Author = s } }
+
+// Subject sets the document subject (default: the content of the first
+// document's <meta name="description">).
+func Subject(s string) GlobalOption { return func(g *globalOptions) { g.meta.Subject = s } }
+
+// Keywords sets the document keywords, conventionally separated by commas
+// (default: the content of the first document's <meta name="keywords">).
+func Keywords(s string) GlobalOption { return func(g *globalOptions) { g.meta.Keywords = s } }
+
+// Creator sets the name of the application that created the document
+// (default "go-html2pdf"). The producer is always go-html2pdf.
+func Creator(s string) GlobalOption { return func(g *globalOptions) { g.meta.Creator = s } }
+
+// Lang sets the natural language of the document as a BCP 47 tag such as
+// "en-GB" (default: the lang attribute of the first document's <html>
+// element). It is written to the PDF catalog, where screen readers and
+// text extraction use it.
+func Lang(tag string) GlobalOption { return func(g *globalOptions) { g.meta.Lang = tag } }
+
+// XMPMetadata also writes the document metadata as an XMP metadata stream,
+// as read by asset management and archiving tools, in addition to the Info
+// dictionary. It adds about 1 KB and is always on with PDFA.
+func XMPMetadata(v bool) GlobalOption { return func(g *globalOptions) { g.meta.XMP = v } }
+
+// PDFA produces a document that claims conformance with PDF/A at the given
+// level: "2b" (PDF/A-2b, ISO 19005-2) or "3b" (PDF/A-3b, ISO 19005-3); ""
+// turns it off. PDF/A-1 is not supported because it forbids transparency.
+// The PDF is written as version 1.7 with XMP metadata and an embedded sRGB
+// output intent. All text must be drawn with embeddable (TrueType or
+// OpenType) fonts: conversion fails with an error wrapping ErrPDFA when text
+// would use a standard PDF font, which happens when no installed or added
+// font matches, or a character no available font has. EnableForms cannot be
+// combined with PDFA. Conformance has not been verified on every input; see
+// the README.
+func PDFA(level string) GlobalOption { return func(g *globalOptions) { g.meta.PDFA = level } }
+
+// The following options protect the PDF with passwords and permissions
+// (the PDF Standard security handler) and write a smaller file. They have
+// no wkhtmltopdf equivalent; see "Password protection" and "Compact output"
+// in the README.
+
+// UserPassword encrypts the PDF and sets the password needed to open it.
+// The document opens with the operations given by Permissions allowed (all
+// of them by default). An empty password, or encrypting with only
+// OwnerPassword or Permissions, lets anyone open the document but still
+// applies the permissions. With AES-256 (the default) passwords are UTF-8,
+// truncated to 127 bytes, without SASLprep normalisation; ASCII passwords
+// are the most portable, as some viewers (Apple's PDFKit, Preview) do not
+// accept others. Encrypted output uses fresh random keys every time, so it
+// is never byte-for-byte reproducible, even with Now. Encryption cannot be
+// combined with PDFA.
+func UserPassword(pw string) GlobalOption {
+	return func(g *globalOptions) { g.security.encrypt, g.security.user = true, pw }
+}
+
+// OwnerPassword encrypts the PDF and sets the password that opens it
+// without the restrictions of Permissions. Without it the owner password
+// is random, so no password lifts the restrictions in viewers that honor
+// them. Permissions are advisory: a reader that can decrypt the document
+// (anyone with the user password) can ignore them, and other tools remove
+// them.
+func OwnerPassword(pw string) GlobalOption {
+	return func(g *globalOptions) { g.security.encrypt, g.security.owner = true, pw }
+}
+
+// Permission is a set of operations allowed on an encrypted PDF opened with
+// the user password.
+type Permission uint32
+
+// Permissions of an encrypted PDF (the PDF /P bits).
+const (
+	PermitPrint            = Permission(pdf.PermPrint)            // print (at low resolution without PermitPrintHighQuality)
+	PermitPrintHighQuality = Permission(pdf.PermPrintHighQuality) // print at full quality
+	PermitModify           = Permission(pdf.PermModify)           // change the contents
+	PermitCopy             = Permission(pdf.PermCopy)             // copy or extract text and graphics
+	PermitAnnotate         = Permission(pdf.PermAnnotate)         // add or change annotations and fill in forms
+	PermitFillForms        = Permission(pdf.PermFillForms)        // fill in form fields
+	PermitAccessibility    = Permission(pdf.PermAccessibility)    // extract text for accessibility
+	PermitAssemble         = Permission(pdf.PermAssemble)         // insert, rotate and delete pages
+	PermitAll              = Permission(pdf.PermAll)
+)
+
+// Permissions encrypts the PDF and sets the operations allowed when it is
+// opened with the user password, for example PermitPrint|PermitCopy (the
+// default is PermitAll). The flags are advisory: they rely on the viewer
+// honoring them.
+func Permissions(p Permission) GlobalOption {
+	return func(g *globalOptions) { g.security.encrypt, g.security.perms, g.security.permsSet = true, p, true }
+}
+
+// Cipher selects the encryption algorithm.
+type Cipher int
+
+const (
+	// AES256 is AES with 256-bit keys (PDF 2.0 / Adobe extension level 8,
+	// security handler revision 6), written as PDF 1.7. It is the default
+	// and is supported by Acrobat 9 and later and current viewers.
+	AES256 Cipher = iota
+	// AES128 is AES with 128-bit keys (PDF 1.6, revision 4), for older
+	// viewers. Its passwords are limited to 32 characters of
+	// PDFDocEncoding (Latin-1, roughly).
+	AES128
+)
+
+// EncryptionCipher selects the cipher used when the PDF is encrypted (by
+// UserPassword, OwnerPassword or Permissions). RC4 is not supported.
+func EncryptionCipher(c Cipher) GlobalOption {
+	return func(g *globalOptions) { g.security.cipher = c }
+}
+
+// CompactPDF writes a smaller PDF 1.5 file: objects other than streams are
+// packed into compressed object streams and the cross-reference table is
+// replaced by a compressed cross-reference stream. It is off by default
+// because wkhtmltopdf writes PDF 1.4 with a classic cross-reference table,
+// which very old readers need. It has no effect with NoPDFCompression and
+// can be combined with PDFA and encryption.
+func CompactPDF(v bool) GlobalOption { return func(g *globalOptions) { g.security.compact = v } }
 
 // DumpOutline (--dump-outline) writes the outline XML to a file.
 func DumpOutline(path string) GlobalOption { return func(g *globalOptions) { g.DumpOutline = path } }

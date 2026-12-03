@@ -76,6 +76,15 @@ func TestDateTimeOptions(t *testing.T) {
 	}
 }
 
+func TestCreationDateFollowsLocation(t *testing.T) {
+	clock := time.Date(2024, 3, 9, 15, 4, 5, 0, time.UTC)
+	d := New(Now(clock), Location(time.FixedZone("X", 5*3600+1800)))
+	d.AddHTML("<p>x</p>")
+	b, err := d.Bytes()
+	require.NoError(t, err)
+	assert.Contains(t, string(b), "/CreationDate (D:20240309203405+05'30')", "CreationDate not in chosen zone")
+}
+
 func TestReproducibleWithNow(t *testing.T) {
 	gen := func() []byte {
 		d := New(Now(time.Date(2024, 3, 9, 15, 4, 0, 0, time.UTC)))
