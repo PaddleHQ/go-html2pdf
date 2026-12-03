@@ -75,6 +75,13 @@ func appendLiteralByte(b []byte, c byte) []byte {
 	return append(b, c)
 }
 
+const hexDigits = "0123456789ABCDEF"
+
+// appendHex4 appends v as four upper-case hex digits.
+func appendHex4(b []byte, v uint16) []byte {
+	return append(b, hexDigits[v>>12], hexDigits[v>>8&15], hexDigits[v>>4&15], hexDigits[v&15])
+}
+
 // textString encodes s as a PDF text string: a literal when it is plain
 // ASCII (where PDFDocEncoding and ASCII coincide), otherwise UTF-16BE with a
 // byte order mark.

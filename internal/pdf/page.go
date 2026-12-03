@@ -31,6 +31,9 @@ type gstate struct {
 	ctm                    Matrix // user transforms, in top-left space
 	fill, stroke           rgb
 	lineWidth              float64
+	charSpace, wordSpace   float64
+	font                   *fontRes // nil until the first Tf
+	fontSize               float64
 	fillAlpha, strokeAlpha float64
 }
 
@@ -56,8 +59,10 @@ type Page struct {
 
 	// inText is set while a BT text object is open: consecutive DrawText
 	// calls share it, and any operator not allowed inside a text object
-	// closes it first.
+	// closes it first. tx, ty is the start of the current line (the
+	// position set by the last Tm or Td), already rounded as written.
 	inText bool
+	tx, ty float64
 }
 
 // Size returns the page size in points. It is fixed at AddPage, which writes
@@ -271,6 +276,16 @@ func (p *Page) SetMiterLimit(limit float64) {
 		limit = 1
 	}
 	p.opNums("M", limit)
+}
+
+// SetTextRenderMode selects how DrawText paints glyphs: 0 fill (the
+// default), 1 stroke, 2 fill then stroke, 3 invisible. The mode is part of
+// the graphics state, so Restore undoes it.
+func (p *Page) SetTextRenderMode(mode int) {
+	if mode < 0 || mode > 3 {
+		mode = 0
+	}
+	p.end(append(p.begin(4, true), byte('0'+mode), ' ', 'T', 'r'))
 }
 
 // MoveTo starts a new subpath.

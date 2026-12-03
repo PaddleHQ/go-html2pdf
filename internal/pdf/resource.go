@@ -7,13 +7,15 @@ import "fmt"
 type resKind uint8
 
 const (
-	resXObject resKind = iota
+	resFont resKind = iota
+	resXObject
 	resExtGState
 )
 
 // resKinds gives, per kind, the /Resources key and the resource name prefix.
 // Kinds are written in this order, so output is deterministic.
 var resKinds = [...]struct{ dictKey, prefix string }{
+	resFont:      {"Font", "F"},
 	resXObject:   {"XObject", "Im"},
 	resExtGState: {"ExtGState", "GS"},
 }

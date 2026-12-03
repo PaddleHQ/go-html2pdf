@@ -20,6 +20,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/PaddleHQ/go-html2pdf/internal/font"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -139,11 +141,11 @@ func (p *parsedPDF) find(subs ...string) []int {
 	return out
 }
 
-func (p *parsedPDF) one(t *testing.T, subs ...string) pdfObj {
+func (p *parsedPDF) one(t *testing.T, subs ...string) (int, pdfObj) {
 	t.Helper()
 	ns := p.find(subs...)
 	require.Len(t, ns, 1, "want exactly one object with %q", subs)
-	return p.objs[ns[0]]
+	return ns[0], p.objs[ns[0]]
 }
 
 func refOf(t *testing.T, dict, key string) int {
@@ -221,6 +223,40 @@ func transparentGIF(t testing.TB) []byte {
 	return buf.Bytes()
 }
 
+// ---- fonts ----
+
+// sansFace returns an embeddable sans-serif face, or nil when the machine
+// has no usable fonts.
+func sansFace(bold, italic bool) *font.Face {
+	f := font.NewCollection().Match([]string{"Arial", "sans-serif"}, bold, italic)
+	if f.IsStandard() {
+		return nil
+	}
+	return f
+}
+
+func TestAstralToUnicode(t *testing.T) {
+	var face *font.Face
+	var r rune
+	for _, c := range []rune{0x1D11E, 0x1F600, 0x10330, 0x20000, 0x1F0A1} {
+		if f := font.NewCollection().Fallback(c, false, false); f != nil && !f.IsStandard() {
+			face, r = f, c
+			break
+		}
+	}
+	if face == nil {
+		t.Skip("no system font with an astral glyph")
+	}
+	d := New()
+	d.AddPage(100, 100).DrawText(face, 10, 10, 50, "a"+string(r), 0, 0)
+	p := parsePDF(t, render(t, d))
+	_, type0 := p.one(t, "/Subtype /Type0")
+	cmap := string(p.data(t, refOf(t, type0.dict, "/ToUnicode")))
+	hi, lo := 0xD800+(r-0x10000)>>10, 0xDC00+(r-0x10000)&0x3FF
+	want := fmt.Sprintf("<%04X> <%04X%04X>", face.GlyphID(r), hi, lo)
+	assert.Contains(t, cmap, want, "ToUnicode (font %s)", face.PostScriptName())
+}
+
 func TestNumberFormatting(t *testing.T) {
 	for v, want := range map[float64]string{
 		0: "0", 1: "1", -1: "-1", 0.5: "0.5", 1.0004: "1", -0.0004: "0", 1e-9: "0", 123456789: "123456789",
@@ -267,7 +303,7 @@ func TestMinimalAndDeterministic(t *testing.T) {
 	a, b := build(), build()
 	assert.Equal(t, a, b, "output is not deterministic")
 	p := parsePDF(t, a)
-	cat := p.one(t, "/Type /Catalog")
+	_, cat := p.one(t, "/Type /Catalog")
 	assert.NotContains(t, cat.dict, "/Outlines", "catalog has unexpected entries")
 	assert.NotContains(t, cat.dict, "/AcroForm", "catalog has unexpected entries")
 	assert.NotContains(t, cat.dict, "/PageMode", "catalog has unexpected entries")
@@ -276,7 +312,7 @@ func TestMinimalAndDeterministic(t *testing.T) {
 
 	// An empty document is still well-formed.
 	p = parsePDF(t, render(t, New()))
-	pages := p.one(t, "/Type /Pages")
+	_, pages := p.one(t, "/Type /Pages")
 	assert.Contains(t, pages.dict, "/Count 0", "pages")
 
 	d := New()
@@ -301,7 +337,8 @@ func TestPagesReferenceThePageTree(t *testing.T) {
 	p := parsePDF(t, render(t, d))
 
 	require.Equal(t, []int{pagesObj}, p.find("/Type /Pages"), "page tree object number")
-	assert.Equal(t, pagesObj, refOf(t, p.one(t, "/Type /Catalog").dict, "/Pages"), "catalog /Pages")
+	_, catObj := p.one(t, "/Type /Catalog")
+	assert.Equal(t, pagesObj, refOf(t, catObj.dict, "/Pages"), "catalog /Pages")
 	leaves := p.find("/Type /Page /")
 	require.Len(t, leaves, 2)
 	for _, n := range leaves {
@@ -336,26 +373,34 @@ func TestGraphicsStateTracking(t *testing.T) {
 	p.Save()
 	p.SetFillColor(0, 1, 0)
 	p.SetLineWidth(3)
+	p.DrawText(font.Standard("Courier"), 10, 0, 10, "a b", 1, 2)
 	p.Restore()
 	p.SetFillColor(0, 1, 0) // must be re-emitted after Restore
 	p.SetFillColor(1, 0, 0)
 	p.SetLineWidth(3)
+	p.DrawText(font.Standard("Courier"), 10, 0, 10, "a b", 1, 2) // Tc/Tw re-emitted too
 	p.SetFillColor(2, -1, math.NaN())
 	p.SetDash([]float64{0, 0}, 0)
 	p.SetDash([]float64{-1, 2}, 0)
+	p.DrawText(nil, 10, 0, 0, "x", 0, 0)
+	p.DrawText(font.Standard("Courier"), 10, 0, 0, "", 0, 0)
 	p.DrawImage(nil, 0, 0, 1, 1)
 	pp := parsePDF(t, render(t, d))
-	page := pp.one(t, "/Type /Page ")
+	_, page := pp.one(t, "/Type /Page ")
 	got := string(pp.data(t, refOf(t, page.dict, "/Contents")))
 	want := `1 0 0 -1 0 100 cm
 1 0 0 rg
 q
 0 1 0 rg
 3 w
+BT /F1 10 Tf 1 Tc 2 Tw 1 0 0 -1 0 10 Tm (a b) Tj
+ET
 Q
 0 1 0 rg
 1 0 0 rg
 3 w
+BT /F1 10 Tf 1 Tc 2 Tw 1 0 0 -1 0 10 Tm (a b) Tj
+ET
 [] 0 d
 [] 0 d
 `
@@ -551,7 +596,7 @@ func TestDrawImageForeignDocument(t *testing.T) {
 	p.DrawImage(logo, 50, 50, 10, 10)
 
 	pp := parsePDF(t, render(t, b))
-	page := pp.one(t, "/Type /Page ")
+	_, page := pp.one(t, "/Type /Page ")
 	content := string(pp.data(t, refOf(t, page.dict, "/Contents")))
 	assert.Equal(t, 1, strings.Count(content, " Do"), "foreign image drawn: %q", content)
 }
