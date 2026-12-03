@@ -2,6 +2,7 @@ package css
 
 import (
 	"fmt"
+	"reflect"
 	"sort"
 	"strings"
 	"testing"
@@ -199,6 +200,18 @@ func TestDeclarationsAndValues(t *testing.T) {
 	}
 }
 
+func TestInvalidSelectorsDropRule(t *testing.T) {
+	for _, sel := range []string{
+		"p:unknown", "p::first-line", "p:first-letter", "p::selection", "p >", "> p", "p..a", "p[", "p[a=]",
+		"p[=a]", "p:nth-child(foo)", "p:nth-child()", ":not(p, div)", "p:not()", ":not(:not(p))", "a|b", "#", ".5", "p:",
+		"p, :bogus", "p,", ",p", "p::before span", "p:before.x", "p:first-child()", "p:not(a b)", "p % q", "",
+	} {
+		if s := Parse(sel+" { color: red }", Options{}); len(s.rules) != 0 {
+			t.Errorf("selector %q should invalidate its rule", sel)
+		}
+	}
+}
+
 func TestSpecificity(t *testing.T) {
 	tests := []struct {
 		sel     string
@@ -228,5 +241,76 @@ func TestSpecificity(t *testing.T) {
 		if want := tt.a<<20 | tt.b<<10 | tt.c; sel.spec != want {
 			t.Errorf("%q specificity = %#x, want %#x", tt.sel, sel.spec, want)
 		}
+	}
+}
+
+func TestImports(t *testing.T) {
+	s := Parse(`
+		@charset "utf-8";
+		@import "a.css";
+		@import 'b.css' screen;
+		@import url(c.css);
+		@import url("d.css") print;
+		@import URL( '../e.css' ) screen and (min-width: 100px), print;
+		@import url(f.css) (max-width: 100px);
+		@import "https://other.com/g.css" all;
+		@import;
+		@import foo;
+		@import "h.css" { }
+		p { color: red }
+		@import "late.css";
+	`, Options{Media: "screen", ViewportWidth: 800, BaseURL: "http://ex.com/css/main.css"})
+	want := []string{
+		"http://ex.com/css/a.css", "http://ex.com/css/b.css", "http://ex.com/css/c.css",
+		"http://ex.com/e.css", "https://other.com/g.css", "http://ex.com/css/late.css",
+	}
+	if !reflect.DeepEqual(s.Imports, want) {
+		t.Errorf("Imports = %q\n     want %q", s.Imports, want)
+	}
+	if len(s.rules) != 1 {
+		t.Errorf("rules = %d, want 1", len(s.rules))
+	}
+	if s := Parse(`@import "a.css"; @import url(b/c.css)`, Options{}); !reflect.DeepEqual(s.Imports, []string{"a.css", "b/c.css"}) {
+		t.Errorf("unresolved Imports = %q", s.Imports)
+	}
+}
+
+func TestFontFaces(t *testing.T) {
+	s := Parse(`
+		@font-face {
+			font-family: "My Font";
+			src: url(my.eot);
+			src: url(my.eot?#iefix) format("embedded-opentype"),
+			     url(my.woff2) format("woff2"),
+			     url('my.woff') format('woff'),
+			     local("My Font"),
+			     url(fonts/my.ttf) format("truetype"),
+			     url("my.otf")format("OpenType"),
+			     url(my.svg#f) format("svg"),
+			     url(/abs/plain);
+			font-weight: bold;
+			font-style: italic;
+		}
+		@font-face { font-family: Plain  Name; src: url(https://cdn.com/p.ttf); font-weight: 400; font-style: normal }
+		@font-face { font-family: heavy; src: url(h.ttf); font-weight: 600 }
+		@font-face { font-family: light; src: url(l.ttf); font-weight: 500; font-style: oblique 10deg }
+		@font-face { font-family: woffonly; src: url(w.woff) format("woff") }
+		@font-face { src: url(nofamily.ttf) }
+		@media print { @font-face { font-family: printonly; src: url(p.ttf) } }
+		@media screen { @font-face { font-family: screenonly; src: url(s.ttf) } }
+	`, Options{Media: "screen", BaseURL: "http://ex.com/css/main.css"})
+	want := []FontFace{
+		{Family: "My Font", Bold: true, Italic: true, MinWeight: 700, MaxWeight: 700, Sources: []string{
+			"http://ex.com/css/my.woff2", "http://ex.com/css/my.woff",
+			"http://ex.com/css/fonts/my.ttf", "http://ex.com/css/my.otf", "http://ex.com/abs/plain",
+		}},
+		{Family: "Plain Name", MinWeight: 400, MaxWeight: 400, Sources: []string{"https://cdn.com/p.ttf"}},
+		{Family: "heavy", Bold: true, MinWeight: 600, MaxWeight: 600, Sources: []string{"http://ex.com/css/h.ttf"}},
+		{Family: "light", Italic: true, MinWeight: 500, MaxWeight: 500, Sources: []string{"http://ex.com/css/l.ttf"}},
+		{Family: "woffonly", MinWeight: 400, MaxWeight: 400, Sources: []string{"http://ex.com/css/w.woff"}},
+		{Family: "screenonly", MinWeight: 400, MaxWeight: 400, Sources: []string{"http://ex.com/css/s.ttf"}},
+	}
+	if !reflect.DeepEqual(s.FontFaces, want) {
+		t.Errorf("FontFaces:\n got %+v\nwant %+v", s.FontFaces, want)
 	}
 }
