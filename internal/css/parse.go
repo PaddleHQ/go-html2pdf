@@ -40,8 +40,21 @@ type Options struct {
 type Sheet struct {
 	FontFaces []FontFace
 	Imports   []string // resolved @import URLs whose media matches, in order
+	Pages     []PageRule
 
 	rules []rule
+}
+
+// PageRule is an @page rule whose media matches.
+type PageRule struct {
+	// Selector is the page pseudo-class, lower case: "" for every page,
+	// or ":first", ":left", ":right" or ":blank". Rules for named pages
+	// are dropped.
+	Selector string
+	// Decls are the rule's declarations with shorthands expanded
+	// (margin becomes margin-top, margin-right, …). Margin at-rules
+	// such as @top-center are dropped.
+	Decls []Declaration
 }
 
 type rule struct {
@@ -197,6 +210,8 @@ func (p *parser) atRule(depth int) {
 		p.mediaBlock(prelude, depth)
 	case "font-face":
 		p.fontFace(p.block())
+	case "page":
+		p.pageRule(prelude, p.block())
 	default:
 		// @import with a block, @charset, @keyframes, @supports and
 		// unknown at-rules.
@@ -224,6 +239,38 @@ func (p *parser) addRule(prelude, block string) {
 		return
 	}
 	p.sheet.rules = append(p.sheet.rules, rule{sels, decls})
+}
+
+func (p *parser) pageRule(prelude, block string) {
+	sel := lower(strings.TrimSpace(prelude))
+	switch sel {
+	case "", ":first", ":left", ":right", ":blank":
+	default:
+		return
+	}
+	// Drop the margin at-rules (@top-left { … } and the like).
+	var b strings.Builder
+	for i := 0; i < len(block); {
+		switch c := block[i]; c {
+		case '"', '\'':
+			j := skipString(block, i)
+			b.WriteString(block[i:j])
+			i = j
+		case '@':
+			q := &parser{s: block, i: i}
+			if _, term := q.prelude(true, false); term == '{' {
+				q.block()
+			}
+			b.WriteByte(';')
+			i = q.i
+		default:
+			b.WriteByte(c)
+			i++
+		}
+	}
+	if decls := parseDecls(b.String(), p.o.BaseURL); len(decls) > 0 {
+		p.sheet.Pages = append(p.sheet.Pages, PageRule{Selector: sel, Decls: decls})
+	}
 }
 
 func (p *parser) importRule(prelude string) {

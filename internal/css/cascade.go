@@ -165,6 +165,7 @@ type Cascade struct {
 	main          *ruleIndex
 	before, after *ruleIndex
 	results       resultCache
+	pages         []pageEntry
 
 	mu   sync.Mutex
 	bits map[*dom.Node]uint64 // ancestorBits by element, memoised
@@ -211,6 +212,11 @@ func (c *Cascade) ancestorBits(n *dom.Node) uint64 {
 		c.bits[p] = bits
 	}
 	return bits
+}
+
+type pageEntry struct {
+	rule   PageRule
+	origin Origin
 }
 
 // NewCascade returns an empty cascade.
@@ -299,7 +305,35 @@ func (c *Cascade) Add(s *Sheet, o Origin) {
 		}
 		c.order++
 	}
+	for _, r := range s.Pages {
+		c.pages = append(c.pages, pageEntry{r, o})
+	}
 	c.results.reset()
+}
+
+// Page returns the cascaded value of every longhand property declared by
+// the @page rules for the given page selector ("" for the rules that apply
+// to every page, or ":first", ":left", ":right", ":blank"). Only the rules
+// with exactly that selector are considered.
+func (c *Cascade) Page(selector string) map[string]string {
+	out := map[string]string{}
+	rank := map[string]int{}
+	for _, e := range c.pages {
+		if e.rule.Selector != selector {
+			continue
+		}
+		for _, d := range e.rule.Decls {
+			// normal UA < user < author < important author < user < UA
+			r := int(e.origin)
+			if d.Important {
+				r = 5 - r
+			}
+			if old, ok := rank[d.Name]; !ok || r >= old {
+				out[d.Name], rank[d.Name] = d.Value, r
+			}
+		}
+	}
+	return out
 }
 
 // Compute returns the cascaded value of every longhand property declared
