@@ -3,6 +3,7 @@ package svg
 import (
 	"fmt"
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/css"
@@ -264,14 +265,14 @@ func TestInheritanceAndPainting(t *testing.T) {
 	// Opacity multiplies down the tree but is not inherited as a property.
 	nested := got[1]
 	assert.InDelta(t, 0.25, nested.opacity, 1e-9, "nested rect opacity")
-	assert.Equal(t, paintNone, nested.stroke.kind, "nested rect stroke")
+	assert.True(t, nested.stroke.none(), "nested rect stroke")
 	assert.InDelta(t, 1, nested.fill.c.A, 1e-9, "nested rect fill alpha")
-	assert.Equal(t, paintNone, got[2].stroke.kind, "zero-width stroke kept")
+	assert.True(t, got[2].stroke.none(), "zero-width stroke kept")
 	shown := got[3]
 	assert.NotNil(t, shown.shapeLeaf, "visible child of hidden group")
 	assert.True(t, rectNear(shown.bounds(), rect{0, 0, 5, 5}), "visible child of hidden group: %v", shown.bounds())
 	l := got[4]
-	assert.Equal(t, paintNone, l.fill.kind, "line fill")
+	assert.True(t, l.fill.none(), "line fill")
 	if assert.NotNil(t, l.line, "line style") {
 		assert.InDelta(t, 2, l.line.width, 1e-6, "line width")
 	}
@@ -370,4 +371,141 @@ func TestRemOnTheRootElement(t *testing.T) {
 	im, err := Parse(root, Options{RootFontSize: 10})
 	require.NoError(t, err)
 	assert.True(t, rectNear(rect{0, 0, 20, 10}, leaves(im)[0].bounds()), "%+v", leaves(im)[0].bounds())
+}
+
+func TestGradientResolution(t *testing.T) {
+	im := mustParse(t, `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 200 100">
+  <linearGradient id="base" gradientUnits="userSpaceOnUse" x1="10" x2="90%" spreadMethod="reflect">
+    <stop offset="10%" stop-color="red"/>
+    <stop offset="0.05" stop-color="lime" stop-opacity=".5"/>
+    <stop offset="2" style="stop-color: blue; stop-opacity: 0.5"/>
+  </linearGradient>
+  <linearGradient id="child" xlink:href="#base" y2="100%" gradientTransform="translate(5 0)"/>
+  <radialGradient id="rad" href="#child" fx="2" fy="0.5"/>
+  <linearGradient id="one"><stop stop-color="#0f0" stop-opacity=".5"/></linearGradient>
+  <linearGradient id="none"/>
+  <linearGradient id="loopA" href="#loopB"/><linearGradient id="loopB" href="#loopA"/>
+  <linearGradient id="obb"><stop stop-color="red"/><stop offset="1" stop-color="currentColor"/></linearGradient>
+  <linearGradient id="point" x2="0"><stop stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient>
+  <pattern id="pat"/>
+  <rect id="r0" width="50" height="50" fill="url(#base)"/>
+  <rect id="r1" width="50" height="50" fill="url(#child)"/>
+  <rect id="r2" x="20" y="40" width="50" height="20" fill="url(#rad)"/>
+  <rect id="r3" width="50" height="50" fill="url(#one)"/>
+  <rect id="r4" width="50" height="50" fill="url(#none) red" stroke="url(#loopA) blue"/>
+  <rect id="r5" x="100" width="50" height="20" fill="url(#obb)" fill-opacity=".5"/>
+  <rect id="r6" width="50" height="50" fill="url(#point)"/>
+  <rect id="r7" width="50" height="50" fill="url(#pat) #010203" stroke="url(#gone)"/>
+  <line id="r8" x1="0" y1="5" x2="50" y2="5" stroke="url(#obb)"/>
+  <line id="r9" x1="0" y1="5" x2="50" y2="5" stroke="url(#base)"/>
+</svg>`)
+	got := leaves(im)
+	require.Len(t, got, 9, "shapes (the line with a bounding-box gradient is not drawn)")
+
+	g := got[0].fill.grad
+	require.NotNil(t, g, "base gradient")
+	require.False(t, g.radial, "base gradient radial")
+	require.Equal(t, [6]float64{10, 0, 180, 0}, g.coords, "base gradient coords")
+	require.Equal(t, identity, g.m, "base gradient matrix")
+	wantStops := []pdf.GradientStop{{Offset: 0.1, R: 1}, {Offset: 0.1, G: 1}, {Offset: 1, B: 1}}
+	assert.Equal(t, fmt.Sprint(wantStops), fmt.Sprint(g.stops), "stops (offsets clamped and monotonic)")
+	wantAlpha := []pdf.GradientStop{{Offset: 0.1, R: 1, G: 1, B: 1}, {Offset: 0.1, R: 0.5, G: 0.5, B: 0.5}, {Offset: 1, R: 0.5, G: 0.5, B: 0.5}}
+	assert.Equal(t, fmt.Sprint(wantAlpha), fmt.Sprint(g.alpha), "alpha stops")
+
+	g = got[1].fill.grad
+	if assert.NotNil(t, g, "inherited gradient") {
+		assert.Equal(t, [6]float64{10, 0, 180, 100}, g.coords, "inherited gradient coords")
+		assert.Equal(t, translate(5, 0), g.m, "inherited gradient matrix")
+		assert.Len(t, g.stops, 3, "inherited gradient stops")
+	}
+
+	// The radial gradient inherits units, transform and stops through two
+	// links; its focal point is pulled inside the circle.
+	g = got[2].fill.grad
+	require.NotNil(t, g, "radial gradient")
+	require.True(t, g.radial, "radial gradient radial")
+	require.Len(t, g.stops, 3, "radial gradient stops")
+	require.Equal(t, translate(5, 0), g.m, "radial gradient matrix")
+	cx, cy, r := g.coords[3], g.coords[4], g.coords[5]
+	assert.InDelta(t, 100, cx, 1e-9, "radial cx")
+	assert.InDelta(t, 50, cy, 1e-9, "radial cy")
+	assert.InDelta(t, 0.5*viewport{200, 100}.diag(), r, 1e-6, "radial r")
+	d := math.Hypot(g.coords[0]-cx, g.coords[1]-cy)
+	assert.Less(t, d, r, "focal point distance")
+	assert.GreaterOrEqual(t, d, 0.99*r, "focal point distance")
+
+	single := got[3].fill
+	assert.Nil(t, single.grad, "single-stop gradient is a solid color")
+	assert.Equal(t, "#00ff00", hex(single.c), "single-stop gradient color")
+	assert.InDelta(t, 0.5, single.c.A, 1e-9, "single-stop gradient alpha")
+	fallbackFill, fallbackStroke := got[4].fill, got[4].stroke
+	assert.Equal(t, "#ff0000", hex(fallbackFill.c), "fallback for a stopless gradient: fill")
+	assert.Nil(t, fallbackFill.grad, "fallback for a stopless gradient: solid color")
+	assert.Equal(t, "#0000ff", hex(fallbackStroke.c), "fallback for a stopless gradient: stroke")
+
+	f := got[5].fill
+	require.NotNil(t, f.grad, "bounding box gradient")
+	require.InDelta(t, 0.5, f.c.A, 1e-9, "bounding box gradient alpha")
+	require.Nil(t, f.grad.alpha, "bounding box gradient alpha stops")
+	assert.Equal(t, matrix{50, 0, 0, 20, 100, 0}, f.grad.m, "bounding box gradient matrix")
+	assert.Equal(t, [6]float64{0, 0, 1, 0}, f.grad.coords, "bounding box gradient coords")
+	stop := f.grad.stops[1]
+	assert.InDelta(t, 128.0/255, stop.G, 1e-9, "currentColor stop")
+	assert.InDelta(t, 1, stop.B, 1e-9, "currentColor stop")
+
+	zeroLen := got[6].fill
+	assert.Nil(t, zeroLen.grad, "zero-length gradient vector should paint the last stop")
+	assert.Equal(t, "#0000ff", hex(zeroLen.c), "zero-length gradient vector should paint the last stop")
+	patFill, missing := got[7].fill, got[7].stroke
+	assert.Equal(t, "#010203", hex(patFill.c), "pattern fallback")
+	assert.True(t, missing.none(), "missing reference")
+	assert.NotNil(t, got[8].stroke.grad, "user space gradient on a line")
+}
+
+func TestStopCurrentColorInherits(t *testing.T) {
+	for _, src := range []string{
+		`<svg viewBox="0 0 10 10" color="#00ff00"><defs><linearGradient id="g"><stop offset="0" stop-color="currentColor"/><stop offset="1" stop-color="blue"/></linearGradient></defs><rect width="10" height="10" fill="url(#g)"/></svg>`,
+		`<svg viewBox="0 0 10 10"><defs><linearGradient id="g" color="#00ff00"><stop offset="0" stop-color="currentColor"/><stop offset="1" stop-color="blue"/></linearGradient></defs><rect width="10" height="10" fill="url(#g)"/></svg>`,
+	} {
+		got := leaves(mustParse(t, src))
+		require.Len(t, got, 1, "shapes")
+		require.NotNil(t, got[0].fill.grad, "gradient fill")
+		s := got[0].fill.grad.stops[0]
+		assert.InDelta(t, 0, s.R, 1e-9, "stop red")
+		assert.InDelta(t, 1, s.G, 1e-9, "stop green")
+		assert.InDelta(t, 0, s.B, 1e-9, "stop blue")
+	}
+}
+
+func TestGradientNonFiniteCoords(t *testing.T) {
+	im := mustParse(t, `<svg viewBox="0 0 10 10"><defs><radialGradient id="g" gradientUnits="userSpaceOnUse" cx="-1e308" fx="1e308" r="5"><stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/></radialGradient></defs><rect width="10" height="10" fill="url(#g)"/></svg>`)
+	got := leaves(im)
+	require.Len(t, got, 1, "shapes")
+	assert.Nil(t, got[0].fill.grad, "non-finite gradient is painted as its last stop")
+	assert.Equal(t, "#0000ff", hex(got[0].fill.c), "last stop color")
+}
+
+func TestParseUsesSharedIDIndex(t *testing.T) {
+	var b strings.Builder
+	b.WriteString(`<html><body><svg width="0" height="0"><defs><linearGradient id="brand"><stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient></defs></svg>`)
+	for range 20 {
+		b.WriteString(`<svg viewBox="0 0 10 10"><rect width="10" height="10" fill="url(#brand)"/></svg>`)
+	}
+	b.WriteString(`</body></html>`)
+	doc := dom.Parse(b.String())
+	index := NewIDIndex(doc)
+	lookups := 0
+	opts := Options{IDs: func(id string) *dom.Node {
+		lookups++
+		return index(id)
+	}}
+	icons := doc.FindAll("svg")[1:]
+	for _, s := range icons {
+		im, err := Parse(s, opts)
+		require.NoError(t, err, "Parse")
+		got := leaves(im)
+		require.Len(t, got, 1, "shapes")
+		assert.NotNil(t, got[0].fill.grad, "gradient from the shared index")
+	}
+	assert.Len(t, icons, lookups, "one lookup per icon through the shared index")
 }
