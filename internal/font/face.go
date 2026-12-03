@@ -6,12 +6,44 @@
 package font
 
 import (
+	"bytes"
+	"errors"
+	"io"
+	"os"
 	"strings"
+	"sync"
 )
 
+// metrics are a face's line and descriptor metrics, in 1/1000 em.
+type metrics struct {
+	ascent, descent, lineGap float64
+	xHeight, capHeight       float64
+	ulPos, ulThick           float64
+	italicAngle              float64
+	bbox                     [4]float64
+}
+
+// unloaded answers for a TrueType face whose data failed to load.
+var unloaded = metrics{
+	ascent: 800, descent: 200, xHeight: 500, capHeight: 700,
+	ulPos: 100, ulThick: 50, bbox: [4]float64{0, -200, 1000, 800},
+}
+
+const unloadedAdvance = 500
+
+// source is the font data of a TrueType face; the tables are parsed on first
+// use. Faces that differ only in their descriptor share one source.
+type source struct {
+	path   string
+	data   []byte
+	offset uint32
+	once   sync.Once
+	tt     *ttFont
+	err    error
+}
+
 // Face is a single font face: either a TrueType/OpenType face (from a file or from
-// memory) or one of the PDF standard fonts. It is immutable after loading and
-// safe for concurrent use.
+// memory) or one of the PDF standard fonts. It is safe for concurrent use.
 type Face struct {
 	psName       string
 	family       string
@@ -21,6 +53,84 @@ type Face struct {
 	width        int // usWidthClass, 5 = normal
 
 	std *stdFont // non-nil for a standard font
+	src *source  // nil for a standard font
+}
+
+// open returns a reader for the font file.
+func (s *source) open() (io.ReaderAt, func(), error) {
+	if s.data != nil {
+		return bytes.NewReader(s.data), func() {}, nil
+	}
+	if s.path == "" {
+		return nil, nil, ErrNoTrueTypeData
+	}
+	file, err := openSized(s.path)
+	if err != nil {
+		return nil, nil, err
+	}
+	return file, file.close, nil
+}
+
+// ErrNoTrueTypeData reports a face with neither a file nor data to read.
+var ErrNoTrueTypeData = errors.New("font: face has no TrueType data")
+
+// sizedFile is a font file that knows its size, so that table reads can
+// be checked against it before allocating (see within). Reads go through
+// the section reader, which also provides the size.
+type sizedFile struct {
+	*io.SectionReader
+	file *os.File
+}
+
+// close closes the file. A read-only file has nothing to flush, so the
+// error is of no use.
+func (f sizedFile) close() { _ = f.file.Close() }
+
+func openSized(path string) (sizedFile, error) {
+	file, err := os.Open(path) //nolint:gosec // G304: opening the font file the caller named is the purpose
+	if err != nil {
+		return sizedFile{}, err //nolint:wrapcheck // the *fs.PathError names the operation and file; callers add the "font:" context
+	}
+	fi, err := file.Stat()
+	if err != nil {
+		// Already failing: the Stat error is the one to report.
+		_ = file.Close()
+		return sizedFile{}, err //nolint:wrapcheck // the *fs.PathError names the operation and file; callers add the "font:" context
+	}
+	return sizedFile{io.NewSectionReader(file, 0, fi.Size()), file}, nil
+}
+
+// load parses the face on first use and returns its tables, or nil for a
+// standard face or one that failed to load.
+func (f *Face) load() *ttFont {
+	if f.src == nil {
+		return nil
+	}
+	return f.src.load()
+}
+
+func (s *source) load() *ttFont {
+	s.once.Do(func() {
+		r, done, err := s.open()
+		if err != nil {
+			s.err = err
+			return
+		}
+		defer done()
+		s.tt, s.err = loadTT(r, s.offset)
+	})
+	return s.tt
+}
+
+// m returns the face's metrics.
+func (f *Face) m() *metrics {
+	if f.std != nil {
+		return &f.std.metrics
+	}
+	if t := f.load(); t != nil {
+		return &t.metrics
+	}
+	return &unloaded
 }
 
 // PostScriptName returns the face's PostScript name, e.g. "Arial-BoldMT".
@@ -44,6 +154,101 @@ func (f *Face) Italic() bool { return f.italic }
 // embedded and covers only the WinAnsi (cp1252) repertoire.
 func (f *Face) IsStandard() bool { return f.std != nil }
 
+// Has reports whether the face has a glyph for r.
+func (f *Face) Has(r rune) bool {
+	if f.std != nil {
+		_, ok := WinAnsi(r)
+		return ok
+	}
+	return f.GlyphID(r) != 0
+}
+
+// Advance returns the advance width of r. A missing rune gets the width of
+// .notdef (TrueType) or '?' (standard fonts).
+func (f *Face) Advance(r rune) float64 {
+	if f.std != nil {
+		c, ok := WinAnsi(r)
+		if !ok {
+			c = '?'
+		}
+		return float64(f.std.widths[c-32])
+	}
+	return f.GlyphAdvance(f.GlyphID(r))
+}
+
+// Ascent returns the distance from the baseline to the top of the line box.
+func (f *Face) Ascent() float64 { return f.m().ascent }
+
+// Descent returns the (positive) distance from the baseline to the bottom of
+// the line box.
+func (f *Face) Descent() float64 { return f.m().descent }
+
+// LineGap returns the recommended extra spacing between lines.
+func (f *Face) LineGap() float64 { return f.m().lineGap }
+
+// XHeight returns the height of lowercase letters such as 'x'.
+func (f *Face) XHeight() float64 { return f.m().xHeight }
+
+// CapHeight returns the height of capital letters.
+func (f *Face) CapHeight() float64 { return f.m().capHeight }
+
+// UnderlinePosition returns the distance of the underline below the baseline.
+func (f *Face) UnderlinePosition() float64 { return f.m().ulPos }
+
+// UnderlineThickness returns the suggested underline stroke width.
+func (f *Face) UnderlineThickness() float64 { return f.m().ulThick }
+
+// GlyphID returns the glyph index for r, or 0 if the face has none. It is
+// always 0 for standard fonts.
+func (f *Face) GlyphID(r rune) uint16 {
+	t := f.load()
+	if t == nil {
+		return 0
+	}
+	if g, ok := t.gids.get(r); ok {
+		return g
+	}
+	g := f.glyphIDUncached(t, r)
+	t.gids.put(r, g)
+	return g
+}
+
+// glyphIDUncached resolves r without consulting any cache.
+func (f *Face) glyphIDUncached(t *ttFont, r rune) uint16 {
+	if g := t.lookup(r); g != 0 {
+		return g
+	}
+	// Non-breaking variants render like their plain counterparts.
+	switch r {
+	case 0xA0, 0x202F:
+		return t.lookup(' ')
+	case 0x2011:
+		if g := t.lookup(0x2010); g != 0 {
+			return g
+		}
+		return t.lookup('-')
+	}
+	return 0
+}
+
+// GlyphAdvance returns the advance width of a glyph.
+func (f *Face) GlyphAdvance(gid uint16) float64 {
+	if t := f.load(); t != nil {
+		return t.advance(gid)
+	}
+	if f.std != nil {
+		return float64(f.std.widths['?'-32])
+	}
+	return unloadedAdvance
+}
+
+// BBox returns the font bounding box: xMin, yMin, xMax, yMax.
+func (f *Face) BBox() [4]float64 { return f.m().bbox }
+
+// ItalicAngle returns the slant in degrees counter-clockwise from vertical
+// (negative for ordinary italics).
+func (f *Face) ItalicAngle() float64 { return f.m().italicAngle }
+
 // StemV returns an estimate of the dominant vertical stem width, as wanted
 // by PDF font descriptors.
 func (f *Face) StemV() float64 {
@@ -53,4 +258,13 @@ func (f *Face) StemV() float64 {
 	// The usual heuristic used by PDF producers.
 	w := float64(f.weight) / 65
 	return 50 + w*w
+}
+
+// NumGlyphs returns the number of glyphs in a TrueType face (0 for standard
+// fonts).
+func (f *Face) NumGlyphs() int {
+	if t := f.load(); t != nil {
+		return t.numGlyphs
+	}
+	return 0
 }
