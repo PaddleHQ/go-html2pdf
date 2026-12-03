@@ -26,6 +26,12 @@ const (
 	UPct              // percent of the base
 	UAuto             // auto
 	UNone             // none
+	// UCalc is V pixels plus P percent of the base, from calc().
+	UCalc
+	// UExpr is a math expression that can only be evaluated once the
+	// percentage base is known, such as min(100%, 600px); V indexes the
+	// interned expressions (see internExpr).
+	UExpr
 )
 
 // Length is a resolved CSS length: pixels, a percentage, auto, none, or the
@@ -33,7 +39,26 @@ const (
 // It is kept to 16 bytes as every Style holds many.
 type Length struct {
 	V float64
+	P float32 // UCalc: the percentage part
 	U Unit
+}
+
+// px resolves the length against a percentage base; auto and none give 0.
+func (l Length) px(base float64) float64 {
+	switch l.U {
+	case UPx:
+		return l.V
+	case UPct:
+		return l.V * base / 100
+	case UCalc:
+		return l.V + float64(l.P)*base/100
+	case UExpr:
+		if n := exprAt(int(l.V)); n != nil {
+			return n.eval(base)
+		}
+	default: // auto and none
+	}
+	return 0
 }
 
 // lenCtx carries what is needed to resolve relative units.
@@ -53,6 +78,9 @@ const maxLength = 0x7ffffff
 func parseLength(s string, lc lenCtx) (Length, bool) {
 	f, unit, ok := css.SplitDimension(strings.TrimSpace(s))
 	if !ok {
+		if s != "" && (s[0] == 'c' || s[0] == 'm' || s[0] == '-') {
+			return mathLength(s, lc)
+		}
 		return Length{}, false
 	}
 	return unitLength(f, unit, lc)
