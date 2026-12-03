@@ -1,8 +1,40 @@
 package svg
 
 import (
+	"bytes"
+	"encoding/base64"
+	"image"
+	"image/color"
+	"image/png"
 	"strings"
 )
+
+// checkerPNG is a 4x4 image: red, green, blue and semi-transparent black
+// quadrants, 2x2 pixels each.
+func checkerPNG() []byte {
+	img := image.NewNRGBA(image.Rect(0, 0, 4, 4))
+	for y := range 4 {
+		for x := range 4 {
+			c := color.NRGBA{255, 0, 0, 255}
+			switch {
+			case x >= 2 && y < 2:
+				c = color.NRGBA{0, 160, 0, 255}
+			case x < 2 && y >= 2:
+				c = color.NRGBA{0, 0, 255, 255}
+			case x >= 2 && y >= 2:
+				c = color.NRGBA{0, 0, 0, 96}
+			}
+			img.SetNRGBA(x, y, c)
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		panic(err)
+	}
+	return buf.Bytes()
+}
+
+var checkerURI = "data:image/png;base64," + base64.StdEncoding.EncodeToString(checkerPNG())
 
 const gearPath = `M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z`
 
@@ -179,10 +211,24 @@ var fixtures = map[string]string{
   <circle cx="20" cy="20" r="20" fill="#ef6c00"/>
   <path d="M4 20 20 4v10h16v12H20v10z" fill="white"/>
 </svg>`,
+
+	"image": `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 200 100">
+  <rect width="200" height="100" fill="#eee"/>
+  <image x="10" y="10" width="40" height="40" href="` + checkerURI + `"/>
+  <rect x="60" y="10" width="60" height="30" fill="none" stroke="#999"/>
+  <image x="60" y="10" width="60" height="30" xlink:href="` + checkerURI + `"/>
+  <rect x="130" y="10" width="60" height="30" fill="none" stroke="#999"/>
+  <image x="130" y="10" width="60" height="30" preserveAspectRatio="none" href="` + checkerURI + `" opacity=".5"/>
+  <rect x="60" y="55" width="60" height="30" fill="none" stroke="#999"/>
+  <image x="60" y="55" width="60" height="30" preserveAspectRatio="xMidYMid slice" href="` + checkerURI + `"/>
+  <image x="10" y="60" width="30" href="` + checkerURI + `" transform="rotate(10 25 75)"/>
+  <image x="130" y="55" width="60" height="30" href="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Ccircle cx='5' cy='5' r='5' fill='%23009688'/%3E%3C/svg%3E"/>
+  <image x="0" y="0" width="10" height="10" href="data:image/png;base64,AAAA"/>
+</svg>`,
 }
 
 // fixtureNames lists the fixtures in a stable order.
-var fixtureNames = []string{"shapes", "icons", "paths", "transforms", "gradients", "clip", "text", "use", "aspect"}
+var fixtureNames = []string{"shapes", "icons", "paths", "transforms", "gradients", "clip", "text", "use", "aspect", "image"}
 
 func init() {
 	for _, n := range fixtureNames {

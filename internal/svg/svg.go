@@ -37,6 +37,7 @@ type Image struct {
 	clip    bool // overflow is hidden: drawing is clipped to the target rectangle
 	nodes   int
 	work    int // nodes plus path segments plus text bytes; see defaultMaxWork
+	reg     imageRegistry
 }
 
 // Work returns a measure of the cost of one Draw call: the number of render
@@ -71,8 +72,30 @@ type Options struct {
 	// per document with NewIDIndex; when nil the document is indexed per
 	// parse.
 	IDs func(id string) *dom.Node
+	// LoadImage fetches the data of an <image> href that is not a data:
+	// URI. It is the only way parsing reaches outside the document, so it
+	// decides which references may be fetched, and it is also called for
+	// the hrefs inside SVG images it returned: see ImageRef. Each href of a
+	// document is loaded once per parse, however many times it is used.
+	// When nil only data: URIs are rendered.
+	LoadImage func(ref ImageRef) ([]byte, error)
 
 	maxWork int // the work budget, when tests lower it from defaultMaxWork
+}
+
+// ImageRef is an <image> href handed to Options.LoadImage with where it was
+// found. Relative hrefs are not resolved: Base says what to resolve them
+// against.
+type ImageRef struct {
+	// Href is the href attribute as written.
+	Href string
+	// Base is the href of the image document Href was found in, which
+	// LoadImage fetched earlier. It is empty for the document being parsed,
+	// whose hrefs the caller can trust to the extent it trusts the document.
+	Base string
+	// Depth is how many SVG images are nested around the reference: 0 for
+	// the document being parsed.
+	Depth int
 }
 
 // ParseBytes parses a standalone SVG file. It uses the HTML parser of
@@ -82,6 +105,15 @@ type Options struct {
 // honored only inside an element named svg, and namespace prefixes such
 // as xlink: are matched literally.
 func ParseBytes(data []byte, o Options) (*Image, error) {
+	return parseBytes(data, o, 0, "", newShared(o))
+}
+
+// newShared returns the budget and caches of a new parse.
+func newShared(o Options) *shared {
+	return &shared{maxWork: cmp.Or(o.maxWork, defaultMaxWork), images: map[imageKey]*imageSrc{}}
+}
+
+func parseBytes(data []byte, o Options, imageDepth int, base string, sh *shared) (*Image, error) {
 	src := string(data)
 	doc := dom.Parse(src)
 	var root *dom.Node
@@ -94,7 +126,7 @@ func ParseBytes(data []byte, o Options) (*Image, error) {
 	if root == nil {
 		return nil, errNoSVG
 	}
-	return Parse(root, o)
+	return parse(root, o, imageDepth, base, sh)
 }
 
 // IsSVG reports whether data looks like an SVG document: optional byte
@@ -190,10 +222,15 @@ func hasSVGTag(data []byte) bool {
 // from Options.Cascade, or from <style> elements inside the <svg> when it is
 // nil.
 func Parse(root *dom.Node, o Options) (*Image, error) {
+	return parse(root, o, 0, "", newShared(o))
+}
+
+func parse(root *dom.Node, o Options, imageDepth int, base string, sh *shared) (*Image, error) {
 	if root == nil || root.Type != dom.ElementNode || tagOf(root) != tagSVG {
 		return nil, errNotSVG
 	}
-	c := newCompiler(root, o)
+	c := newCompiler(root, o, imageDepth, base, sh)
+	n0, w0 := sh.nodes, sh.work
 
 	im := &Image{aspect: parseAspect(root.Attr("preserveaspectratio")), clip: true}
 	vb, hasVB := parseViewBox(root.Attr("viewbox"))
@@ -222,7 +259,7 @@ func Parse(root *dom.Node, o Options) (*Image, error) {
 	if f, ok := parseFraction(p.get("opacity")); ok {
 		g.opacity = f
 	}
-	im.root, im.nodes, im.work = g, c.nodes, c.work
+	im.root, im.nodes, im.work = g, c.nodes-n0, c.work-w0
 	return im, nil
 }
 
@@ -247,9 +284,9 @@ func privateCascade(root *dom.Node) *css.Cascade {
 
 // newCompiler prepares the compilation of the <svg> element root: ids, style
 // sheets and the initial style.
-func newCompiler(root *dom.Node, o Options) *compiler {
+func newCompiler(root *dom.Node, o Options, imageDepth int, base string, sh *shared) *compiler {
 	c := &compiler{
-		maxWork: cmp.Or(o.maxWork, defaultMaxWork),
+		opts:    o,
 		fonts:   o.Fonts,
 		cascade: o.Cascade,
 		root:    root,
@@ -260,6 +297,11 @@ func newCompiler(root *dom.Node, o Options) *compiler {
 		active:  map[*dom.Node]bool{},
 		styles:  map[*dom.Node]*css.Computed{},
 		inner:   map[*node]innerBounds{},
+		byNode:  map[*dom.Node]*imageSrc{},
+		shared:  sh,
+
+		imageDepth: imageDepth,
+		imageBase:  base,
 	}
 	indexIDs(root, c.ids)
 	if c.fonts == nil {
@@ -268,7 +310,7 @@ func newCompiler(root *dom.Node, o Options) *compiler {
 	if c.cascade == nil {
 		c.cascade = privateCascade(root)
 	}
-	base := &style{
+	initial := &style{
 		color:       css.Color{A: 1},
 		fill:        paintSpec{c: css.Color{A: 1}},
 		fillOpacity: 1, strokeOpacity: 1,
@@ -280,7 +322,7 @@ func newCompiler(root *dom.Node, o Options) *compiler {
 	}
 	p := props{n: dom.NewElement(tagSVG), css: &css.Computed{Decls: o.Inherited}}
 	p.vars, p.ownVars = inheritVars(o.Inherited, nil)
-	c.initial = computeStyle(base, p, viewport{})
+	c.initial = computeStyle(initial, p, viewport{})
 	if o.RootFontSize > 0 {
 		c.initial.rootFontSize = o.RootFontSize
 	} else {
@@ -354,7 +396,7 @@ func (im *Image) Draw(doc *pdf.Document, pg *pdf.Page, x, y, w, h float64) {
 		return
 	}
 	box := rect{x, y, w, h}
-	d := &drawer{doc: doc, pg: pg}
+	d := &drawer{doc: doc, pg: pg, reg: &im.reg}
 	d.save()
 	defer d.restore()
 	if im.clip {
