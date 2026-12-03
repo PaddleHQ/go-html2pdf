@@ -252,3 +252,45 @@ func TestDeclarationsAndValues(t *testing.T) {
 		assert.Equal(t, tt.want, fmtDecls(ParseDeclarations(tt.in, tt.base)), "%s (base %q)", tt.in, tt.base)
 	}
 }
+
+func TestSpecificity(t *testing.T) {
+	tests := []struct {
+		sel     string
+		a, b, c uint32
+	}{
+		{"*", 0, 0, 0},
+		{"li", 0, 0, 1},
+		{"ul li", 0, 0, 2},
+		{"ul ol+li", 0, 0, 3},
+		{"h1 + *[rel=up]", 0, 1, 1},
+		{"ul ol li.red", 0, 1, 3},
+		{"li.red.level", 0, 2, 1},
+		{"#x34y", 1, 0, 0},
+		{"#s12:not(foo)", 1, 0, 1},
+		{":not(.a)", 0, 1, 0},
+		{"a:hover", 0, 1, 1},
+		{"li:nth-child(2n+1)", 0, 1, 1},
+		{"p::before", 0, 0, 2},
+		{"div#a.b.c[d] > p:first-child", 1, 4, 2},
+	}
+	for _, tt := range tests {
+		sel, ok := parseSelector(tt.sel)
+		if !assert.True(t, ok, "%q did not parse", tt.sel) {
+			continue
+		}
+		assert.Equal(t, tt.a<<20|tt.b<<10|tt.c, sel.spec, "%q specificity", tt.sel)
+	}
+}
+
+// An id selector and an unquoted attribute value must be identifiers, as in
+// CSS and the WebKit of wkhtmltopdf, which drops the rule otherwise.
+func TestSelectorIdentifiers(t *testing.T) {
+	for _, s := range []string{"#1a", "td[colspan=2]", "a[x=-1]", "#", "p:not(a", "a[x='y'"} {
+		_, ok := parseSelector(s)
+		assert.False(t, ok, "%q should be invalid", s)
+	}
+	for _, s := range []string{"#a1", `#\31 a`, "td[colspan='2']", "a[x=-y]", "#-a", `a[x="a]b"]`, `p:not([x=")"])`} {
+		_, ok := parseSelector(s)
+		assert.True(t, ok, "%q should be valid", s)
+	}
+}
