@@ -165,6 +165,7 @@ type pageOptions struct {
 	// Fetch controls without a wkhtmltopdf equivalent.
 	Timeout time.Duration // 0: default; < 0: none
 	FS      fs.FS
+	Preload []preloadedFont
 
 	Header  headerFooter
 	Footer  headerFooter
@@ -816,6 +817,24 @@ func Timeout(d time.Duration) PageOption { return func(p *pageOptions) { p.Timeo
 // out of its directory, while the FS of an os.Root stays inside it. Pass
 // (*os.Root).FS to confine documents to a directory on disk.
 func FileSystem(fsys fs.FS) PageOption { return func(p *pageOptions) { p.FS = fsys } }
+
+// PreloadFont satisfies the @font-face source url (an absolute URL, matched
+// without its fragment) with data, a TrueType, OpenType, WOFF or WOFF2 font,
+// instead of fetching it, so that a deployment can ship the web fonts its
+// documents use. The font is used with the family and style the @font-face
+// rule gives it, exactly as if it had been fetched; with a ResourceCache
+// that holds decoded fonts it is decoded once for all conversions. Unlike
+// AddFont, which makes a font available under its own family name to any
+// font-family, PreloadFont only answers a document's own @font-face rules.
+// It can be given more than once; data must not be modified afterwards.
+func PreloadFont(url string, data []byte) PageOption {
+	return func(p *pageOptions) { p.Preload = append(p.Preload, preloadedFont{url, data}) }
+}
+
+type preloadedFont struct {
+	url  string
+	data []byte
+}
 
 // ---------------------------------------------------------------------------
 // TOC options
