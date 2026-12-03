@@ -27,6 +27,7 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 	"github.com/PaddleHQ/go-html2pdf/internal/css"
@@ -90,6 +91,7 @@ type Document struct {
 	err      error // invalid page options, joined
 
 	objects []*object
+	now     func() time.Time
 }
 
 // New returns an empty document. Without options it has wkhtmltopdf's
@@ -182,11 +184,21 @@ const (
 	logError = "exception.message"
 )
 
+type heading struct {
+	level int
+	title string
+	page  int     // page within the object
+	y     float64 // px from the top of that page
+	x, w  float64
+	h     float64
+}
+
 // objState is the conversion state of one object.
 type objState struct {
 	o       *object
 	ld      *loader
 	url     string
+	title   string
 	doc     *dom.Node
 	cascade *css.Cascade
 
@@ -194,12 +206,16 @@ type objState struct {
 	vw    float64 // viewport width in px
 	pageH float64 // page height in px
 
-	res     *layout.Result
-	pages   int
-	buckets [][]layout.Item
-	anchors map[string]float64 // name → document y in px
-	svgIDs  func(id string) *dom.Node
-	first   int // index of the object's first page in the document
+	res      *layout.Result
+	pages    int
+	buckets  [][]layout.Item
+	headings []heading
+	sections []hfSection        // running [section] and [subsection] after each heading
+	anchors  map[string]float64 // name → document y in px
+	svgIDs   func(id string) *dom.Node
+	first    int // index of the object's first page in the document
+
+	header, footer *hfState
 }
 
 type run struct {
@@ -207,6 +223,7 @@ type run struct {
 	ctx context.Context //nolint:containedctx // a run is one conversion, and its context is the conversion's
 	g   *globalOptions
 	log *slog.Logger
+	now time.Time
 
 	transports transports // shared by every loader of the conversion
 
@@ -219,6 +236,13 @@ type run struct {
 	mediaErr       error
 	err            error                 // first limit or cancellation error raised inside a callback
 	svgs           map[string]*svg.Image // by resource URL or inline key; nil entries are known non-SVG
+}
+
+// fail records the first error raised where it cannot be returned directly.
+func (r *run) fail(err error) {
+	if r.err == nil {
+		r.err = err
+	}
 }
 
 // stop returns the error that ends the conversion early, if any: a
@@ -297,7 +321,7 @@ func (d *Document) render(ctx context.Context) (*run, error) {
 	if d.opts.PanicHook != nil {
 		d.opts.PanicHook("render")
 	}
-	r := &run{d: d, ctx: ctx, g: &d.opts, log: d.opts.Logger, svgs: map[string]*svg.Image{}}
+	r := &run{d: d, ctx: ctx, g: &d.opts, log: d.opts.Logger, now: d.startTime(), svgs: map[string]*svg.Image{}}
 	if r.log == nil {
 		r.log = slog.New(slog.DiscardHandler)
 	}
@@ -331,12 +355,31 @@ func urlAttr(s string) slog.Attr {
 	return slog.String(logURL, s)
 }
 
+// startTime returns the time the conversion is taken to happen at: the Now
+// option, or else the current time, in the Location option's zone.
+func (d *Document) startTime() time.Time {
+	now := time.Now()
+	if d.now != nil {
+		now = d.now()
+	}
+	if !d.opts.Now.IsZero() {
+		now = d.opts.Now
+	}
+	if d.opts.Location != nil {
+		now = now.In(d.opts.Location)
+	}
+	return now
+}
+
 func (r *run) convert() error {
 	if err := r.setup(); err != nil {
 		return err
 	}
 	// Load every document first: header heights and the TOC depend on them.
 	if err := r.loadObjects(); err != nil {
+		return err
+	}
+	if err := r.prepareHeaders(); err != nil {
 		return err
 	}
 	if r.pw-r.ml-r.mr <= 1 || r.ph-r.mt-r.mb <= 1 {
@@ -394,6 +437,7 @@ func (r *run) setMargins() error {
 // out those skipped.
 func (r *run) loadObjects() error {
 	for _, o := range r.d.objects {
+		applyDefaultHeader(o)
 		ld, err := newLoader(r.ctx, &o.opts, &r.transports)
 		if err != nil {
 			return err
@@ -428,6 +472,15 @@ func (r *run) layoutAll() error {
 	return nil
 }
 
+// applyDefaultHeader expands --default-header.
+func applyDefaultHeader(o *object) {
+	if !o.opts.DefaultHeader {
+		return
+	}
+	h := &o.opts.Header
+	h.Left, h.Right, h.Line = or(h.Left, "[webpage]"), or(h.Right, "[page]/[toPage]"), true
+}
+
 // load fetches and parses the document of a page or cover object. It
 // returns false when the object is to be skipped.
 func (r *run) load(st *objState) (bool, error) {
@@ -445,6 +498,9 @@ func (r *run) load(st *objState) (bool, error) {
 		}
 	}
 	st.doc = dom.Parse(src)
+	if t := st.doc.Find("title"); t != nil {
+		st.title = strings.Join(strings.Fields(t.Text()), " ")
+	}
 	return true, nil
 }
 
@@ -844,24 +900,33 @@ func (r *run) layoutObject(st *objState) error {
 	return nil
 }
 
-// slice distributes the display list over pages and collects the
+// slice distributes the display list over pages and collects headings and
 // anchors.
 func (r *run) slice(st *objState) {
 	st.pages = int(layout.PageCount(st.res.Height, st.pageH))
 	pager := layout.NewPager(st.pages, st.pageH)
 	st.anchors = map[string]float64{}
+	st.headings = nil
 	for i := range st.res.Items {
 		it := &st.res.Items[i]
-		if it.Kind == layout.IAnchor {
+		switch it.Kind {
+		case layout.IAnchor:
 			if _, dup := st.anchors[it.Anchor]; !dup {
 				st.anchors[it.Anchor] = it.Y
 			}
-			continue
+		case layout.IHeading:
+			p := pager.PageOf(it.Y)
+			st.headings = append(st.headings, heading{
+				level: it.Heading, title: it.Text, page: p,
+				y: it.Y - float64(p)*st.pageH, x: it.X, w: it.W, h: it.H,
+			})
+		default:
+			pager.Place(*it)
 		}
-		pager.Place(*it)
 	}
 	pager.Close()
 	st.buckets = pager.Pages
+	st.sections = sections(st.headings)
 }
 
 // svgOptions returns the options for parsing SVG whose own references
@@ -1067,6 +1132,15 @@ func (r *run) paintPage(pg *pdf.Page, st *objState, local int, first bool) {
 
 	a := annotPainter{r: r, pg: pg, st: st, local: local, yOff: yOff}
 	a.paint(items, first)
+	if st.o.kind != kindCover {
+		vars := r.vars(st, local)
+		if st.header != nil {
+			r.paintHF(pg, st, st.header, vars)
+		}
+		if st.footer != nil {
+			r.paintHF(pg, st, st.footer, vars)
+		}
+	}
 }
 
 // annotPainter adds the link and form field annotations of a page of an
