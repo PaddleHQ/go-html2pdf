@@ -1316,6 +1316,8 @@ func (c *ctx) minMax(b *Box) (mn, mx float64) {
 	case b.Kind == KImage || b.Kind == KCheck:
 		w, _ := c.replacedSize(b, 0)
 		mn, mx = w, w
+	case b.isTable():
+		mn, mx = c.tableMinMax(b)
 	case b.InlineKids:
 		mn, mx = c.inlineBoxMinMax(b)
 	default:
