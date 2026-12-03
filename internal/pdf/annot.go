@@ -13,6 +13,19 @@ type link struct {
 	uri  string // external link when non-empty
 	page int    // otherwise: 0-based target page and top-left y
 	y    float64
+
+	// tagged PDF: the structure element, alternate text, ParentTree key
+	// and object number of the annotation
+	elem      *StructElem
+	contents  string
+	structKey int
+	id        int
+}
+
+// dangling reports whether an internal link names a page the document does
+// not have: such a link is not written.
+func (l *link) dangling(pages int) bool {
+	return l.uri == "" && (l.page < 0 || l.page >= pages)
 }
 
 func rectString(r [4]float64) string { return "[" + nums(r[0], r[1], r[2], r[3]) + "]" }
@@ -32,6 +45,7 @@ func (p *Page) LinkURI(x, y, w, h float64, uri string) {
 		}
 	}
 	p.links = append(p.links, link{rect: rectString(p.rect(x, y, w, h)), uri: b.String()})
+	p.tagAnnot(len(p.links)-1, nil)
 }
 
 // LinkGoTo makes a rectangle a link to position targetY on another page,
@@ -39,6 +53,7 @@ func (p *Page) LinkURI(x, y, w, h float64, uri string) {
 // when the index is still out of range at WriteTo.
 func (p *Page) LinkGoTo(x, y, w, h float64, page int, targetY float64) {
 	p.links = append(p.links, link{rect: rectString(p.rect(x, y, w, h)), page: page, y: targetY})
+	p.tagAnnot(len(p.links)-1, nil)
 }
 
 // OutlineItem is an entry in the document outline (bookmarks).
@@ -116,6 +131,10 @@ type field struct {
 	multiline bool
 	checkbox  bool
 	checked   bool
+
+	elem      *StructElem // tagged PDF, as for link
+	contents  string
+	structKey int
 }
 
 func (p *Page) addField(f *field, x, y, w, h float64) {
@@ -123,6 +142,7 @@ func (p *Page) addField(f *field, x, y, w, h float64) {
 	f.rect = p.rect(x, y, w, h)
 	f.name = p.doc.uniqueFieldName(f.name)
 	p.doc.fields = append(p.doc.fields, f)
+	p.tagAnnot(-1, f)
 }
 
 // uniqueFieldName returns the first unused field<N> for an empty name, and
@@ -170,7 +190,7 @@ func (f *field) write(w *pdfWriter, d *Document) {
 	bbox := "/Type /XObject /Subtype /Form /BBox [0 0 " + nums(width, height) + "]"
 	common := func(o *objBuf) string {
 		return fmt.Sprintf("<< /Type /Annot /Subtype /Widget /Rect %s /F 4 /P %s /T %s",
-			rectString(f.rect), ref(f.page.id), o.text(f.name))
+			rectString(f.rect), ref(f.page.id), o.text(f.name)) + f.fieldStructEntries(o)
 	}
 
 	if f.checkbox {
