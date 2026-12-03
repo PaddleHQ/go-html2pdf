@@ -378,3 +378,111 @@ func lowerByte(c byte) byte {
 	}
 	return c
 }
+
+// tokens splits a normalised value on top-level spaces, keeping strings and
+// parenthesised groups intact. With slash set, a top-level '/' becomes a
+// token of its own.
+func tokens(v string, slash bool) []string {
+	// out stays a local slice appended to directly (not through a pointer
+	// or helper) so that the compiler can grow it on the stack.
+	var out []string
+	depth, start := 0, -1
+	for i := 0; i < len(v); {
+		c := v[i]
+		if j, skipped := skipQuoted(v, i); skipped {
+			start = tokenStart(start, i)
+			i = j
+			continue
+		}
+		switch {
+		case c == '(':
+			depth++
+		case c == ')':
+			depth = max(depth-1, 0)
+		case depth == 0 && isTokenSep(c, slash):
+			if start >= 0 {
+				out = append(out, v[start:i])
+				start = -1
+			}
+			if c == '/' {
+				out = append(out, "/")
+			}
+			i++
+			continue
+		}
+		start = tokenStart(start, i)
+		i++
+	}
+	if start >= 0 {
+		out = append(out, v[start:])
+	}
+	return out
+}
+
+// tokenStart returns the start of the current token: start if a token is
+// in progress (start >= 0), otherwise i.
+func tokenStart(start, i int) int {
+	if start < 0 {
+		return i
+	}
+	return start
+}
+
+// isTokenSep reports whether c separates top-level tokens: white space,
+// or with slash a '/', which is also a token of its own.
+func isTokenSep(c byte, slash bool) bool {
+	return isSpace(c) || slash && c == '/'
+}
+
+func fields(v string) []string { return tokens(v, false) }
+
+// splitTop splits s on sep where it is not nested in (), [] or a string.
+// Parts are trimmed.
+func splitTop(s string, sep byte) []string {
+	var out []string
+	depth, start := 0, 0
+	for i := 0; i < len(s); {
+		if j, skipped := skipQuoted(s, i); skipped {
+			i = j
+			continue
+		}
+		switch c := s[i]; {
+		case c == '(' || c == '[':
+			depth++
+		case c == ')' || c == ']':
+			depth = max(depth-1, 0)
+		case c == sep && depth == 0:
+			out = append(out, strings.TrimSpace(s[start:i]))
+			start = i + 1
+		}
+		i++
+	}
+	return append(out, strings.TrimSpace(s[min(start, len(s)):]))
+}
+
+// isLength reports whether a token looks like a number, dimension,
+// percentage or calc() expression.
+func isLength(f string) bool {
+	if f == "" {
+		return false
+	}
+	i := 0
+	if f[0] == '+' || f[0] == '-' {
+		i = 1
+	}
+	if i < len(f) && (isDigit(f[i]) || f[i] == '.' && i+1 < len(f) && isDigit(f[i+1])) {
+		return true
+	}
+	return isMathFunction(f)
+}
+
+// isMathFunction reports whether f is a calc(), min(), max() or clamp()
+// expression.
+func isMathFunction(f string) bool {
+	return strings.HasPrefix(f, "calc(") || strings.HasPrefix(f, "min(") ||
+		strings.HasPrefix(f, "max(") || strings.HasPrefix(f, "clamp(")
+}
+
+func isWide(v string) bool {
+	return v == "inherit" || v == "initial" || v == "unset" || v == "revert"
+}
