@@ -134,6 +134,19 @@ func TestFloats(t *testing.T) {
 	assert.InDelta(t, 44, rects(r, red)[0].H, 0.01, "clearfix height")
 }
 
+func TestInlineBlockAndAbsolute(t *testing.T) {
+	r := run(t, reset+`<div><span style="display:inline-block;width:80px;height:40px;background:red"></span><span
+		style="display:inline-block;width:80px;height:40px;background:blue"></span></div>
+		<div style="position:relative;height:100px"><div style="position:absolute;right:10px;bottom:5px;width:20px;height:20px;background:red"></div></div>`, 400, 0)
+	a, b := rects(r, red)[0], rects(r, blue)[0]
+	assert.InDelta(t, 0, a.X, 0.01, "first inline-block x")
+	assert.InDelta(t, 80, b.X, 0.01, "second inline-block x")
+	assert.InDelta(t, a.Y, b.Y, 0.01, "inline-blocks y")
+	abs := rects(r, red)[1]
+	assert.InDelta(t, 370, abs.X, 0.01, "absolute box x")
+	assert.InDelta(t, r.Height-25, abs.Y, 0.01, "absolute box y")
+}
+
 func TestPaginationKeepsBoxesWhole(t *testing.T) {
 	// 5 lines of 20px on 50px pages: two lines per page, none straddling.
 	r := run(t, reset+`<p>l1<br>l2<br>l3<br>l4<br>l5</p>`, 400, 50)

@@ -29,7 +29,10 @@ type frag struct {
 	face  *font.Face
 	w     float64
 	x     float64
-	level uint8 // bidi embedding level
+	level uint8   // bidi embedding level
+	items []Item  // atom content, positioned relative to the atom's margin box
+	ah    float64 // atom margin-box height
+	abase float64 // atom baseline, from the top of its margin box
 }
 
 type lineBuilder struct {
@@ -130,6 +133,8 @@ func (lb *lineBuilder) walk(kids []*Box) {
 			lb.float(k)
 		case k.Kind == KInline:
 			lb.inlineBox(k)
+		default:
+			lb.atomBox(k)
 		}
 	}
 }
@@ -157,6 +162,19 @@ func (lb *lineBuilder) inlineBox(k *Box) {
 	if marked || cw != 0 {
 		lb.push(frag{kind: fClose, box: k, w: cw, level: lb.para})
 	}
+}
+
+// atomBox adds an atomic inline.
+func (lb *lineBuilder) atomBox(k *Box) {
+	lb.commit()
+	f := lb.atom(k)
+	f.level = lb.para
+	if off, ok := lb.offs[k]; ok {
+		f.level = lb.levelAt(off)
+	}
+	lb.push(f)
+	lb.commit()
+	lb.space = false
 }
 
 func (lb *lineBuilder) push(f frag) {
@@ -526,6 +544,33 @@ func kerned(st *Style, f *font.Face, level uint8) bool {
 	return level&1 == 0 && st.Kerning() && !f.IsStandard()
 }
 
+// atom lays out an atomic inline (image, inline-block, form control).
+func (lb *lineBuilder) atom(k *Box) frag {
+	c, st := lb.c, k.St
+	cw := lb.w
+	saved, savedBase := c.items, c.lastBaseline
+	c.items = nil
+	c.noBreak++
+	c.lastBaseline = math.NaN()
+	mt, mb := st.Margin[top].px(cw), st.Margin[bottom].px(cw)
+	fw := c.usedWidth(k, cw, -1)
+	sf := c.floats
+	c.floats = &[]floatBox{}
+	h := c.layoutBlock(k, 0, mt, cw, fw)
+	c.floats = sf
+	c.noBreak--
+	f := frag{
+		kind: fAtom, box: k, items: c.items, ah: h + mt + mb,
+		w: fw + c.hExtra(k, cw) + st.Margin[left].px(cw) + st.Margin[right].px(cw),
+	}
+	f.abase = f.ah
+	if !math.IsNaN(c.lastBaseline) && k.Kind == KBlock && !st.Clip {
+		f.abase = c.lastBaseline
+	}
+	c.items, c.lastBaseline = saved, savedBase
+	return f
+}
+
 // visualText returns the text of a fragment as it is drawn left to right.
 func visualText(f *frag) string {
 	if f.level&1 == 0 {
@@ -553,6 +598,7 @@ func (lb *lineBuilder) finish(last bool) {
 	y := c.fit(lb.y, lineH)
 	ls.y = y
 	ls.base = y + ls.asc
+	c.lastBaseline = ls.base
 	vis := lb.visualOrder(line, make([]int, len(line)))
 	ls.position(last, vis)
 	ls.inlineBoxes()
@@ -618,6 +664,7 @@ type lineSet struct {
 	line []frag
 
 	asc, desc float64 // of the line box
+	xh        float64 // x-height of the block's font
 	y, base   float64 // top and baseline of the line box
 	extra     float64 // justification added to each space
 
@@ -638,16 +685,45 @@ func (mc metricsCache) get(c *ctx, st *Style) lineMetrics {
 	return m
 }
 
+// atomAbove returns how far an atom extends above the baseline.
+func (ls *lineSet) atomAbove(f *frag) float64 {
+	bst := ls.bst
+	switch f.box.St.VAlign {
+	case kwMiddle:
+		return f.ah/2 + ls.xh/2
+	case kwTop, "text-top":
+		return ls.asc
+	case kwBottom, "text-bottom":
+		return f.ah - ls.desc
+	case kwSub:
+		return f.abase - bst.FontSize*0.2
+	case kwSuper:
+		return f.abase + bst.FontSize*0.33
+	case valignLength:
+		return f.abase + f.box.St.VAlignLen
+	}
+	return f.abase
+}
+
 // metrics computes the ascent and descent of the line box.
 func (ls *lineSet) metrics(cache metricsCache) {
 	c, bst := ls.c, ls.bst
 	ls.asc, ls.desc, _ = c.metrics(bst)
+	ls.xh = c.face(bst).XHeight() * bst.FontSize / 1000
+	if ls.xh == 0 {
+		ls.xh = bst.FontSize / 2
+	}
 	for i := range ls.line {
 		f := &ls.line[i]
-		if f.kind == fText {
+		switch f.kind {
+		case fText:
 			m := cache.get(c, f.box.St)
 			ls.asc = max(ls.asc, m.a+f.box.Shift)
 			ls.desc = max(ls.desc, m.d-f.box.Shift)
+		case fAtom:
+			above := ls.atomAbove(f)
+			ls.asc = max(ls.asc, above)
+			ls.desc = max(ls.desc, f.ah-above)
 		}
 	}
 }
@@ -851,11 +927,27 @@ func (ls *lineSet) content(cache metricsCache, vis []int) {
 	for vi := 0; vi < len(vis); vi++ {
 		f := &line[vis[vi]]
 		switch f.kind {
+		case fAtom:
+			ls.atom(f)
 		case fText, fSpace:
 			vi = ls.text(vi, vis, cache) - 1
 		}
 	}
 	ls.link.flush(ls.c)
+}
+
+// atom emits the items of an atomic inline.
+func (ls *lineSet) atom(f *frag) {
+	c := ls.c
+	top := ls.base - ls.atomAbove(f)
+	for k := range f.items {
+		it := f.items[k]
+		it.X += f.x
+		it.Y += top
+		it.Base += top
+		c.items = append(c.items, it)
+	}
+	ls.link.add(c, f.box.Link, f.x, f.x+f.w, top, top+f.ah)
 }
 
 // text emits the run of visually adjacent text fragments starting at
@@ -958,4 +1050,214 @@ func (l *linkRun) add(c *ctx, href string, x0, x1, t, b float64) {
 	}
 	l.x1 = x1
 	l.top, l.bot = min(l.top, t), max(l.bot, b)
+}
+
+// ---- intrinsic widths ----
+
+// minMax returns the min-content and max-content widths of a box's content
+// box (excluding its own padding, border and margin).
+func (c *ctx) minMax(b *Box) (mn, mx float64) {
+	if b.mm != nil {
+		return b.mm[0], b.mm[1]
+	}
+	switch {
+	case b.InlineKids:
+		mn, mx = c.inlineBoxMinMax(b)
+	default:
+		mn, mx = c.blockMinMax(b)
+	}
+	b.mm = &[2]float64{mn, mx}
+	return mn, mx
+}
+
+// inlineBoxMinMax is minMax for a block container of inline content.
+func (c *ctx) inlineBoxMinMax(b *Box) (mn, mx float64) {
+	var cur float64
+	c.inlineMinMax(b.Kids, &mn, &mx, &cur)
+	mx = math.Max(mx, cur)
+	if ind := b.St.TextIndent; ind > 0 {
+		mn, mx = mn+ind, mx+ind
+	}
+	return mn, mx
+}
+
+// blockMinMax is minMax for a block container of block-level boxes.
+func (c *ctx) blockMinMax(b *Box) (mn, mx float64) {
+	floats := 0.0 // floats line up side by side
+	for _, k := range b.Kids {
+		if k.Kind == KText || k.Kind == KBreak || k.St.Position == kwAbsolute {
+			continue
+		}
+		kn, kx := c.outerMinMax(k)
+		mn = math.Max(mn, kn)
+		if k.St.Float != kwNone {
+			floats += kx
+		} else {
+			mx = math.Max(mx, kx)
+		}
+	}
+	mx = math.Max(mx, floats)
+	return mn, mx
+}
+
+// outerMinMax is minMax for the margin box, honoring a definite width.
+func (c *ctx) outerMinMax(b *Box) (mn, mx float64) {
+	st := b.St
+	mn, mx = c.minMax(b)
+	if st.W.U == UPx && b.Kind == KBlock {
+		w := st.W.V
+		if st.BorderBox {
+			w -= c.hExtra(b, 0)
+		}
+		if b.isTable() {
+			w = math.Max(w, mn)
+		}
+		mn, mx = w, w
+	}
+	if st.MinW.U == UPx {
+		mn, mx = math.Max(mn, st.MinW.V), math.Max(mx, st.MinW.V)
+	}
+	if st.MaxW.U == UPx && b.Kind == KBlock {
+		mn, mx = math.Min(mn, st.MaxW.V), math.Min(mx, st.MaxW.V)
+	}
+	e := c.hExtra(b, 0) + st.Margin[left].px(0) + st.Margin[right].px(0)
+	return mn + e, mx + e
+}
+
+func (c *ctx) inlineMinMax(kids []*Box, mn, mx, cur *float64) {
+	for _, k := range kids {
+		switch {
+		case k.Kind == KBreak:
+			*mx = math.Max(*mx, *cur)
+			*cur = 0
+		case k.Kind == KText:
+			c.textMinMax(k, mn, mx, cur)
+		case k.St.Position == kwAbsolute:
+		case k.Kind == KInline:
+			st := k.St
+			e := c.hExtra(k, 0) + st.Margin[left].px(0) + st.Margin[right].px(0)
+			*cur += e
+			c.inlineMinMax(k.Kids, mn, mx, cur)
+		default:
+			kn, kx := c.outerMinMax(k)
+			*mn = math.Max(*mn, kn)
+			*cur += kx
+		}
+	}
+}
+
+// textMeasure measures the text of a text box for its intrinsic widths.
+type textMeasure struct {
+	c    *ctx
+	st   *Style
+	sel  *font.Selection
+	kern bool // kerned as laid out
+	ws   string
+	wrap bool
+}
+
+func (m *textMeasure) measure(s string) float64 { return m.c.measureRuns(m.st, m.sel, s, m.kern) }
+
+// textMinMax is inlineMinMax for the text box k.
+func (c *ctx) textMinMax(k *Box, mn, mx, cur *float64) {
+	st := k.St
+	ws := st.WhiteSpace
+	keepNL := ws == kwPre || ws == kwPreWrap || ws == "pre-line"
+	text := transform(k.Text, st.TextTransform)
+	// Kerned as laid out (within runs of one face), except that
+	// right-to-left text is not.
+	m := textMeasure{
+		c: c, st: st, sel: c.sel(st), kern: st.Kerning() && !bidi.HasRTL(text),
+		ws: ws, wrap: ws != kwPre && ws != kwNowrap,
+	}
+	lines := []string{text}
+	if keepNL {
+		lines = strings.Split(text, "\n")
+	}
+	for li, ln := range lines {
+		if li > 0 {
+			*mx = math.Max(*mx, *cur)
+			*cur = 0
+		}
+		m.line(ln, mn, cur)
+	}
+}
+
+// line adds a line of the text to the intrinsic widths.
+func (m *textMeasure) line(ln string, mn, cur *float64) {
+	var w float64
+	if m.ws == kwPre || m.ws == kwPreWrap {
+		w = m.measure(strings.ReplaceAll(ln, "\t", "        "))
+	} else {
+		w = m.collapsed(ln, *cur)
+	}
+	*cur += w
+	if !m.wrap {
+		*mn = math.Max(*mn, w)
+		return
+	}
+	if m.st.BreakWord {
+		*mn = math.Max(*mn, m.st.FontSize)
+		return
+	}
+	for word := range strings.FieldsSeq(ln) {
+		*mn = math.Max(*mn, m.word(word))
+	}
+}
+
+// collapsed returns the width of a line of text with its white space
+// collapsed, cur being the width before it on the line.
+func (m *textMeasure) collapsed(ln string, cur float64) float64 {
+	fields := strings.Fields(ln)
+	lead, trail := false, false // collapsed spaces at either end
+	if len(fields) > 0 && ln != "" {
+		lead = unicode.IsSpace(rune(ln[0])) && cur > 0
+		trail = unicode.IsSpace(rune(ln[len(ln)-1]))
+	}
+	if m.kern {
+		s := strings.Join(fields, " ")
+		if lead {
+			s = " " + s
+		}
+		if trail {
+			s += " "
+		}
+		return m.measure(s)
+	}
+	w := m.measure(strings.Join(fields, " "))
+	if lead {
+		w += m.measure(" ")
+	}
+	if trail {
+		w += m.measure(" ")
+	}
+	return w
+}
+
+// word returns the min-content width of a word: its widest piece between
+// break opportunities.
+func (m *textMeasure) word(word string) float64 {
+	st := m.st
+	w, seg := 0.0, 0.0
+	var prevR rune
+	var prevF *font.Face
+	for _, r := range word {
+		rf := m.c.faceFor(m.sel, r)
+		a := rf.Advance(r)*st.FontSize/1000 + st.LetterSp
+		if isCJK(r) {
+			w = math.Max(w, math.Max(seg, a))
+			seg, prevF = 0, nil
+			continue
+		}
+		if m.kern && !rf.IsStandard() && seg > 0 && rf == prevF {
+			a += rf.Kern(rf.GlyphID(prevR), rf.GlyphID(r)) * st.FontSize / 1000
+		}
+		seg += a
+		prevR, prevF = r, rf
+		if r == '-' {
+			w = math.Max(w, seg)
+			seg, prevF = 0, nil
+		}
+	}
+	return math.Max(w, seg)
 }
