@@ -30,6 +30,20 @@ const (
 	kwNowrap   = "nowrap"
 )
 
+// HTML element names.
+const (
+	elemHTML     = "html"
+	elemBody     = "body"
+	elemTable    = "table"
+	elemImg      = "img"
+	elemSVG      = "svg"
+	elemWbr      = "wbr"
+	elemInput    = "input"
+	elemSelect   = "select"
+	elemTextarea = "textarea"
+	elemButton   = "button"
+)
+
 // keywordTable maps the CSS keywords of a property to the values of the
 // enum T that the layout computes it to.
 type keywordTable[T ~uint8] map[string]T

@@ -141,6 +141,19 @@ func (s *Style) Kerning() bool {
 	return s.TextRendering == renderingOptimizeLegibility || s.TextRendering == renderingGeometricPrecision
 }
 
+func (s *Style) hasBorder() bool {
+	for i := range 4 {
+		if s.BorderW[i] > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Style) decorated() bool {
+	return s.BgColor.A > 0 || s.BgImage != "" || s.hasBorder()
+}
+
 func rootStyle() *Style {
 	return &Style{
 		Display: displayBlock, Color: Color{A: 1}, Family: []string{"serif"}, FontSize: 16, Weight: 400, Alpha: 1, Opacity: 1,
@@ -430,6 +443,9 @@ func (sc *styleComputer) fontSize() {
 		if f, ok := sc.fontSizeValue(v); ok {
 			s.FontSize = f
 		}
+	}
+	if s.FontSize < sc.c.cfg.MinFontSize {
+		s.FontSize = sc.c.cfg.MinFontSize
 	}
 	sc.lc.em = s.FontSize
 }
