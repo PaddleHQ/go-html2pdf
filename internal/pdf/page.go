@@ -71,6 +71,15 @@ type Page struct {
 	// position set by the last Tm or Td), already rounded as written.
 	inText bool
 	tx, ty float64
+
+	// tagged PDF (see structure.go): the element owning each MCID, the
+	// marked-content sequences open, the ParentTree key and the element
+	// that annotations added now are tied to
+	mcids     []*StructElem
+	marked    int
+	structKey int
+	annotElem *StructElem
+	annotText string
 }
 
 // Size returns the page size in points. It is fixed at AddPage, which writes
@@ -379,6 +388,9 @@ func (p *Page) rect(x, y, w, h float64) [4]float64 {
 }
 
 func (p *Page) write(w *pdfWriter) {
+	for p.marked > 0 {
+		p.EndMarked()
+	}
 	for len(p.stack) > 0 {
 		p.Restore()
 	}
@@ -395,7 +407,7 @@ func (p *Page) write(w *pdfWriter) {
 	if len(annots) > 0 {
 		body += " /Annots [" + strings.Join(annots, " ") + "]"
 	}
-	w.object(p.id, body+" >>")
+	w.object(p.id, body+p.pageStructEntries()+" >>")
 }
 
 // writeAnnots writes the link annotations of the page and returns
@@ -408,11 +420,13 @@ func (p *Page) writeAnnots(w *pdfWriter) []string {
 			annots = append(annots, ref(f.id))
 		}
 	}
-	for _, l := range p.links {
-		if l.uri == "" && (l.page < 0 || l.page >= len(d.pages)) {
+	for i := range p.links {
+		l := &p.links[i]
+		if l.dangling(len(d.pages)) {
 			continue
 		}
 		id := w.alloc()
+		l.id = id
 		w.objectWith(id, func(o *objBuf) string {
 			body := "<< /Type /Annot /Subtype /Link /Rect " + l.rect + " /F 4 /Border [0 0 0]"
 			if l.uri != "" {
@@ -420,7 +434,7 @@ func (p *Page) writeAnnots(w *pdfWriter) []string {
 			} else {
 				body += " /Dest " + d.dest(l.page, l.y)
 			}
-			return body + " >>"
+			return body + l.annotStructEntries(o) + " >>"
 		})
 		annots = append(annots, ref(id))
 	}
