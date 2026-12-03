@@ -164,6 +164,7 @@ type pageOptions struct {
 	// Fetch controls without a wkhtmltopdf equivalent.
 	Timeout time.Duration // 0: default; < 0: none
 	FS      fs.FS
+	Cache   *Cache
 
 	Header  headerFooter
 	Footer  headerFooter
@@ -802,6 +803,16 @@ func Timeout(d time.Duration) PageOption { return func(p *pageOptions) { p.Timeo
 // out of its directory, while the FS of an os.Root stays inside it. Pass
 // (*os.Root).FS to confine documents to a directory on disk.
 func FileSystem(fsys fs.FS) PageOption { return func(p *pageOptions) { p.FS = fsys } }
+
+// ResourceCache keeps the images, @font-face fonts and style sheets
+// fetched over HTTP and HTTPS, and the decoded fonts, in c and serves later
+// uses of them, by this and other conversions given the same c, from
+// memory. Create c once with NewCache and share it between the documents of
+// a long-running service; nil (the default) caches nothing beyond the
+// single conversion. A response is only shared between fetches made with
+// the same credentials and fetch settings, and only while it is fresh; see
+// Cache for the rules.
+func ResourceCache(c *Cache) PageOption { return func(p *pageOptions) { p.Cache = c } }
 
 // ---------------------------------------------------------------------------
 // TOC options
