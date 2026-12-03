@@ -1,0 +1,35 @@
+# page 595.28pt x 841.89pt, margins top=28.35 right=28.35 bottom=28.35 left=28.35, 1 pages
+# outline level=4 page=0 "Billed to"
+# outline level=4 page=0 "Receipt"
+object 0 kind=0 scale=0.6 viewport=897.64px pageheight=1308.66px pages=1 first=0
+page 1 (object page 1)
+  rect x=0 y=0 w=897.64 h=531.45 color=#ffffff
+  rect x=0 y=0 w=897.64 h=52.7 color=#1a73e8
+  text x=384.3 y=16 w=129.04 h=20.7 base=30.95 size=18 color=#ffffff font=Helvetica-Bold "Acme Supplies"
+  text x=16 y=82.7 w=137.72 h=16.1 base=94.33 size=14 color=#333333 font=Helvetica "Thanks for your order!"
+  text x=16 y=112.8 w=58.06 h=12.65 base=121.94 size=11 color=#888888 font=Helvetica-Bold "BILLED TO"
+  text x=16 y=131.45 w=59.92 h=16.1 base=143.08 size=14 color=#333333 font=Helvetica "Jane Doe"
+  text x=16 y=147.55 w=83.26 h=16.1 base=159.18 size=14 color=#333333 font=Helvetica "1 Main Street"
+  text x=16 y=163.65 w=66.14 h=16.1 base=175.28 size=14 color=#333333 font=Helvetica "Springfield"
+  text x=16 y=191.75 w=47.67 h=12.65 base=200.89 size=11 color=#888888 font=Helvetica-Bold "RECEIPT"
+  text x=16 y=210.4 w=64.6 h=16.1 base=222.03 size=14 color=#333333 font=Helvetica "No. 10042"
+  text x=16 y=226.5 w=85.6 h=16.1 base=238.13 size=14 color=#333333 font=Helvetica "9 March 2024"
+  text x=16 y=242.6 w=77.81 h=16.1 base=254.23 size=14 color=#333333 font=Helvetica "Paid by card"
+  rect x=16 y=278.7 w=765.64 h=33.1 border[b:1 solid #e5e5e5]
+  text x=16 y=286.7 w=105.81 h=16.1 base=298.33 size=14 color=#333333 font=Helvetica "Widget, blue (x2)"
+  rect x=781.64 y=278.7 w=100 h=33.1 border[b:1 solid #e5e5e5]
+  text x=838.83 y=286.7 w=42.81 h=16.1 base=298.33 size=14 color=#333333 font=Helvetica "$20.00"
+  rect x=16 y=311.8 w=765.64 h=33.1 border[b:1 solid #e5e5e5]
+  text x=16 y=319.8 w=91.06 h=16.1 base=331.43 size=14 color=#333333 font=Helvetica "Gadget deluxe"
+  rect x=781.64 y=311.8 w=100 h=33.1 border[b:1 solid #e5e5e5]
+  text x=838.83 y=319.8 w=42.81 h=16.1 base=331.43 size=14 color=#333333 font=Helvetica "$45.50"
+  rect x=16 y=344.9 w=765.64 h=33.1 border[b:1 solid #e5e5e5]
+  text x=16 y=352.9 w=54.47 h=16.1 base=364.53 size=14 color=#333333 font=Helvetica "Shipping"
+  rect x=781.64 y=344.9 w=100 h=33.1 border[b:1 solid #e5e5e5]
+  text x=846.61 y=352.9 w=35.03 h=16.1 base=364.53 size=14 color=#333333 font=Helvetica "$5.00"
+  text x=778.59 y=390 w=103.05 h=20.7 base=404.95 size=18 color=#333333 font=Helvetica-Bold "Total $70.50"
+  rect x=16 y=430.7 w=865.64 h=40.1 color=#1a73e8
+  text x=399.8 y=442.7 w=98.03 h=16.1 base=454.33 size=14 color=#ffffff font=Helvetica "View your order"
+  link x=399.8 y=442.7 w=98.03 h=16.1 url="https://example.com/orders/10042"
+  rect x=0 y=486.8 w=897.64 h=44.65 color=#f7f7f7
+  text x=205.49 y=502.8 w=486.66 h=12.65 base=511.94 size=11 color=#999999 font=Helvetica "Acme Supplies, 2 Market Square, Springfield. You received this email because you placed an order."
