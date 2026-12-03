@@ -62,6 +62,7 @@ type Document struct {
 	meta       metaState
 
 	encryption *encryption // see SetEncryption
+	objStreams bool        // see SetObjectStreams
 
 	written bool
 }
@@ -103,7 +104,8 @@ type pdfWriter struct {
 	compress bool
 	err      error
 
-	enc *encryptor // non-nil when the document is encrypted
+	enc    *encryptor // non-nil when the document is encrypted
+	objStm *objStream // non-nil when objects go into object streams
 }
 
 // Write implements io.Writer for printf. The first error is kept in w.err,
@@ -139,9 +141,13 @@ func (w *pdfWriter) alloc() int {
 	return len(w.xref) - 1
 }
 
-// object writes a non-stream object with the given body. Strings in body
-// must come from w.str or w.text.
+// object writes a non-stream object with the given body, or adds it to an
+// object stream. Strings in body must come from an objBuf (see objectWith).
 func (w *pdfWriter) object(id int, body string) {
+	if w.packs(id) {
+		w.addToObjStm(id, body)
+		return
+	}
 	w.xref[id] = xrefEntry{off: w.n}
 	w.printf("%d 0 obj\n%s\nendobj\n", id, body)
 }
@@ -221,20 +227,21 @@ func ref(id int) string { return fmt.Sprintf("%d 0 R", id) }
 var errWrittenTwice = errors.New("pdf: WriteTo called twice")
 
 // WriteTo serializes the document. It may be called only once.
-func (d *Document) WriteTo(out io.Writer) (int64, error) {
+func (d *Document) WriteTo(dst io.Writer) (int64, error) {
 	if d.written {
 		return 0, errWrittenTwice
 	}
-	if err := d.PDFAProblem(); err != nil {
-		return 0, err // self-contained: "pdf: PDF/A …"
+	out, err := d.resolveOutput()
+	if err != nil {
+		return 0, err
 	}
 	d.written = true
 
 	sum := md5.New() //nolint:gosec // trailer /ID digest, ISO 32000-1 14.4; changing it would change the output
-	w := &pdfWriter{w: bufio.NewWriterSize(out, 64<<10), sum: sum, compress: d.compress}
+	w := &pdfWriter{w: bufio.NewWriterSize(dst, 64<<10), sum: sum, compress: d.compress}
 	w.xref = make([]xrefEntry, pagesObj+1)
-	w.setup(d)
-	w.printf("%%PDF-%s\n%%\xE2\xE3\xCF\xD3\n", d.headerVersion())
+	w.apply(out)
+	w.printf("%%PDF-%s\n%%\xE2\xE3\xCF\xD3\n", out.version)
 
 	catalogID, pagesID := catalogObj, pagesObj
 	for _, p := range d.pages {
