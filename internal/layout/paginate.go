@@ -85,5 +85,6 @@ func (c *ctx) restore(s snapshot) {
 // unbreakable reports whether a block must not break across pages.
 func unbreakable(k *Box) bool {
 	st := k.St
-	return st.AvoidInside || k.Kind == KImage || k.Kind == KCheck
+	return st.AvoidInside || k.Kind == KImage || k.Kind == KCheck ||
+		(k.isFlex() && !k.flexColumn() && !st.FlexWrap)
 }
