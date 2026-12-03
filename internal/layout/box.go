@@ -1,6 +1,9 @@
 package layout
 
 import (
+	"fmt"
+	"maps"
+	"math"
 	"strconv"
 	"strings"
 
@@ -35,7 +38,9 @@ type Box struct {
 	Shift      float64 // baseline shift of text (positive = up)
 	Marker     string  // list marker text ("1.")
 	MarkerKind MarkerKind
-	Center     bool // centered by <center> / align=center
+	Src        string  // image source
+	IW, IH     float64 // intrinsic image size
+	Center     bool    // centered by <center> / align=center
 	Anchor     string
 	Heading    int
 	flexItem   bool
@@ -225,6 +230,10 @@ func (c *ctx) buildTag(b *Box, ps *Style, env *buildEnv) (*Box, bool) {
 		return b, true
 	case elemWbr:
 		return &Box{Kind: KText, St: ps, Text: "\u200b"}, true
+	case elemImg:
+		return c.buildImage(b), true
+	case elemSVG, "canvas", "iframe", "video", "audio", "object", "embed", "math":
+		return c.buildEmbedded(b, ps, env.vars), true
 	case elemA:
 		if href := n.Attr("href"); href != "" {
 			b.Link = c.linkURL(href)
@@ -234,6 +243,52 @@ func (c *ctx) buildTag(b *Box, ps *Style, env *buildEnv) (*Box, bool) {
 		b.Heading = int(n.Tag[1] - '0')
 	}
 	return nil, false
+}
+
+// buildEmbedded builds an embedded-content element: an inline SVG image
+// when the caller renders it, else an empty block.
+func (c *ctx) buildEmbedded(b *Box, ps *Style, vars *varEnv) *Box {
+	n, st := b.Node, b.St
+	if n.Tag == elemSVG && c.cfg.InlineSVG != nil {
+		if key, w, h, ok := c.cfg.InlineSVG(n, svgInherited(ps, vars)); ok && w > 0 && h > 0 {
+			b.Kind, b.Src, b.IW, b.IH = KImage, key, w, h
+			return b
+		}
+	}
+	b.Kind = KBlock
+	if st.Display == displayInline {
+		st.Display = displayInlineBlock
+	}
+	return b
+}
+
+// svgInherited returns the computed values of an inline <svg>'s parent ps
+// that the <svg> inherits, with the parent's custom properties.
+func svgInherited(ps *Style, vars *varEnv) map[string]string {
+	m := map[string]string{}
+	if vars != nil {
+		maps.Copy(m, vars.m)
+	}
+	if ps == nil {
+		return m
+	}
+	col := ps.Color
+	ch := func(v float64) int { return int(math.Round(v * 255)) }
+	m["color"] = fmt.Sprintf("rgba(%d,%d,%d,%.4g)", ch(col.R), ch(col.G), ch(col.B), col.A)
+	m["font-size"] = fmt.Sprintf("%.4gpx", ps.FontSize)
+	m["font-weight"] = strconv.Itoa(ps.FontWeight())
+	m["visibility"] = ps.Visibility
+	if ps.Italic {
+		m["font-style"] = "italic"
+	}
+	if len(ps.Family) > 0 {
+		fams := make([]string, len(ps.Family))
+		for i, f := range ps.Family {
+			fams[i] = fmt.Sprintf("%q", f)
+		}
+		m["font-family"] = strings.Join(fams, ", ")
+	}
+	return m
 }
 
 // linkURL resolves the href of a link; fragments stay as they are.
@@ -400,6 +455,42 @@ func runHasContent(run *Box) bool {
 		}
 	}
 	return false
+}
+
+func (c *ctx) buildImage(b *Box) *Box {
+	if c.cfg.NoImages {
+		return nil
+	}
+	src := b.Node.Attr("src")
+	if src != "" && c.cfg.ResolveURL != nil {
+		src = c.cfg.ResolveURL(src)
+	}
+	if src != "" && c.cfg.ImageSize != nil {
+		if w, h, ok := c.cfg.ImageSize(src); ok && w > 0 && h > 0 {
+			b.Kind, b.Src, b.IW, b.IH = KImage, src, float64(w), float64(h)
+			return b
+		}
+	}
+	return brokenImage(b)
+}
+
+// brokenImage shows the alt text of an image that cannot be loaded, or
+// keeps the space reserved for it.
+func brokenImage(b *Box) *Box {
+	if alt := b.Node.Attr("alt"); alt != "" && !b.St.W.set() {
+		b.Kind = KInline
+		b.St.Display = displayInline
+		b.Kids = []*Box{{Kind: KText, St: b.St, Text: alt, Link: b.Link}}
+		return b
+	}
+	if !b.St.W.set() && !b.St.H.set() {
+		return nil
+	}
+	b.Kind = KBlock
+	if b.St.Display == displayInline {
+		b.St.Display = displayInlineBlock
+	}
+	return b
 }
 
 // MarkerKind is the kind of marker a list item draws.
