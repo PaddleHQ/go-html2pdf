@@ -294,6 +294,7 @@ type objState struct {
 	ld      *loader
 	url     string
 	title   string
+	meta    docMeta
 	doc     *dom.Node
 	cascade *css.Cascade
 	base    string // base URL the cascade was built with, when built ahead of layout
@@ -548,6 +549,12 @@ func (r *run) setup() error {
 	if r.pw, r.ph, err = pageGeometry(g); err != nil {
 		return err
 	}
+	if err := r.checkMetadataOptions(); err != nil {
+		return err
+	}
+	if err := r.checkSecurityOptions(); err != nil {
+		return err
+	}
 	if err := r.setMargins(); err != nil {
 		return err
 	}
@@ -676,6 +683,7 @@ func (r *run) load(st *objState) (bool, error) {
 	if t := st.doc.Find("title"); t != nil {
 		st.title = strings.Join(slices.Collect(ascii.Fields(t.Text())), " ")
 	}
+	st.meta = readDocMeta(st.doc)
 	return true, nil
 }
 
@@ -1296,6 +1304,8 @@ func (r *run) paint() error {
 	r.pdf.SetImageLimits(r.limits().imagePixels, r.limits().totalPixels)
 	r.pdf.SetCompression(!g.NoPDFCompression)
 	r.pdf.SetGrayscale(g.Grayscale)
+	r.setMetadata()
+	r.setSecurity()
 
 	if err := r.paintPages(max(g.Copies, 1)); err != nil {
 		return err
@@ -1306,7 +1316,7 @@ func (r *run) paint() error {
 	if !g.NoOutline {
 		r.addOutline(nil, r.outline)
 	}
-	return nil
+	return r.checkPDFA()
 }
 
 // pageIndex maps a document page to its (first) index in the PDF.
