@@ -119,6 +119,35 @@ func TestCacheFonts(t *testing.T) {
 	assert.LessOrEqual(t, st.Bytes, int64(len(woff2))*2+2*cacheEntryOverhead+200, "small cache bytes")
 }
 
+func TestPreloadFont(t *testing.T) {
+	woff2 := richWOFF2(t)
+	s, hits := fontServer(t, 0, map[string][]byte{"/a.woff2": woff2, "/b.woff2": woff2})
+	page := fontPage(map[string]string{"Web A": s.URL + "/a.woff2", "Web B": s.URL + "/b.woff2#frag"})
+	want := mustConvert(t, page)
+	hits.Store(0)
+	preload := []Option{PreloadFont(s.URL+"/a.woff2#x", woff2), PreloadFont(s.URL+"/b.woff2", woff2)}
+	got := mustConvert(t, page, preload...)
+	assert.True(t, bytes.Equal(got, want), "preloaded fonts give a different PDF")
+	cache := NewCache(1 << 20)
+	for range 2 {
+		got := mustConvert(t, page, slices.Concat(preload, []Option{ResourceCache(cache)})...)
+		assert.True(t, bytes.Equal(got, want), "preloaded fonts with a cache give a different PDF")
+	}
+	assert.Zero(t, hits.Load(), "requests for preloaded fonts")
+	st := cache.Stats()
+	assert.Equal(t, int64(1), st.FontDecodes, "font decodes")
+	assert.Equal(t, int64(3), st.FontHits, "font hits")
+	assert.Zero(t, st.Misses, "fetches")
+	// A page option: it applies to the object it is given to.
+	pd := []PageOption{PreloadFont(s.URL+"/a.woff2", woff2), PreloadFont(s.URL+"/b.woff2", woff2)}
+	d := New()
+	d.AddHTML(page, pd...)
+	d.AddHTML(page)
+	_, err := d.Bytes()
+	require.NoError(t, err)
+	assert.Equal(t, int32(2), hits.Load(), "requests, want 2 for the second object")
+}
+
 func TestCacheFontsConcurrent(t *testing.T) {
 	woff2 := richWOFF2(t)
 	s, hits := fontServer(t, 20*time.Millisecond, map[string][]byte{"/a.woff2": woff2, "/b.woff2": woff2, "/c.woff2": woff2})
@@ -136,4 +165,54 @@ func TestCacheFontsConcurrent(t *testing.T) {
 	}
 	wg.Wait()
 	assert.Equal(t, int32(3), hits.Load(), "font requests from 8 concurrent conversions")
+}
+
+// BenchmarkCacheFonts renders a document with six WOFF2 @font-face faces
+// served with 5ms of latency, as a font CDN would: without a cache, with a
+// cache of the fetched bytes only, with decoded fonts cached too, and with
+// the fonts preloaded. The faces are the committed fixture unless
+// $HTML2PDF_BENCH_FONTS lists WOFF2 files (separated by the OS path list
+// separator) to use instead, such as six real web fonts.
+func BenchmarkCacheFonts(b *testing.B) {
+	var fonts [][]byte
+	for _, p := range filepath.SplitList(os.Getenv("HTML2PDF_BENCH_FONTS")) {
+		if p == "" {
+			continue
+		}
+		data, err := os.ReadFile(p)
+		require.NoError(b, err)
+		fonts = append(fonts, data)
+	}
+	if len(fonts) == 0 {
+		fonts = [][]byte{richWOFF2(b)}
+	}
+	files := map[string][]byte{}
+	srcs := map[string]string{}
+	var preload []Option
+	s, _ := fontServer(b, 5*time.Millisecond, files)
+	for i := range 6 {
+		path := fmt.Sprintf("/f%d.woff2", i)
+		files[path] = fonts[i%len(fonts)]
+		srcs[fmt.Sprintf("Face %d", i)] = s.URL + path
+		preload = append(preload, PreloadFont(s.URL+path, files[path]))
+	}
+	page := fontPage(srcs)
+	run := func(b *testing.B, opts ...Option) {
+		b.ReportAllocs()
+		for range b.N {
+			d := New(append([]Option{Now(cacheNow), Quiet(true)}, opts...)...)
+			d.AddHTML(page)
+			_, err := d.Bytes()
+			require.NoError(b, err)
+		}
+	}
+	b.Run("no-cache", func(b *testing.B) { run(b) })
+	b.Run("cache-fetch-only", func(b *testing.B) {
+		run(b, ResourceCache(NewCache(64<<20, CacheOnly(CacheFonts|CacheStyleSheets|CacheImages))))
+	})
+	b.Run("cache-decoded", func(b *testing.B) { run(b, ResourceCache(NewCache(64<<20))) })
+	b.Run("preloaded", func(b *testing.B) { run(b, preload...) })
+	b.Run("preloaded-cache-decoded", func(b *testing.B) {
+		run(b, append(preload, ResourceCache(NewCache(64<<20)))...)
+	})
 }

@@ -20,7 +20,7 @@ import (
 // then draws the family with the installed fonts and never fetches its urls.
 func (r *run) addFontFace(ff css.FontFace, ld *loader) {
 	// The loader is part of the key: another object's loader may fetch
-	// with other options (headers, file access).
+	// with other options (headers, preloaded fonts, file access).
 	key := fmt.Sprintf("%p %q %v %v %d %d %v", ld, ff.Family, ff.Sources, ff.Italic, ff.MinWeight, ff.MaxWeight, ff.Ranges)
 	if r.fontFaces[key] {
 		return
