@@ -11,6 +11,15 @@ import (
 // The error values below wrap unexported sentinels; their text is what
 // callers see and must stay as it is.
 func TestErrorText(t *testing.T) {
+	bytesErr := func(d *Document) error {
+		_, err := d.Bytes()
+		return err
+	}
+	docWith := func(opts ...Option) *Document {
+		d := New(opts...)
+		d.AddHTML("<p>x</p>")
+		return d
+	}
 	errOf := func(_ any, err error) error { return err }
 	errOf3 := func(_, _ any, err error) error { return err }
 	for _, c := range []struct {
@@ -21,10 +30,12 @@ func TestErrorText(t *testing.T) {
 	}{
 		{"length", errOf(parseUnitReal(" -1 ")), errInvalidLength, `invalid length "-1"`},
 		{"unit", errOf(parseUnitReal("3furlong")), errUnknownUnit, `unknown unit in "3furlong"`},
+		{"no objects", bytesErr(New()), errNoObjects, "html2pdf: document has no objects"},
 		{
 			"page size", errOf3(pageGeometry(&globalOptions{PageSize: "A11"})), errUnknownPageSize,
 			`html2pdf: invalid option PageSize: unknown page size "A11"`,
 		},
+		{"margins", bytesErr(docWith(Margins("150mm", "0", "150mm", "0"))), errNoContentArea, "html2pdf: margins leave no room for content"},
 		{
 			"orientation", errOf3(pageGeometry(&globalOptions{Orientation: "sideways"})), errUnknownOrientation,
 			`html2pdf: invalid option Orientation: unknown orientation "sideways"`,
