@@ -138,11 +138,20 @@ func ParseDeclarations(block, baseURL string) []Declaration {
 	var out []Declaration
 	for _, d := range splitDecls(normalizeNewlines(block)) {
 		v := normValue(d.value, baseURL)
+		if strings.IndexByte(v, pendingMark) >= 0 {
+			continue // a raw marker byte would forge a pending value
+		}
 		if IsCustomProp(d.name) {
+			// Custom properties cascade and inherit as written; var()
+			// references in them are resolved per element (see Substitute).
 			out = append(out, Declaration{d.name, v, d.important})
 			continue
 		}
 		if v == "" {
+			continue
+		}
+		if strings.Contains(v, "var(") {
+			out = pending(out, unprefix(d.name), v, d.important)
 			continue
 		}
 		out = expand(out, unprefix(d.name), v, d.important)
@@ -213,6 +222,10 @@ var (
 
 // expand appends the longhand declarations for name: v to dst. Invalid
 // shorthand values are dropped.
+//
+// The helpers are called directly, not through a table of functions, so
+// that escape analysis can keep a caller's scratch dst on the stack (see
+// ResolvePending).
 func expand(dst []Declaration, name, v string, imp bool) []Declaration {
 	longs, isShorthand := shorthands[name]
 	if !isShorthand {
