@@ -73,6 +73,8 @@ type ctx struct {
 	// bodyColor is the body's color once its style is computed: QtWebKit's
 	// -webkit-text, the document text color.
 	bodyColor *Color
+	// baseline of the last line box laid out (for inline-block alignment)
+	lastBaseline float64
 
 	boxes, work int   // boxes built and work units done, for Config.Check
 	err         error // set once Config.Check fails; layout then winds down
@@ -225,6 +227,36 @@ func (c *ctx) faceFor(sel *font.Selection, r rune) *font.Face {
 	return sel.Primary()
 }
 
+// measureRuns returns the width of s drawn left to right in the style,
+// each character in the face that draws it; kern enables pair kerning
+// (within runs of one face) for faces that are not standard fonts.
+//
+// It is measureText, done in one pass with the choice of faces: for text
+// drawn in one face the result is the same.
+func (c *ctx) measureRuns(st *Style, sel *font.Selection, s string, kern bool) float64 {
+	w, k := 0.0, 0.0
+	var prevF *font.Face
+	var prevG uint16
+	for _, r := range s {
+		f := c.faceFor(sel, r)
+		if kern && !f.IsStandard() {
+			g := f.GlyphID(r)
+			w += f.GlyphAdvance(g)*st.FontSize/1000 + st.LetterSp
+			if f == prevF {
+				k += f.Kern(prevG, g)
+			}
+			prevF, prevG = f, g
+		} else {
+			w += f.Advance(r)*st.FontSize/1000 + st.LetterSp
+			prevF = nil
+		}
+		if r == ' ' {
+			w += st.WordSp
+		}
+	}
+	return w + k*st.FontSize/1000
+}
+
 // metrics returns the ascent and descent of a line of text in the style,
 // including half-leading, and the resulting line height.
 func (c *ctx) metrics(st *Style) (asc, desc, lh float64) {
@@ -311,6 +343,9 @@ func (c *ctx) usedWidth(b *Box, cw, stretch float64) float64 {
 		}
 	case stretch >= 0:
 		w = stretch
+	default:
+		mn, mx := c.minMax(b)
+		w = math.Min(mx, math.Max(mn, cw-hx-st.Margin[left].px(cw)-st.Margin[right].px(cw)))
 	}
 	return max(clampWidth(st, cw, hx, w), 0)
 }
