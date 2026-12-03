@@ -1,6 +1,7 @@
 package svg
 
 import (
+	"maps"
 	"math"
 	"strings"
 
@@ -9,14 +10,60 @@ import (
 	"github.com/PaddleHQ/go-html2pdf/internal/dom"
 )
 
-// props gives access to the properties of one element, which come from its
-// presentation attributes.
+// props gives access to the properties of one element: declarations from
+// style sheets and the style attribute win over presentation attributes.
 type props struct {
-	n *dom.Node
+	n       *dom.Node
+	css     map[string]string
+	vars    map[string]string // computed custom properties in effect
+	ownVars bool              // the element declares custom properties
 }
 
+// get returns a property's value with var() substituted. A declaration that
+// is invalid once substituted leaves the property unset.
 func (p props) get(name string) string {
-	return strings.TrimSpace(p.n.Attr(name))
+	if v, ok := p.css[name]; ok {
+		if !css.IsPending(v) {
+			return strings.TrimSpace(v)
+		}
+		r, _ := css.ResolvePending(name, v, lookupIn(p.vars))
+		return strings.TrimSpace(r)
+	}
+	return strings.TrimSpace(p.n.Attrs[name])
+}
+
+// lookupIn returns a var() lookup over a set of computed custom properties.
+func lookupIn(vars map[string]string) func(string) (string, bool) {
+	return func(name string) (string, bool) {
+		v, ok := vars[name]
+		return v, ok
+	}
+}
+
+// inheritVars computes the custom properties of an element: the parent's,
+// overridden by the element's own declarations with var() substituted. The
+// parent's map is returned, and own is false, when there are none.
+func inheritVars(decls, parent map[string]string) (vars map[string]string, own bool) {
+	for name, v := range decls {
+		if !css.IsCustomProp(name) {
+			continue
+		}
+		if !own {
+			vars, own = maps.Clone(parent), true
+			if vars == nil {
+				vars = map[string]string{}
+			}
+		}
+		if sub, ok := css.Substitute(v, lookupIn(parent)); ok {
+			vars[name] = sub
+		} else {
+			delete(vars, name)
+		}
+	}
+	if !own {
+		return parent, false
+	}
+	return vars, true
 }
 
 type paintKind uint8
@@ -54,10 +101,16 @@ type style struct {
 	fillOpacity, strokeOpacity float64
 	evenOdd                    bool
 	strokeWidth                float64
+	lineCap, lineJoin          int
+	miterLimit                 float64
+	dash                       []float64
+	dashOffset                 float64
+	strokeFirst                bool // paint-order puts the stroke under the fill
 	visible                    bool
 	fontSize                   float64
-	rootFontSize               float64  // the root element's font size, for rem
-	outer                      viewport // the outermost viewport, for vw and vh
+	vars                       map[string]string // computed custom properties
+	rootFontSize               float64           // the root element's font size, for rem
+	outer                      viewport          // the outermost viewport, for vw and vh
 }
 
 // lengths returns what relative lengths resolve against in an element with
@@ -75,7 +128,7 @@ func (v viewport) diag() float64 { return math.Sqrt((v.w*v.w + v.h*v.h) / 2) }
 
 // computeStyle derives an element's inherited properties from its parent's.
 // The parent is returned unchanged when the element sets none of them.
-func computeStyle(parent *style, p props) *style {
+func computeStyle(parent *style, p props, vp viewport) *style {
 	s := *parent
 	r := styleReader{p: p}
 
@@ -86,13 +139,26 @@ func computeStyle(parent *style, p props) *style {
 	r.fraction("fill-opacity", &s.fillOpacity)
 	r.fraction("stroke-opacity", &s.strokeOpacity)
 	r.flag("fill-rule", &s.evenOdd, isEvenOdd)
+	r.length("stroke-width", vp.diag(), s.fontSize, &s.strokeWidth, false)
+	r.keyword("stroke-linecap", lineCaps, &s.lineCap)
+	r.keyword("stroke-linejoin", lineJoins, &s.lineJoin)
+	r.miterLimit(&s.miterLimit)
+	r.dashes(vp.diag(), s.fontSize, &s.dash)
+	r.length("stroke-dashoffset", vp.diag(), s.fontSize, &s.dashOffset, true)
+	r.paintOrder(&s.strokeFirst)
 	r.flag("visibility", &s.visible, isVisible)
 
-	if !r.changed {
+	if !r.changed && !p.ownVars {
 		return parent
 	}
+	s.vars = p.vars
 	return &s
 }
+
+var (
+	lineCaps  = map[string]int{"butt": 0, "round": 1, "square": 2}
+	lineJoins = map[string]int{"miter": 0, "miter-clip": 0, "arcs": 0, "round": 1, "bevel": 2}
+)
 
 func isEvenOdd(v string) bool { return v == "evenodd" }
 
@@ -139,6 +205,16 @@ func (r *styleReader) fontSize(dst *float64, parent *style) {
 	}
 }
 
+// length sets dst from a length property; ref is what 100% means and em
+// the font size.
+func (r *styleReader) length(name string, ref, em float64, dst *float64, allowNegative bool) {
+	if v, ok := r.get(name); ok {
+		if l, ok := parseLength(v); ok && (allowNegative || l.v >= 0) {
+			*dst = l.resolve(ref, em)
+		}
+	}
+}
+
 func (r *styleReader) color(name string, dst *css.Color) {
 	if v, ok := r.get(name); ok {
 		if c, ok := css.ParseColor(v); ok {
@@ -170,4 +246,77 @@ func (r *styleReader) flag(name string, dst *bool, test func(string) bool) {
 	if v, ok := r.get(name); ok {
 		*dst = test(v)
 	}
+}
+
+// keyword sets dst from a keyword property; unknown keywords are ignored.
+func (r *styleReader) keyword(name string, values map[string]int, dst *int) {
+	if v, ok := r.get(name); ok {
+		if k, known := values[v]; known {
+			*dst = k
+		}
+	}
+}
+
+func (r *styleReader) miterLimit(dst *float64) {
+	if v, ok := r.get("stroke-miterlimit"); ok {
+		if f, ok := parseNumber(v); ok && f >= 1 {
+			*dst = f
+		}
+	}
+}
+
+func (r *styleReader) dashes(ref, em float64, dst *[]float64) {
+	v, ok := r.get("stroke-dasharray")
+	if !ok {
+		return
+	}
+	if v == keywordNone {
+		*dst = nil
+	} else if d, ok := parseDashes(v, ref, em); ok {
+		*dst = d
+	}
+}
+
+func (r *styleReader) paintOrder(dst *bool) {
+	v, ok := r.get("paint-order")
+	if !ok {
+		return
+	}
+	*dst = false
+	for w := range strings.FieldsSeq(v) {
+		if w == "fill" {
+			break
+		}
+		if w == "stroke" {
+			*dst = true
+			break
+		}
+	}
+}
+
+// isDashSep reports whether r separates the entries of a dash array.
+func isDashSep(r rune) bool { return r == ',' || r == ' ' || r == '\t' || r == '\n' || r == '\r' }
+
+// parseDashes parses stroke-dasharray. Negative entries make the value
+// invalid; a list summing to zero means a solid line.
+func parseDashes(v string, ref, em float64) ([]float64, bool) {
+	fields := strings.FieldsFunc(v, isDashSep)
+	if len(fields) == 0 || len(fields) > 1024 {
+		return nil, false
+	}
+	out := make([]float64, 0, len(fields))
+	sum := 0.0
+	for _, f := range fields {
+		l, ok := parseLength(f)
+		if !ok || l.v < 0 {
+			return nil, false
+		}
+		d := l.resolve(ref, em)
+		out = append(out, d)
+		sum += d
+	}
+	if sum <= 0 {
+		return nil, true
+	}
+	return out, true
 }

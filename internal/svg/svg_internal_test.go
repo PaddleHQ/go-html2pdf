@@ -1,9 +1,11 @@
 package svg
 
 import (
+	"fmt"
 	"math"
 	"testing"
 
+	"github.com/PaddleHQ/go-html2pdf/internal/css"
 	"github.com/PaddleHQ/go-html2pdf/internal/dom"
 	"github.com/PaddleHQ/go-html2pdf/internal/pdf"
 
@@ -11,7 +13,27 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-var testOptions = Options{CurrentColor: [3]float64{0, 0.5, 1}}
+var testOptions = Options{Inherited: map[string]string{"color": "#0080ff"}}
+
+func TestInlineSVGUsesPageCascade(t *testing.T) {
+	doc := dom.Parse(`<!doctype html><html><head><style>
+  .icon path { fill: #ff0000 }
+  .icon circle { fill: var(--brand) }
+</style></head><body>
+<svg class="icon" viewBox="0 0 10 10"><path d="M0 0H10V10Z"/><circle r="3" cx="5" cy="5"/><rect style="--c: #0000ff; fill: var(--c)" width="5" height="5"/></svg>
+</body></html>`)
+	cas := css.NewCascade()
+	for _, s := range doc.FindAll("style") {
+		cas.Add(css.Parse(s.Text(), css.Options{Media: "print"}), css.OriginAuthor)
+	}
+	im, err := Parse(doc.FindAll("svg")[0], Options{Cascade: cas, Inherited: map[string]string{"--brand": "#00ff00"}})
+	require.NoError(t, err, "Parse")
+	got := leaves(im)
+	require.Len(t, got, 3, "shapes")
+	for i, want := range []string{"#ff0000", "#00ff00", "#0000ff"} {
+		assert.Equal(t, want, hex(got[i].fill.c), "shape %d fill", i)
+	}
+}
 
 func mustParse(t testing.TB, src string) *Image {
 	t.Helper()
@@ -62,6 +84,10 @@ func TestParseBytesLowerCasesNames(t *testing.T) {
 	assert.InDelta(t, 24, im.Width, 1e-9, "width")
 	assert.InDelta(t, 12, im.Height, 1e-9, "height")
 	assert.Len(t, leaves(im), 1, "shapes")
+}
+
+func hex(c css.Color) string {
+	return fmt.Sprintf("#%02x%02x%02x", int(math.Round(c.R*255)), int(math.Round(c.G*255)), int(math.Round(c.B*255)))
 }
 
 func TestIntrinsicSize(t *testing.T) {
@@ -136,6 +162,131 @@ func TestParseErrors(t *testing.T) {
 	for _, src := range []string{`<svg/>`, `<svg viewBox="0 0 0 0"><rect width="1" height="1"/></svg>`, `<svg display="none"><rect width="1" height="1"/></svg>`} {
 		im := mustParse(t, src)
 		assert.Nil(t, im.root, "%s: has content", src)
+	}
+}
+
+func TestStylePrecedence(t *testing.T) {
+	im := mustParse(t, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">
+  <style>
+    .c { fill: #0000ff }
+    #i { fill: #00ff00 }
+    rect { stroke-width: 3 }
+    g.grp > rect { fill: #ff00ff }
+    .imp { fill: #00ffff !important }
+    @media print { .print { fill: #123456 } }
+    @media screen { .print { fill: #654321 } }
+  </style>
+  <rect width="1" height="1"/>
+  <rect width="1" height="1" fill="red"/>
+  <rect width="1" height="1" fill="red" class="c"/>
+  <rect width="1" height="1" fill="red" class="c" id="i"/>
+  <rect width="1" height="1" fill="red" class="c" style="fill:#ffff00"/>
+  <rect width="1" height="1" fill="red" class="imp" style="fill:#ffff00"/>
+  <g fill="red"><rect width="1" height="1"/></g>
+  <g style="fill:red"><rect width="1" height="1" class="c"/></g>
+  <g class="grp" fill="red"><rect width="1" height="1" fill="white"/></g>
+  <g fill="red"><g fill="inherit"><rect width="1" height="1" style="fill: inherit"/></g></g>
+  <rect width="1" height="1" fill="bogus"/>
+  <g fill="red"><rect width="1" height="1" fill="bogus"/></g>
+  <rect width="1" height="1" fill="currentColor"/>
+  <g color="#102030"><rect width="1" height="1" fill="currentColor"/></g>
+  <rect width="1" height="1" class="print"/>
+  <rect width="1" height="1" FILL="#AbCdEf"/>
+</svg>`)
+	want := []string{
+		"#000000", // default fill
+		"#ff0000", // presentation attribute
+		"#0000ff", // a style sheet rule beats the attribute
+		"#00ff00", // the more specific rule wins
+		"#ffff00", // the style attribute beats rules
+		"#00ffff", // !important beats the style attribute
+		"#ff0000", // inherited
+		"#0000ff", // a rule on the element beats an inherited style attribute
+		"#ff00ff", // child combinator
+		"#ff0000", // explicit inherit
+		"#000000", // an invalid value is ignored: initial value at the root
+		"#ff0000", // ... and the inherited value elsewhere
+		"#0080ff", // currentColor from Options
+		"#102030", // currentColor from the color property
+		"#123456", // print media
+		"#abcdef", // attribute names are case-insensitive after HTML parsing
+	}
+	got := leaves(im)
+	require.Len(t, got, len(want), "shapes")
+	for i, w := range want {
+		assert.Equal(t, w, hex(got[i].fill.c), "rect %d fill", i)
+	}
+}
+
+func TestInheritanceAndPainting(t *testing.T) {
+	im := mustParse(t, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <g stroke="#f00" stroke-width="4" stroke-linecap="round" stroke-linejoin="bevel" stroke-miterlimit="7"
+     stroke-dasharray="1,2 3" stroke-dashoffset="5" fill-rule="evenodd" opacity="0.5" transform="translate(10 10)">
+    <path d="M0 0h10v10z" fill-opacity="50%" stroke-opacity=".25"/>
+    <g opacity=".5"><rect width="5" height="5" stroke="none"/></g>
+  </g>
+  <rect width="5" height="5" stroke="blue" stroke-width="0"/>
+  <rect width="5" height="5" fill="none"/>
+  <rect width="5" height="5" fill="#ff000000"/>
+  <rect width="5" height="5" visibility="hidden"/>
+  <g visibility="hidden"><rect width="5" height="5" visibility="visible"/></g>
+  <rect width="5" height="5" display="none"/>
+  <rect width="5" height="5" opacity="0"/>
+  <rect width="0" height="5"/><rect width="5" height="-5"/><circle r="0"/><ellipse rx="5"/><path d=""/><polygon/>
+  <line x1="0" y1="0" x2="10" y2="10" fill="red"/>
+  <line x1="0" y1="0" x2="10" y2="10" stroke="black" stroke-width="2%" paint-order="stroke"/>
+  <rect width="5" height="5" transform="scale(0)"/>
+  <rect width="5" height="5" stroke="black" stroke-dasharray="0 0"/>
+  <rect width="5" height="5" stroke="black" stroke-dasharray="4 -1" stroke-width="2em" font-size="5"/>
+  <unknown><rect width="5" height="5"/></unknown>
+  <title>t</title><desc><rect width="5" height="5"/></desc><metadata><rect width="5" height="5"/></metadata>
+  <switch><foreignObject><p>html</p></foreignObject><rect width="7" height="7"/><rect width="8" height="8"/></switch>
+  <a href="x"><rect width="9" height="9"/></a>
+</svg>`)
+	got := leaves(im)
+	require.Len(t, got, 9, "shapes")
+	p := got[0]
+	assert.InDelta(t, 0.5, p.opacity, 1e-9, "path opacity")
+	assert.InDelta(t, 0.5, p.fill.c.A, 1e-9, "path fill alpha")
+	assert.InDelta(t, 0.25, p.stroke.c.A, 1e-9, "path stroke alpha")
+	assert.True(t, p.evenOdd, "path evenOdd")
+	wantLine := lineStyle{width: 4, cap: 1, join: 2, miterLimit: 7, dash: []float64{1, 2, 3}, dashOffset: 5}
+	if assert.NotNil(t, p.line, "path line style") {
+		assert.InDelta(t, wantLine.width, p.line.width, 1e-9, "path line width")
+		assert.Equal(t, wantLine.cap, p.line.cap, "path line cap")
+		assert.Equal(t, wantLine.join, p.line.join, "path line join")
+		assert.InDelta(t, wantLine.miterLimit, p.line.miterLimit, 1e-9, "path line miter limit")
+		assert.Equal(t, wantLine.dash, p.line.dash, "path line dash")
+		assert.InDelta(t, wantLine.dashOffset, p.line.dashOffset, 1e-9, "path line dash offset")
+	}
+	b := p.bounds()
+	assert.True(t, rectNear(b, rect{10, 10, 10, 10}), "path bounds %v", b)
+	// Opacity multiplies down the tree but is not inherited as a property.
+	nested := got[1]
+	assert.InDelta(t, 0.25, nested.opacity, 1e-9, "nested rect opacity")
+	assert.Equal(t, paintNone, nested.stroke.kind, "nested rect stroke")
+	assert.InDelta(t, 1, nested.fill.c.A, 1e-9, "nested rect fill alpha")
+	assert.Equal(t, paintNone, got[2].stroke.kind, "zero-width stroke kept")
+	shown := got[3]
+	assert.NotNil(t, shown.shapeLeaf, "visible child of hidden group")
+	assert.True(t, rectNear(shown.bounds(), rect{0, 0, 5, 5}), "visible child of hidden group: %v", shown.bounds())
+	l := got[4]
+	assert.Equal(t, paintNone, l.fill.kind, "line fill")
+	if assert.NotNil(t, l.line, "line style") {
+		assert.InDelta(t, 2, l.line.width, 1e-6, "line width")
+	}
+	assert.True(t, l.strokeFirst, "line paint order")
+	zeroDash := got[5]
+	if assert.NotNil(t, zeroDash.line, "all-zero dash array line style") {
+		assert.Nil(t, zeroDash.line.dash, "all-zero dash array should be solid")
+	}
+	negDash := got[6]
+	if assert.NotNil(t, negDash.line, "negative dash line style") {
+		assert.Nil(t, negDash.line.dash, "negative dash should be ignored")
+		assert.InDelta(t, 10, negDash.line.width, 1e-9, "em width resolved")
+	}
+	for i, w := range []float64{7, 9} {
+		assert.InDelta(t, w, got[7+i].bounds().w, 1e-9, "shape %d width", 7+i)
 	}
 }
 
