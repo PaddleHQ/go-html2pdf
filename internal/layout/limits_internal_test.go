@@ -2,6 +2,7 @@ package layout
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -14,6 +15,57 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// gridOf returns the grid of the first table in html.
+func gridOf(t *testing.T, html string) *grid {
+	t.Helper()
+	doc := dom.Parse(html)
+	cas := css.NewCascade()
+	cas.Add(css.DefaultUA(), css.OriginUA)
+	c := &ctx{
+		cfg: Config{Width: 600, Fonts: font.NewEmptyCollection(), Cascade: cas}, remSize: 16,
+		faces: map[faceKey]*font.Selection{},
+	}
+	var find func(b *Box) *Box
+	find = func(b *Box) *Box {
+		if b.Node != nil && b.Node.Tag == "table" {
+			return b
+		}
+		for _, k := range b.Kids {
+			if f := find(k); f != nil {
+				return f
+			}
+		}
+		return nil
+	}
+	tb := find(c.build(doc.Find("html"), nil, buildEnv{}))
+	require.NotNil(t, tb, "no table")
+	return c.tableGrid(tb)
+}
+
+func TestTableSpanLimits(t *testing.T) {
+	// row spans occupy the columns below them
+	g := gridOf(t, `<table><tr><td rowspan=2>a<td>b<td rowspan=3>c<tr><td>d<tr><td>e<td>f</table>`)
+	got := ""
+	for _, r := range g.rows {
+		for _, c := range r.cells {
+			got += fmt.Sprintf("%d,%d:%dx%d ", c.row, c.col, c.cs, c.rs)
+		}
+	}
+	assert.Equal(t, "0,0:1x2 0,1:1x1 0,2:1x3 1,1:1x1 2,0:1x1 2,1:1x1 ", got, "grid")
+
+	// spans are clamped like browsers do
+	g = gridOf(t, `<table><tr><td colspan=1000000000 rowspan=1000000000>x<td>y<tr><td>z</table>`)
+	c := g.rows[0].cells[0]
+	assert.EqualValues(t, maxColspan, c.cs, "clamped colspan")
+	assert.EqualValues(t, 2, c.rs, "clamped rowspan")
+	assert.EqualValues(t, maxColspan+1, g.ncols, "clamped span columns")
+
+	// spans widen the grid to at most maxSpanCols columns; beyond that
+	// each cell takes one column
+	g = gridOf(t, "<table><tr>"+strings.Repeat("<td colspan=1000>x", 3000)+"</table>")
+	assert.EqualValues(t, maxSpanCols+2999, g.ncols, "columns made by 3000 cells of colspan 1000")
+}
 
 // Many floats lay out in linear time: ten times as many floats take about
 // ten times as long. The bound is relative to a tenth of the floats laid
