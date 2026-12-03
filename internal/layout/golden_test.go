@@ -27,10 +27,10 @@ import (
 // machine) and the display list is compared with testdata/golden/<case>.txt.
 // A fixture may begin with a comment configuring the run:
 //
-//	<!-- golden: width=700 page=900 -->
+//	<!-- golden: width=700 page=900 forms -->
 //
 // width is the viewport width in px (default 700), page the page height in
-// px (default 0: one unpaginated page).
+// px (default 0: one unpaginated page) and forms enables form controls.
 //
 // After an intended layout change, regenerate the files with
 //
@@ -53,7 +53,7 @@ func TestGoldenLayout(t *testing.T) {
 			b, err := os.ReadFile(file)
 			require.NoError(t, err)
 			src := strings.ReplaceAll(string(b), "\r\n", "\n")
-			width, pageH := 700.0, 0.0
+			width, pageH, forms := 700.0, 0.0, false
 			if m := goldenCfgRE.FindStringSubmatch(src); m != nil {
 				for f := range strings.FieldsSeq(m[1]) {
 					k, v, _ := strings.Cut(f, "=")
@@ -64,12 +64,14 @@ func TestGoldenLayout(t *testing.T) {
 					case "page":
 						pageH, err = strconv.ParseFloat(v, 64)
 						require.NoErrorf(t, err, "golden option %q", f)
+					case "forms":
+						forms = true
 					default:
 						require.Failf(t, "unknown golden option", "option %q", f)
 					}
 				}
 			}
-			res := goldenLayout(src, width, pageH)
+			res := goldenLayout(src, width, pageH, forms)
 			header := fmt.Sprintf("# %s: width=%s page=%s height=%s overflow=%s background=%s\n",
 				name, golden.Num(width), golden.Num(pageH), golden.Num(res.Height), golden.Num(res.Overflow), golden.Hex(res.Background))
 			golden.Compare(t, name, golden.Dump(header, golden.Paginate(res, pageH)), *update)
@@ -79,7 +81,7 @@ func TestGoldenLayout(t *testing.T) {
 
 // goldenLayout lays out src like the converter does for one document,
 // restricted to the standard fonts and data: URL images.
-func goldenLayout(src string, width, pageH float64) *layout.Result {
+func goldenLayout(src string, width, pageH float64, forms bool) *layout.Result {
 	doc := dom.Parse(src)
 	cas := css.NewCascade()
 	cas.Add(css.DefaultUA(), css.OriginUA)
@@ -92,7 +94,7 @@ func goldenLayout(src string, width, pageH float64) *layout.Result {
 	})
 	return layout.Layout(doc, layout.Config{
 		Width: width, PageHeight: pageH, ViewportHeight: pageH,
-		Fonts: font.NewEmptyCollection(), Cascade: cas,
+		Fonts: font.NewEmptyCollection(), Cascade: cas, Forms: forms,
 		ResolveURL: func(u string) string { return u },
 		ImageSize: func(u string) (int, int, bool) {
 			_, data, ok := strings.Cut(u, ";base64,")
