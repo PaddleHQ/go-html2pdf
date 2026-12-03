@@ -13,9 +13,12 @@ import (
 	"iter"
 	"mime"
 	"mime/multipart"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -29,13 +32,28 @@ import (
 )
 
 const (
-	defaultTimeout = 30 * time.Second
+	defaultMaxResourceSize = 256 << 20
+	defaultTimeout         = 30 * time.Second
 )
+
+// ErrResourceTooLarge is returned (wrapped) for a document or resource
+// larger than MaxResourceSize.
+var ErrResourceTooLarge = errors.New("html2pdf: resource exceeds the maximum size")
+
+// ErrBlockedAddress is returned (wrapped) when BlockPrivateNetworks refuses
+// a connection to a loopback, private, link-local or unspecified address.
+var ErrBlockedAddress = errors.New("html2pdf: connection to a private network address blocked")
 
 // The errors of a load are not prefixed: the conversion wraps them in a
 // message naming the document or resource that failed.
 var (
 	errInternalLoad      = errors.New("internal error loading")
+	errNeedsHTTPTransport = errors.New("html2pdf: Proxy, BypassProxyFor, SSLCrtPath, SSLKeyPath and BlockPrivateNetworks " +
+		"need an HTTPTransport that is an *http.Transport")
+	errGuardDialHooks = errors.New("html2pdf: BlockPrivateNetworks cannot be enforced on an HTTPTransport " +
+		"with Dial, DialTLS or DialTLSContext set")
+	errInvalidPort = errors.New("html2pdf: invalid port in")
+	errNoAddresses = errors.New("html2pdf: no addresses for")
 	errUnsupportedScheme = errors.New("unsupported URL scheme")
 )
 
@@ -96,6 +114,11 @@ func newLoader(ctx context.Context, opts *pageOptions, tr *transports) (*loader,
 		return nil, err
 	}
 	l.client = &http.Client{Transport: rt, Timeout: defaultTimeout}
+	if opts.Timeout < 0 {
+		l.client.Timeout = 0
+	} else if opts.Timeout > 0 {
+		l.client.Timeout = opts.Timeout
+	}
 	return l, nil
 }
 
@@ -154,13 +177,21 @@ func (t *transports) close() {
 	}
 }
 
-// newTransport builds the round tripper of a loader: http.DefaultTransport,
-// cloned with the proxy and client certificate options applied when it is
-// an *http.Transport.
+// newTransport builds the round tripper of a loader. HTTPTransport replaces
+// http.DefaultTransport as the starting point; when it is an *http.Transport
+// it is cloned and the proxy, client certificate and private network options
+// are applied to the clone. Any other RoundTripper is used as is and cannot
+// be combined with those options.
 func newTransport(opts *pageOptions) (http.RoundTripper, error) {
 	base := http.DefaultTransport
+	if opts.Transport != nil {
+		base = opts.Transport
+	}
 	tr, ok := base.(*http.Transport)
 	if !ok {
+		if needsHTTPTransport(opts) {
+			return nil, errNeedsHTTPTransport
+		}
 		return base, nil
 	}
 	tr = tr.Clone()
@@ -169,6 +200,11 @@ func newTransport(opts *pageOptions) (http.RoundTripper, error) {
 	}
 	if err := setClientCert(tr, opts); err != nil {
 		return nil, err
+	}
+	if opts.BlockPrivateNetworks {
+		if err := guardTransport(tr, opts.Transport != nil); err != nil {
+			return nil, err
+		}
 	}
 	return tr, nil
 }
@@ -216,6 +252,12 @@ func isTokenChar(r rune) bool {
 	return r < utf8.RuneSelf && (ascii.IsLetter(byte(r)) || ascii.IsDigit(byte(r)) || strings.ContainsRune("!#$%&'*+-.^_`|~", r))
 }
 
+// needsHTTPTransport reports whether opts set options that only an
+// *http.Transport can apply.
+func needsHTTPTransport(opts *pageOptions) bool {
+	return opts.Proxy != "" || len(opts.BypassProxyFor) > 0 || opts.SSLCrtPath != "" || opts.SSLKeyPath != "" || opts.BlockPrivateNetworks
+}
+
 // setProxy applies the Proxy and BypassProxyFor options to tr.
 func setProxy(tr *http.Transport, opts *pageOptions) error {
 	if strings.EqualFold(opts.Proxy, "none") {
@@ -258,6 +300,188 @@ func setClientCert(tr *http.Transport, opts *pageOptions) error {
 	}
 	tr.TLSClientConfig.Certificates = []tls.Certificate{cert}
 	return nil
+}
+
+// ---- private network guard ----
+
+var (
+	thisNetwork = netip.MustParsePrefix("0.0.0.0/8")
+	sharedSpace = netip.MustParsePrefix("100.64.0.0/10") // carrier-grade NAT
+
+	// blockedAddr decides which addresses BlockPrivateNetworks refuses. It
+	// is a variable so that tests can let one loopback port through.
+	blockedAddr = func(ap netip.AddrPort) bool { return isPrivateAddr(ap.Addr()) }
+)
+
+// isPrivateAddr reports whether a is an address BlockPrivateNetworks refuses.
+func isPrivateAddr(a netip.Addr) bool {
+	a = a.Unmap()
+	return !a.IsValid() || a.IsLoopback() || a.IsPrivate() || a.IsUnspecified() ||
+		a.IsLinkLocalUnicast() || a.IsLinkLocalMulticast() || a.IsInterfaceLocalMulticast() ||
+		thisNetwork.Contains(a) || sharedSpace.Contains(a)
+}
+
+func blockedError(ip netip.Addr, host string) error {
+	if host != "" && host != ip.String() {
+		return fmt.Errorf("%w: %s (%s)", ErrBlockedAddress, host, ip)
+	}
+	return fmt.Errorf("%w: %s", ErrBlockedAddress, ip)
+}
+
+// dialFunc is the type of http.Transport.DialContext.
+type dialFunc func(ctx context.Context, network, addr string) (net.Conn, error)
+
+// netGuard holds the state of a guarded transport: the dialers it connects
+// with once an address has been checked, and the proxies in use.
+type netGuard struct {
+	dial, proxyDial dialFunc
+	proxies         sync.Map // host:port of the proxies in use
+}
+
+// guardTransport makes tr refuse connections to private network addresses.
+// Host names are resolved once, every resolved address is checked and the
+// connection is made to a checked address, so neither DNS rebinding nor
+// redirects get past it; the default dialer re-checks the socket address.
+// Connections to the proxy chosen by tr.Proxy are exempt, since the proxy
+// resolves the destination itself; requests sent through a proxy are
+// refused only when their host is a private IP literal or localhost.
+func guardTransport(tr *http.Transport, custom bool) error {
+	//nolint:staticcheck // SA1019: the deprecated hooks would bypass the guard too
+	if tr.DialTLSContext != nil || tr.DialTLS != nil || tr.Dial != nil {
+		return errGuardDialHooks
+	}
+	// A caller-supplied DialContext is kept and given checked IP addresses;
+	// otherwise a dialer that re-checks the socket address is used, and a
+	// plain one for the proxy.
+	g := &netGuard{dial: tr.DialContext, proxyDial: tr.DialContext}
+	if g.dial == nil || !custom {
+		g.proxyDial = (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext
+		d := &net.Dialer{
+			Timeout:        30 * time.Second,
+			KeepAlive:      30 * time.Second,
+			ControlContext: checkSocketAddr,
+		}
+		g.dial = d.DialContext
+	}
+	if next := tr.Proxy; next != nil {
+		tr.Proxy = g.proxy(next)
+	}
+	tr.DialContext = g.dialContext
+	return nil
+}
+
+// checkSocketAddr is the net.Dialer control function of a guarded
+// transport: it refuses to connect a socket to a private address.
+func checkSocketAddr(_ context.Context, _, address string, _ syscall.RawConn) error {
+	ap, err := netip.ParseAddrPort(address)
+	if err != nil {
+		return err //nolint:wrapcheck // a dial error from the net package, logged unchanged as part of the fetch error
+	}
+	if blockedAddr(ap) {
+		return blockedError(ap.Addr(), "")
+	}
+	return nil
+}
+
+// proxy wraps the Proxy function of a guarded transport: it refuses
+// requests for localhost or a private IP literal that would go through a
+// proxy, and records the proxies it chooses so that dialContext lets
+// connections to them through.
+func (g *netGuard) proxy(next func(*http.Request) (*url.URL, error)) func(*http.Request) (*url.URL, error) {
+	return func(req *http.Request) (*url.URL, error) {
+		pu, err := next(req)
+		if pu == nil || err != nil {
+			return pu, err
+		}
+		host := req.URL.Hostname()
+		if h := strings.ToLower(strings.TrimSuffix(host, ".")); h == "localhost" || strings.HasSuffix(h, ".localhost") {
+			return nil, fmt.Errorf("%w: %s", ErrBlockedAddress, host)
+		}
+		if ip, err := netip.ParseAddr(host); err == nil && isPrivateAddr(ip) {
+			return nil, blockedError(ip, "")
+		}
+		g.proxies.Store(proxyAddr(pu), true)
+		return pu, nil
+	}
+}
+
+// dialContext is the DialContext of a guarded transport.
+func (g *netGuard) dialContext(ctx context.Context, network, addr string) (net.Conn, error) {
+	if _, ok := g.proxies.Load(addr); ok {
+		return g.proxyDial(ctx, network, addr)
+	}
+	host, portStr, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // a dial error from the net package, logged unchanged as part of the fetch error
+	}
+	port, err := strconv.ParseUint(portStr, 10, 16)
+	if err != nil {
+		return nil, fmt.Errorf("%w %q", errInvalidPort, addr)
+	}
+	var ips []netip.Addr
+	if ip, err := netip.ParseAddr(host); err == nil {
+		ips = []netip.Addr{ip}
+	} else if ips, err = lookupHost(ctx, network, host); err != nil {
+		return nil, err
+	}
+	if err := checkAddrs(ips, uint16(port), host); err != nil {
+		return nil, err
+	}
+	err = fmt.Errorf("%w %s", errNoAddresses, host)
+	for i, ip := range ips {
+		c, dialErr := g.dial(ctx, network, netip.AddrPortFrom(ip.Unmap(), uint16(port)).String())
+		if dialErr == nil {
+			return c, nil
+		}
+		if i == 0 {
+			err = dialErr
+		}
+	}
+	return nil, err
+}
+
+// checkAddrs returns the error for the first of the addresses host
+// resolved to that BlockPrivateNetworks refuses, if any.
+func checkAddrs(ips []netip.Addr, port uint16, host string) error {
+	for _, ip := range ips {
+		if blockedAddr(netip.AddrPortFrom(ip, port)) {
+			return blockedError(ip, host)
+		}
+	}
+	return nil
+}
+
+// lookupHost returns the IP addresses of the host name host for the given
+// network.
+func lookupHost(ctx context.Context, network, host string) ([]netip.Addr, error) {
+	ipNet := "ip"
+	switch network {
+	case "tcp4":
+		ipNet = "ip4"
+	case "tcp6":
+		ipNet = "ip6"
+	}
+	ips, err := net.DefaultResolver.LookupNetIP(ctx, ipNet, host)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // a dial error from the net package, logged unchanged as part of the fetch error
+	}
+	return ips, nil
+}
+
+// proxyAddr is the host:port net/http dials for a proxy URL.
+func proxyAddr(u *url.URL) string {
+	port := u.Port()
+	if port == "" {
+		switch u.Scheme {
+		case schemeHTTPS:
+			port = "443"
+		case "socks5", "socks5h":
+			port = "1080"
+		default:
+			port = "80"
+		}
+	}
+	return net.JoinHostPort(u.Hostname(), port)
 }
 
 func loadClientCert(crtPath, keyPath, password string) (tls.Certificate, error) {
@@ -308,9 +532,47 @@ func isURL(input string) bool {
 	return false
 }
 
+// inputURL is like the function of the same name, except that with a
+// FileSystem a bare path names a file in it, relative to its root.
+func (l *loader) inputURL(input string) string {
+	if l.opts.FS == nil || isURL(input) {
+		return inputURL(input)
+	}
+	return (&url.URL{Scheme: schemeFile, Path: path.Clean("/" + filepath.ToSlash(input))}).String()
+}
+
+// fsName turns the path of a file URL into a name in a FileSystem. Every
+// path is taken relative to the root of the file system and cannot leave it.
+func fsName(p string) string {
+	name := strings.TrimPrefix(path.Clean("/"+p), "/")
+	if name == "" {
+		return "."
+	}
+	return name
+}
+
+// readLimited reads r to the end, failing if it holds more than max bytes.
+func readLimited(r io.Reader, limit int64) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if err != nil {
+		return nil, err //nolint:wrapcheck // the read error is reported unchanged as the resource's error
+	}
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("%w of %d bytes", ErrResourceTooLarge, limit)
+	}
+	return data, nil
+}
+
 // closeQuietly closes c and discards the error: it is used for files opened
 // read-only and for response bodies, whose data has been read by then.
 func closeQuietly(c io.Closer) { _ = c.Close() }
+
+func (l *loader) maxSize() int64 {
+	if l.opts.MaxResourceSize > 0 {
+		return l.opts.MaxResourceSize
+	}
+	return defaultMaxResourceSize
+}
 
 func fileURL(name string) string {
 	p := filepath.ToSlash(name)
@@ -344,8 +606,23 @@ func (l *loader) localAllowed(name string) bool {
 	if l.opts.EnableLocalFileAccess {
 		return true
 	}
+	if l.opts.FS != nil { // the name and the Allow folders are names in the FS
+		return l.fsAllowed(fsName(name))
+	}
 	for range l.allowedRoots(name) {
 		return true
+	}
+	return false
+}
+
+// fsAllowed reports whether Allow lets a page read the file with the given
+// name in the FileSystem.
+func (l *loader) fsAllowed(name string) bool {
+	for _, dir := range l.opts.Allow {
+		d := fsName(filepath.ToSlash(dir))
+		if d == "." || name == d || strings.HasPrefix(name, d+"/") {
+			return true
+		}
 	}
 	return false
 }
@@ -378,17 +655,21 @@ func (l *loader) allowedRoots(name string) iter.Seq2[string, string] {
 // openLocal opens a local file for a fetch. Main documents, and any file of
 // a local document when EnableLocalFileAccess is set, open directly. Other
 // files must be in an Allow folder and open through an os.Root of it, so
-// that a symbolic link or ".." inside the folder cannot lead out of it.
+// that a symbolic link or ".." inside the folder cannot lead out of it. With
+// a FileSystem every file opens from it.
 //
 // A file that is not the main document must be a regular file: a named pipe
 // or a device could block the conversion past its context, and opening it
 // does not block because of O_NONBLOCK.
-func (l *loader) openLocal(name string, main bool) (*os.File, error) {
+func (l *loader) openLocal(name string, main bool) (fs.File, error) {
+	if !main && !l.localAllowed(name) {
+		return nil, errBlocked
+	}
+	if l.opts.FS != nil {
+		return l.openFS(name, main)
+	}
 	if main {
 		return os.Open(name) //nolint:gosec,wrapcheck // G304: the page itself; the PathError names the file
-	}
-	if !l.localAllowed(name) {
-		return nil, errBlocked
 	}
 	if l.opts.EnableLocalFileAccess {
 		f, err := os.OpenFile(name, os.O_RDONLY|oNonblock, 0) //nolint:gosec // G304: local file access is enabled
@@ -419,8 +700,24 @@ func openInRoot(dir, rel string) (*os.File, error) {
 
 var errNotRegular = errors.New("not a regular file")
 
+// openFS opens a file from the FileSystem. fs.FS has no non-blocking open,
+// so a file that is not the main document is looked at before it is opened.
+func (l *loader) openFS(name string, main bool) (fs.File, error) {
+	n := fsName(filepath.ToSlash(name))
+	if !main {
+		fi, err := fs.Stat(l.opts.FS, n)
+		if err != nil {
+			return nil, err //nolint:wrapcheck // the PathError names the file
+		}
+		if !fi.Mode().IsRegular() {
+			return nil, fmt.Errorf("%w: %s", errNotRegular, name)
+		}
+	}
+	return l.opts.FS.Open(n) //nolint:wrapcheck // the PathError names the file
+}
+
 // regularFile returns f when it is a regular file, and closes it otherwise.
-func regularFile(f *os.File, err error) (*os.File, error) {
+func regularFile(f *os.File, err error) (fs.File, error) {
 	if err != nil {
 		return nil, err //nolint:wrapcheck // the PathError names the file
 	}
@@ -515,6 +812,9 @@ func (l *loader) fetchUncached(rawURL string, main bool) *resource {
 // scheme), from the FileSystem or the local file system.
 func (l *loader) fetchFile(u *url.URL, rawURL string, main bool) *resource {
 	name := filePath(u)
+	if l.opts.FS != nil {
+		name = u.Path
+	}
 	if u.Scheme == "" {
 		name = rawURL
 	}
@@ -523,7 +823,7 @@ func (l *loader) fetchFile(u *url.URL, rawURL string, main bool) *resource {
 		return &resource{err: err}
 	}
 	defer closeQuietly(f)
-	data, err := io.ReadAll(f)
+	data, err := readLimited(f, l.maxSize())
 	return &resource{data: data, err: err, contentType: mime.TypeByExtension(filepath.Ext(name))}
 }
 
@@ -541,7 +841,10 @@ func (l *loader) fetchHTTP(u *url.URL, main bool) *resource {
 		}
 	}
 	defer closeQuietly(resp.Body)
-	data, err := io.ReadAll(resp.Body)
+	if limit := l.maxSize(); resp.ContentLength > limit {
+		return &resource{err: fmt.Errorf("%w of %d bytes (Content-Length %d)", ErrResourceTooLarge, limit, resp.ContentLength)}
+	}
+	data, err := readLimited(resp.Body, l.maxSize())
 	if err != nil {
 		return &resource{err: err}
 	}
