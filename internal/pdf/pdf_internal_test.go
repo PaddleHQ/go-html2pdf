@@ -6,6 +6,12 @@ import (
 	"compress/zlib"
 	"crypto/sha256"
 	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/gif"
+	"image/jpeg"
+	"image/png"
 	"io"
 	"math"
 	"regexp"
@@ -157,6 +163,64 @@ func render(t *testing.T, d *Document) []byte {
 	return buf.Bytes()
 }
 
+// ---- test images ----
+
+func pngBytes(t testing.TB, img image.Image) []byte {
+	var buf bytes.Buffer
+	require.NoError(t, png.Encode(&buf, img))
+	return buf.Bytes()
+}
+
+// alphaPNG is a red-to-blue disc with soft edges on a transparent ground.
+func alphaPNG(t testing.TB, size int) []byte {
+	img := image.NewNRGBA(image.Rect(0, 0, size, size))
+	c := float64(size) / 2
+	for y := range size {
+		for x := range size {
+			d := math.Hypot(float64(x)+0.5-c, float64(y)+0.5-c) / c
+			a := math.Max(0, math.Min(1, (1-d)*4))
+			img.SetNRGBA(x, y, color.NRGBA{uint8(255 * x / size), 40, uint8(255 * y / size), uint8(255 * a)})
+		}
+	}
+	return pngBytes(t, img)
+}
+
+func photoJPEG(t testing.TB, w, h int, gray bool) []byte {
+	var img image.Image
+	if gray {
+		g := image.NewGray(image.Rect(0, 0, w, h))
+		for i := range g.Pix {
+			g.Pix[i] = uint8(i % w * 255 / w)
+		}
+		img = g
+	} else {
+		c := image.NewRGBA(image.Rect(0, 0, w, h))
+		for y := range h {
+			for x := range w {
+				c.SetRGBA(x, y, color.RGBA{uint8(255 * x / w), uint8(255 * y / h), 128, 255})
+			}
+		}
+		img = c
+	}
+	var buf bytes.Buffer
+	require.NoError(t, jpeg.Encode(&buf, img, &jpeg.Options{Quality: 85}))
+	return buf.Bytes()
+}
+
+// transparentGIF has a transparent left half and a green right half.
+func transparentGIF(t testing.TB) []byte {
+	pal := color.Palette{color.RGBA{}, color.RGBA{0, 160, 0, 255}}
+	img := image.NewPaletted(image.Rect(0, 0, 16, 8), pal)
+	for y := range 8 {
+		for x := 8; x < 16; x++ {
+			img.SetColorIndex(x, y, 1)
+		}
+	}
+	var buf bytes.Buffer
+	require.NoError(t, gif.Encode(&buf, img, nil))
+	return buf.Bytes()
+}
+
 func TestNumberFormatting(t *testing.T) {
 	for v, want := range map[float64]string{
 		0: "0", 1: "1", -1: "-1", 0.5: "0.5", 1.0004: "1", -0.0004: "0", 1e-9: "0", 123456789: "123456789",
@@ -279,6 +343,7 @@ func TestGraphicsStateTracking(t *testing.T) {
 	p.SetFillColor(2, -1, math.NaN())
 	p.SetDash([]float64{0, 0}, 0)
 	p.SetDash([]float64{-1, 2}, 0)
+	p.DrawImage(nil, 0, 0, 1, 1)
 	pp := parsePDF(t, render(t, d))
 	page := pp.one(t, "/Type /Page ")
 	got := string(pp.data(t, refOf(t, page.dict, "/Contents")))
@@ -297,4 +362,206 @@ Q
 	assert.Equal(t, want, got, "content")
 	assert.NotContains(t, page.dict, "/Group", "unexpected transparency")
 	assert.NotContains(t, page.dict, "/ExtGState", "unexpected transparency")
+}
+
+func TestImages(t *testing.T) {
+	d := New()
+	data := alphaPNG(t, 64)
+	w, h, err := ImageSize(data)
+	assert.NoError(t, err, "ImageSize")
+	assert.Equal(t, 64, w, "ImageSize width")
+	assert.Equal(t, 64, h, "ImageSize height")
+	_, _, err = ImageSize([]byte("junk"))
+	assert.Error(t, err, "ImageSize accepted junk")
+	_, err = d.AddImage([]byte("junk"), ImageOptions{})
+	assert.Error(t, err, "AddImage accepted junk")
+	a, err := d.AddImage(data, ImageOptions{})
+	require.NoError(t, err)
+	b, _ := d.AddImage(append([]byte(nil), data...), ImageOptions{JPEGQuality: 94}) // 0 means 94
+	assert.Same(t, a, b, "identical data and options not deduplicated")
+	c, _ := d.AddImage(data, ImageOptions{MaxWidth: 16})
+	assert.NotSame(t, a, c, "downscaled: %+v", c)
+	assert.Equal(t, 64, c.Width, "downscaled width")
+	assert.Equal(t, 64, c.Height, "downscaled height")
+	assert.Equal(t, 16, c.w, "downscaled stored width")
+	assert.Equal(t, 16, c.h, "downscaled stored height")
+	e, _ := d.AddImage(data, ImageOptions{MaxWidth: 64, MaxHeight: 1000})
+	assert.Equal(t, 64, e.w, "image within limits was resized")
+
+	// Aspect ratio is preserved by whichever limit binds.
+	wide := pngBytes(t, image.NewRGBA(image.Rect(0, 0, 400, 100)))
+	w1, _ := d.AddImage(wide, ImageOptions{MaxWidth: 100, MaxHeight: 50})
+	assert.Equal(t, 100, w1.w, "fit width")
+	assert.Equal(t, 25, w1.h, "fit height")
+	assert.Equal(t, 400, w1.Width, "fit original width")
+	w2, _ := d.AddImage(wide, ImageOptions{MaxHeight: 10})
+	assert.Equal(t, 40, w2.w, "fit width")
+	assert.Equal(t, 10, w2.h, "fit height")
+
+	// Opaque PNG: no soft mask; uniformly gray content is stored as gray.
+	opaque := image.NewRGBA(image.Rect(0, 0, 4, 4))
+	for i := range opaque.Pix {
+		opaque.Pix[i] = 0xFF
+	}
+	opaque.SetRGBA(1, 1, color.RGBA{200, 10, 10, 255})
+	o, _ := d.AddImage(pngBytes(t, opaque), ImageOptions{})
+	assert.Nil(t, o.alpha, "opaque png alpha")
+	assert.False(t, o.gray, "opaque png gray")
+	require.Len(t, samples(t, o.pix), 48, "opaque png samples")
+	assert.Equal(t, byte(200), samples(t, o.pix)[15], "opaque png sample")
+	grayPNG := image.NewGray(image.Rect(0, 0, 4, 4))
+	gp, _ := d.AddImage(pngBytes(t, grayPNG), ImageOptions{})
+	assert.True(t, gp.gray, "gray png")
+	assert.Len(t, samples(t, gp.pix), 16, "gray png samples")
+	assert.Nil(t, gp.alpha, "gray png alpha")
+	og, _ := d.AddImage(pngBytes(t, opaque), ImageOptions{Gray: true})
+	assert.True(t, og.gray, "gray conversion")
+	assert.Equal(t, luminance(200, 10, 10), samples(t, og.pix)[5], "gray conversion")
+	assert.Equal(t, byte(255), samples(t, og.pix)[0], "gray conversion")
+
+	// Box filter: a 2x2 checkerboard of black and white averages to mid gray;
+	// half-transparent averaging is alpha-weighted.
+	chk := image.NewNRGBA(image.Rect(0, 0, 2, 2))
+	chk.SetNRGBA(0, 0, color.NRGBA{255, 255, 255, 255})
+	chk.SetNRGBA(1, 1, color.NRGBA{255, 255, 255, 255})
+	chk.SetNRGBA(0, 1, color.NRGBA{0, 0, 0, 255})
+	chk.SetNRGBA(1, 0, color.NRGBA{0, 0, 0, 255})
+	ck, _ := d.AddImage(pngBytes(t, chk), ImageOptions{MaxWidth: 1})
+	assert.Equal(t, 1, ck.w, "box filter width")
+	assert.Equal(t, 1, ck.h, "box filter height")
+	assert.GreaterOrEqual(t, samples(t, ck.pix)[0], byte(127), "box filter")
+	assert.LessOrEqual(t, samples(t, ck.pix)[0], byte(128), "box filter")
+	half := image.NewNRGBA(image.Rect(0, 0, 2, 1))
+	half.SetNRGBA(0, 0, color.NRGBA{255, 0, 0, 255})
+	half.SetNRGBA(1, 0, color.NRGBA{0, 0, 255, 0}) // fully transparent blue must not tint
+	hf, _ := d.AddImage(pngBytes(t, half), ImageOptions{MaxWidth: 1})
+	require.NotEmpty(t, hf.alpha, "premultiplied averaging alpha")
+	assert.GreaterOrEqual(t, samples(t, hf.alpha)[0], byte(127), "premultiplied averaging: alpha %v", samples(t, hf.alpha))
+	assert.LessOrEqual(t, samples(t, hf.alpha)[0], byte(128), "premultiplied averaging: alpha %v", samples(t, hf.alpha))
+	assert.GreaterOrEqual(t, samples(t, hf.pix)[0], byte(250), "premultiplied averaging: pix %v", samples(t, hf.pix))
+	assert.LessOrEqual(t, samples(t, hf.pix)[2], byte(5), "premultiplied averaging: pix %v", samples(t, hf.pix))
+
+	// GIF with transparency.
+	g, err := d.AddImage(transparentGIF(t), ImageOptions{})
+	require.NoError(t, err)
+	assert.Equal(t, 16, g.Width, "gif width")
+	require.NotNil(t, g.alpha, "gif alpha")
+	assert.Equal(t, byte(0), samples(t, g.alpha)[0], "gif alpha")
+	assert.Equal(t, byte(255), samples(t, g.alpha)[15], "gif alpha")
+	assert.Equal(t, byte(160), samples(t, g.pix)[3*15+1], "gif sample")
+
+	// JPEGs: untouched when possible, re-encoded otherwise.
+	jp := photoJPEG(t, 64, 48, false)
+	j, _ := d.AddImage(jp, ImageOptions{MaxWidth: 64})
+	assert.Equal(t, jp, j.jpeg, "JPEG not passed through")
+	assert.False(t, j.gray, "JPEG not passed through")
+	gj := photoJPEG(t, 64, 48, true)
+	j2, _ := d.AddImage(gj, ImageOptions{Gray: true})
+	assert.Equal(t, gj, j2.jpeg, "gray JPEG not passed through")
+	assert.True(t, j2.gray, "gray JPEG not passed through")
+	j3, _ := d.AddImage(jp, ImageOptions{Gray: true})
+	assert.NotEqual(t, jp, j3.jpeg, "JPEG not converted to gray")
+	assert.True(t, j3.gray, "JPEG not converted to gray")
+	assert.NotNil(t, j3.jpeg, "JPEG not converted to gray")
+	j4, _ := d.AddImage(jp, ImageOptions{MaxHeight: 24, JPEGQuality: 30})
+	j5, _ := d.AddImage(jp, ImageOptions{MaxHeight: 24, JPEGQuality: 95})
+	assert.Equal(t, 32, j4.w, "JPEG downscale width")
+	assert.Equal(t, 24, j4.h, "JPEG downscale height")
+	assert.NotNil(t, j4.jpeg, "JPEG downscale")
+	assert.Less(t, len(j4.jpeg), len(j5.jpeg), "JPEG quality/downscale")
+	cmyk := image.NewCMYK(image.Rect(0, 0, 8, 8))
+	for i := 0; i < len(cmyk.Pix); i += 4 {
+		cmyk.Pix[i+1] = 255 // magenta
+	}
+	var buf bytes.Buffer
+	require.NoError(t, jpeg.Encode(&buf, cmyk, nil))
+	if cfg, _ := jpeg.DecodeConfig(bytes.NewReader(buf.Bytes())); cfg.ColorModel == color.CMYKModel {
+		j6, err := d.AddImage(buf.Bytes(), ImageOptions{})
+		require.NoError(t, err)
+		assert.NotEqual(t, buf.Bytes(), j6.jpeg, "CMYK JPEG must be re-encoded as RGB")
+		assert.False(t, j6.gray, "CMYK JPEG must be re-encoded as RGB")
+		cfg, err := jpeg.DecodeConfig(bytes.NewReader(j6.jpeg))
+		assert.NoError(t, err, "re-encoded CMYK")
+		assert.Equal(t, color.YCbCrModel, cfg.ColorModel, "re-encoded CMYK")
+	}
+
+	// Everything still serializes to a valid file, each image once.
+	p := d.AddPage(100, 100)
+	for _, img := range d.images.list {
+		p.DrawImage(img, 0, 0, 10, 10)
+	}
+	pp := parsePDF(t, render(t, d))
+	n := len(pp.find("/Subtype /Image", "/ColorSpace /DeviceRGB")) + len(pp.find("/Subtype /Image", "/SMask", "/ColorSpace /DeviceGray")) +
+		len(pp.find("/Subtype /Image", "/DCTDecode", "/DeviceGray"))
+	assert.GreaterOrEqual(t, n, 10, "image objects written")
+}
+
+// samples returns the raw samples of Flate-compressed image data.
+func samples(t *testing.T, z []byte) []byte {
+	t.Helper()
+	zr, err := zlib.NewReader(bytes.NewReader(z))
+	require.NoError(t, err)
+	raw, err := io.ReadAll(zr)
+	require.NoError(t, err)
+	return raw
+}
+
+func TestImageSamplesKeptCompressed(t *testing.T) {
+	d := New()
+	d.SetCompression(false)
+	src := image.NewRGBA(image.Rect(0, 0, 1000, 1000))
+	draw.Draw(src, src.Bounds(), image.NewUniform(color.RGBA{R: 200, G: 30, B: 10, A: 255}), image.Point{}, draw.Src)
+	img, err := d.AddImage(pngBytes(t, src), ImageOptions{})
+	require.NoError(t, err)
+	assert.Less(t, len(img.pix)+len(img.alpha), 20_000, "samples retained uncompressed")
+	assert.Empty(t, img.alpha, "an opaque image has no soft mask")
+	assert.Len(t, samples(t, img.pix), 3_000_000, "decompressed RGB samples")
+
+	p := d.AddPage(100, 100)
+	p.DrawImage(img, 0, 0, 10, 10)
+	pp := parsePDF(t, render(t, d))
+	assert.Len(t, pp.find("/Subtype /Image", "/FlateDecode"), 1, "image not Flate-compressed with SetCompression(false)")
+}
+
+func TestImageTotalBudgetDefault(t *testing.T) {
+	d := New()
+	d.decodedPixels = DefaultMaxDecodedPixels
+	_, err := d.AddImage(pngBytes(t, image.NewGray(image.Rect(0, 0, 2, 2))), ImageOptions{})
+	assert.ErrorIs(t, err, ErrImageBudget, "default total budget")
+
+	d = New()
+	d.SetImageLimits(0, -1)
+	d.decodedPixels = DefaultMaxDecodedPixels
+	_, err = d.AddImage(pngBytes(t, image.NewGray(image.Rect(0, 0, 2, 2))), ImageOptions{})
+	assert.NoError(t, err, "negative total means no limit")
+}
+
+func TestDrawImageForeignDocument(t *testing.T) {
+	red := image.NewRGBA(image.Rect(0, 0, 2, 2))
+	blue := image.NewRGBA(image.Rect(0, 0, 3, 3))
+	a, b := New(), New()
+	a.SetCompression(false)
+	b.SetCompression(false)
+	logo, err := a.AddImage(pngBytes(t, red), ImageOptions{})
+	require.NoError(t, err)
+	own, err := b.AddImage(pngBytes(t, blue), ImageOptions{})
+	require.NoError(t, err)
+	p := b.AddPage(100, 100)
+	p.DrawImage(own, 0, 0, 10, 10)
+	p.DrawImage(logo, 50, 50, 10, 10)
+
+	pp := parsePDF(t, render(t, b))
+	page := pp.one(t, "/Type /Page ")
+	content := string(pp.data(t, refOf(t, page.dict, "/Contents")))
+	assert.Equal(t, 1, strings.Count(content, " Do"), "foreign image drawn: %q", content)
+}
+
+func TestAddImageCopiesPassThroughJPEG(t *testing.T) {
+	data := photoJPEG(t, 16, 16, false)
+	orig := bytes.Clone(data)
+	d := New()
+	img, err := d.AddImage(data, ImageOptions{})
+	require.NoError(t, err)
+	clear(data)
+	assert.Equal(t, orig, img.jpeg, "pass-through JPEG aliases the caller's slice")
 }
