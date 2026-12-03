@@ -1,5 +1,9 @@
 package layout
 
+import (
+	"github.com/PaddleHQ/go-html2pdf/internal/font"
+)
+
 // ItemKind identifies a display list entry.
 type ItemKind uint8
 
@@ -28,5 +32,11 @@ type Item struct {
 	Kind       ItemKind
 	X, Y, W, H float64
 	Color      Color
+	Text       string
+	Face       *font.Face
+	Size, Base float64
+	LetterSp   float64
+	WordSp     float64
 	URL        string
+	Kern       bool // IText: apply the face's pair kerning
 }
