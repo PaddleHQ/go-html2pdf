@@ -40,6 +40,7 @@ type source struct {
 	once   sync.Once
 	tt     *ttFont
 	err    error
+	cache  *tableCache // shared by the faces of one file
 }
 
 // Face is a single font face: either a TrueType/OpenType face (from a file or from
@@ -47,10 +48,12 @@ type source struct {
 type Face struct {
 	psName       string
 	family       string
+	legacyFamily string // name ID 1 when it differs from the typographic family
 	subfamily    string
 	bold, italic bool
-	weight       int // usWeightClass
-	width        int // usWidthClass, 5 = normal
+	weight       int  // usWeightClass
+	width        int  // usWidthClass, 5 = normal
+	colorBitmaps bool // sbix/CBDT color glyphs, which PDF output cannot show
 
 	std *stdFont // non-nil for a standard font
 	src *source  // nil for a standard font
@@ -116,6 +119,9 @@ func (s *source) load() *ttFont {
 			return
 		}
 		defer done()
+		if s.cache != nil {
+			r = &cachedReader{ReaderAt: r, cache: s.cache}
+		}
 		s.tt, s.err = loadTT(r, s.offset)
 	})
 	return s.tt
