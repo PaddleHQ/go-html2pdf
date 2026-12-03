@@ -48,7 +48,7 @@ func isSmallTTF(p string, e os.DirEntry) bool {
 
 // FuzzAddData feeds arbitrary bytes through Collection.AddData and then
 // exercises everything the renderer does with a face: matching, fallback,
-// metrics, glyph lookup, advances and subsetting.
+// metrics, glyph lookup, advances, kerning and subsetting.
 func FuzzAddData(f *testing.F) {
 	var seeds [][]byte
 	for _, format := range []int{4, 6, 12} {
@@ -112,6 +112,12 @@ func FuzzAddData(f *testing.F) {
 				}
 			}
 			face.GlyphAdvance(0xFFFF)
+			for l := range used {
+				for r := range used {
+					face.Kern(l, r)
+				}
+			}
+			face.Kern(0xFFFF, 0xFFFF)
 			// Only panics matter: a malformed font may fail to subset.
 			_, _ = face.Subset(gidList(used))
 			_, _ = face.Subset([]uint16{0xFFFF, 1, 2, 3, 4})
