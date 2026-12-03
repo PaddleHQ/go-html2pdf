@@ -84,6 +84,7 @@ var nasty = []string{
 	`<svg id="r"><use href="#r"/><svg><use href="#r"/></svg></svg>`,
 	`<svg><text x="nan" y="1e308" font-size="1e308" dx="a b c" letter-spacing="1e308">text<tspan font-size="-5">x</tspan><tspan><tspan><tspan/></tspan></tspan></text></svg>`,
 	`<svg><text font-size="10" stroke="red" fill="url(#none)" transform="skewX(90)">` + "\x00�\U0001F600 emoji ́" + `</text></svg>`,
+	`<svg><image href="data:image/png;base64," width="10"/><image href="data:image/svg+xml,<svg><image href='data:image/svg+xml,<svg/>'/></svg>"/></svg>`,
 	`<svg><style>*{fill:url(</style><style>@media{{{{</style><rect style="fill:;;;:;stroke:" width="1" height="1"/></svg>`,
 	`<svg><rect width="1" height="1" fill="url(" stroke="url(#" opacity="nan" fill-opacity="1e308"/></svg>`,
 	`<svg><svg><svg><svg width="0"><rect width="1" height="1"/></svg></svg></svg><svg viewBox="1 2 3"/></svg>`,
@@ -142,6 +143,8 @@ func TestMutations(t *testing.T) {
 	for _, n := range names {
 		inputs[n] = []byte(fixtures[n])
 	}
+	names = append(names, "inline")
+	inputs["inline"] = []byte(strings.Replace(inlineHTML, "CHECKER", checkerURI, 1))
 
 	step, mutations := 11, 200
 	if testing.Short() {
