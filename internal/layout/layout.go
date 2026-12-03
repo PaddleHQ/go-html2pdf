@@ -78,6 +78,10 @@ type ctx struct {
 	mmSlack float64
 	// baseline of the last line box laid out (for inline-block alignment)
 	lastBaseline float64
+	// orphanMove is a block whose lines broke across pages leaving fewer
+	// than its orphans on the first page, set by layoutInline for the
+	// block's parent to move it to the next page.
+	orphanMove *Box
 
 	boxes, work int   // boxes built and work units done, for Config.Check
 	err         error // set once Config.Check fails; layout then winds down
@@ -984,8 +988,11 @@ func (c *ctx) kidTop(l *kidsLayout, k *Box) float64 {
 // its top and height.
 func (c *ctx) layoutKid(k *Box, kx, cy, kw float64) (ky, h float64) {
 	s := c.snap()
+	c.orphanMove = nil
 	h = c.layoutBlock(k, kx, cy, kw, -1)
-	if unbreakable(k) && c.straddles(cy, h) {
+	orphaned := c.orphanMove == k && !c.atPageTop(cy) && h <= c.cfg.PageHeight+eps
+	c.orphanMove = nil
+	if unbreakable(k) && c.straddles(cy, h) || orphaned {
 		c.restore(s)
 		cy = c.nextPage(cy)
 		h = c.layoutBlock(k, kx, cy, kw, -1)

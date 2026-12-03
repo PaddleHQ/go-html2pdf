@@ -107,6 +107,11 @@ type Style struct {
 	Opacity float64 // the element's own opacity, which opacity: inherit takes
 	Content string
 
+	// Orphans and Widows are the inherited orphans and widows properties;
+	// 0 is their initial value, which wkhtmltopdf's WebKit treats as auto:
+	// neither is enforced unless set (see layoutInline).
+	Orphans, Widows int
+
 	// Fixed marks position: fixed (Position is then posAbsolute): the box is
 	// positioned against the initial containing block instead of its
 	// nearest positioned ancestor.
@@ -237,6 +242,7 @@ func initialStyle(p *Style) *Style {
 		TextIndent: p.TextIndent, BreakWord: p.BreakWord, ListType: p.ListType,
 		TextRendering: p.TextRendering, FontKerning: p.FontKerning,
 		Collapse: p.Collapse, Spacing: p.Spacing, Alpha: p.Alpha,
+		Orphans: p.Orphans, Widows: p.Widows,
 	}
 	return s
 }
@@ -789,6 +795,24 @@ func (sc *styleComputer) paging() {
 	}
 	if v, ok := sc.val("page-break-inside"); ok {
 		s.AvoidInside = v == "avoid"
+	}
+	sc.lineCount("orphans", &s.Orphans)
+	sc.lineCount("widows", &s.Widows)
+}
+
+// lineCount reads the orphans or widows property into dst.
+func (sc *styleComputer) lineCount(name string, dst *int) {
+	v, ok := sc.val(name)
+	if !ok {
+		if sc.decl[name] == kwInitial {
+			*dst = 0
+		}
+		return
+	}
+	if n, err := strconv.Atoi(v); err == nil && n > 0 {
+		*dst = n
+	} else if v == kwAuto {
+		*dst = 0
 	}
 }
 
