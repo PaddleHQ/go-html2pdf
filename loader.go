@@ -1,0 +1,480 @@
+package html2pdf
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
+	"mime/multipart"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	defaultTimeout = 30 * time.Second
+)
+
+var (
+	errInternalLoad      = errors.New("html2pdf: internal error loading")
+	errUnsupportedScheme = errors.New("unsupported URL scheme")
+	errHTTPStatus        = errors.New("HTTP status")
+	errMalformedDataURL  = errors.New("malformed data URL")
+)
+
+type resource struct {
+	data        []byte
+	contentType string
+	url         string // final URL after redirects
+	err         error
+}
+
+// loader fetches a page object's document and its sub-resources. fetch and
+// prefetch are safe for concurrent use; everything else about a loader is
+// used by the conversion goroutine only.
+type loader struct {
+	ctx    context.Context //nolint:containedctx // a loader serves one conversion and fetches within its context
+	opts   *pageOptions
+	local  bool // the main document is a local file or in-memory HTML
+	logf   func(level int, format string, args ...any)
+	client *http.Client
+
+	mu    sync.Mutex
+	cache map[string]*cacheEntry
+}
+
+// cacheEntry is one URL's slot in the loader's cache. The goroutine that
+// creates it fetches the resource; others wait for done.
+type cacheEntry struct {
+	done chan struct{}
+	res  *resource
+}
+
+func newLoader(ctx context.Context, opts *pageOptions, logf func(int, string, ...any)) (*loader, error) {
+	l := &loader{ctx: ctx, opts: opts, logf: logf, cache: map[string]*cacheEntry{}}
+	rt, err := newTransport(opts)
+	if err != nil {
+		return nil, err
+	}
+	l.client = &http.Client{Transport: rt, Timeout: defaultTimeout}
+	return l, nil
+}
+
+// newTransport builds the round tripper of a loader: http.DefaultTransport,
+// cloned with the proxy and client certificate options applied when it is
+// an *http.Transport.
+func newTransport(opts *pageOptions) (http.RoundTripper, error) {
+	base := http.DefaultTransport
+	tr, ok := base.(*http.Transport)
+	if !ok {
+		return base, nil
+	}
+	tr = tr.Clone()
+	if err := setProxy(tr, opts); err != nil {
+		return nil, err
+	}
+	if err := setClientCert(tr, opts); err != nil {
+		return nil, err
+	}
+	return tr, nil
+}
+
+// setProxy applies the Proxy and BypassProxyFor options to tr.
+func setProxy(tr *http.Transport, opts *pageOptions) error {
+	switch {
+	case opts.Proxy == "":
+		return nil
+	case strings.EqualFold(opts.Proxy, "none"):
+		tr.Proxy = nil
+		return nil
+	}
+	p := opts.Proxy
+	if !strings.Contains(p, "://") {
+		p = "http://" + p
+	}
+	pu, err := url.Parse(p)
+	if err != nil {
+		return fmt.Errorf("html2pdf: invalid proxy %q: %w", opts.Proxy, err)
+	}
+	bypass := opts.BypassProxyFor
+	tr.Proxy = func(req *http.Request) (*url.URL, error) {
+		for _, h := range bypass {
+			if strings.EqualFold(h, req.URL.Hostname()) {
+				return nil, nil //nolint:nilnil // http.Transport.Proxy: a nil URL and no error mean no proxy
+			}
+		}
+		return pu, nil
+	}
+	return nil
+}
+
+// setClientCert applies the SSLCrtPath, SSLKeyPath and SSLKeyPassword
+// options to tr.
+func setClientCert(tr *http.Transport, opts *pageOptions) error {
+	if opts.SSLCrtPath == "" && opts.SSLKeyPath == "" {
+		return nil
+	}
+	cert, err := loadClientCert(opts.SSLCrtPath, opts.SSLKeyPath, opts.SSLKeyPassword)
+	if err != nil {
+		return err
+	}
+	if tr.TLSClientConfig == nil {
+		tr.TLSClientConfig = &tls.Config{}
+	} else {
+		tr.TLSClientConfig = tr.TLSClientConfig.Clone()
+	}
+	tr.TLSClientConfig.Certificates = []tls.Certificate{cert}
+	return nil
+}
+
+func loadClientCert(crtPath, keyPath, password string) (tls.Certificate, error) {
+	crt, err := os.ReadFile(crtPath) //nolint:gosec // G304: reading the certificate file the caller named is the purpose
+	if err != nil {
+		return tls.Certificate{}, fmt.Errorf("html2pdf: reading client certificate: %w", err)
+	}
+	key, err := os.ReadFile(keyPath) //nolint:gosec // G304: reading the key file the caller named is the purpose
+	if err != nil {
+		return tls.Certificate{}, fmt.Errorf("html2pdf: reading client key: %w", err)
+	}
+	if password != "" {
+		block, _ := pem.Decode(key)
+		if block != nil && x509.IsEncryptedPEMBlock(block) { //nolint:staticcheck // SA1019: wkhtmltopdf accepts legacy PEM encryption
+			der, err := x509.DecryptPEMBlock(block, []byte(password)) //nolint:staticcheck // SA1019: as wkhtmltopdf does
+			if err != nil {
+				return tls.Certificate{}, fmt.Errorf("html2pdf: decrypting client key: %w", err)
+			}
+			key = pem.EncodeToMemory(&pem.Block{Type: block.Type, Bytes: der})
+		}
+	}
+	cert, err := tls.X509KeyPair(crt, key)
+	if err != nil {
+		return tls.Certificate{}, fmt.Errorf("html2pdf: loading client certificate: %w", err)
+	}
+	return cert, nil
+}
+
+// inputURL turns a command-line style input (URL or file name) into a URL.
+func inputURL(input string) string {
+	if isURL(input) {
+		return input
+	}
+	abs, err := filepath.Abs(input)
+	if err != nil {
+		abs = input
+	}
+	return fileURL(abs)
+}
+
+func isURL(input string) bool {
+	if u, err := url.Parse(input); err == nil && len(u.Scheme) > 1 {
+		switch u.Scheme {
+		case schemeHTTP, schemeHTTPS, schemeFile, "data":
+			return true
+		}
+	}
+	return false
+}
+
+// closeQuietly closes c and discards the error: it is used for files opened
+// read-only and for response bodies, whose data has been read by then.
+func closeQuietly(c io.Closer) { _ = c.Close() }
+
+func fileURL(name string) string {
+	p := filepath.ToSlash(name)
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	return (&url.URL{Scheme: schemeFile, Path: p}).String()
+}
+
+func filePath(u *url.URL) string {
+	p := u.Path
+	if len(p) > 2 && p[0] == '/' && p[2] == ':' { // /C:/…
+		p = p[1:]
+	}
+	return filepath.FromSlash(p)
+}
+
+// URL schemes the loader handles.
+const (
+	schemeHTTP  = "http"
+	schemeHTTPS = "https"
+	schemeFile  = "file"
+)
+
+var errBlocked = errors.New("access to local files is blocked (set EnableLocalFileAccess or Allow)")
+
+func (l *loader) localAllowed(name string) bool {
+	if !l.local {
+		return false
+	}
+	if l.opts.EnableLocalFileAccess {
+		return true
+	}
+	return l.osAllowed(name)
+}
+
+// osAllowed reports whether Allow lets a page read the named local file.
+func (l *loader) osAllowed(name string) bool {
+	abs, err := filepath.Abs(name)
+	if err != nil {
+		return false
+	}
+	for _, dir := range l.opts.Allow {
+		d, err := filepath.Abs(dir)
+		if err != nil {
+			continue
+		}
+		d = strings.TrimSuffix(d, string(filepath.Separator)) + string(filepath.Separator)
+		if hasPathPrefix(abs+string(filepath.Separator), d) {
+			return true
+		}
+	}
+	return false
+}
+
+// hasPathPrefix reports whether path starts with prefix. Windows file names
+// are case-insensitive, so the comparison ignores case there.
+func hasPathPrefix(name, prefix string) bool {
+	if runtime.GOOS == "windows" {
+		return len(name) >= len(prefix) && strings.EqualFold(name[:len(prefix)], prefix)
+	}
+	return strings.HasPrefix(name, prefix)
+}
+
+// fetch loads a URL. main marks documents named explicitly by the caller
+// (the page itself, header/footer HTML, the user style sheet), which are
+// exempt from the local file access restrictions and receive the POST data
+// and custom headers.
+//
+// Results are cached by URL (without fragment), errors included, and
+// concurrent calls for the same URL share one load.
+func (l *loader) fetch(rawURL string, main bool) *resource {
+	return l.load(cacheKey(rawURL), main)
+}
+
+// cacheKey is the URL a fetch of rawURL loads and caches under.
+func cacheKey(rawURL string) string {
+	if i := strings.IndexByte(rawURL, '#'); i >= 0 && !strings.HasPrefix(rawURL, "data:") {
+		return rawURL[:i]
+	}
+	return rawURL
+}
+
+// load is fetch for a URL without fragment.
+func (l *loader) load(rawURL string, main bool) *resource {
+	l.mu.Lock()
+	if e, ok := l.cache[rawURL]; ok {
+		l.mu.Unlock()
+		<-e.done
+		return e.res
+	}
+	e := &cacheEntry{done: make(chan struct{})}
+	l.cache[rawURL] = e
+	l.mu.Unlock()
+
+	defer func() {
+		if e.res != nil {
+			close(e.done)
+			return
+		}
+		// fetchUncached panicked: settle the entry so that waiters do not
+		// block forever, then let the panic continue.
+		p := recover()
+		e.res = &resource{url: rawURL, err: fmt.Errorf("%w %s: %v", errInternalLoad, rawURL, p)}
+		close(e.done)
+		if p != nil { // nil: runtime.Goexit, which carries on by itself
+			panic(p)
+		}
+	}()
+	r := l.fetchUncached(rawURL, main)
+	if r.url == "" {
+		r.url = rawURL
+	}
+	e.res = r
+	return r
+}
+
+func (l *loader) fetchUncached(rawURL string, main bool) *resource {
+	if err := l.ctx.Err(); err != nil {
+		return &resource{err: err}
+	}
+	if strings.HasPrefix(rawURL, "data:") {
+		return decodeDataURL(rawURL)
+	}
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return &resource{err: err}
+	}
+	switch u.Scheme {
+	case schemeFile, "":
+		return l.fetchFile(u, rawURL, main)
+	case schemeHTTP, schemeHTTPS:
+		return l.fetchHTTP(u, main)
+	}
+	return &resource{err: fmt.Errorf("%w %q", errUnsupportedScheme, u.Scheme)}
+}
+
+// fetchFile loads a file URL, or a bare file name (rawURL, when u has no
+// scheme), from the FileSystem or the local file system.
+func (l *loader) fetchFile(u *url.URL, rawURL string, main bool) *resource {
+	name := filePath(u)
+	if u.Scheme == "" {
+		name = rawURL
+	}
+	if !main && !l.localAllowed(name) {
+		return &resource{err: errBlocked}
+	}
+	f, err := os.Open(name) //nolint:gosec // G304: the page itself, or a file local file access allows (checked above)
+	if err != nil {
+		return &resource{err: err}
+	}
+	defer closeQuietly(f)
+	data, err := io.ReadAll(f)
+	return &resource{data: data, err: err, contentType: mime.TypeByExtension(filepath.Ext(name))}
+}
+
+// fetchHTTP makes the request for u.
+func (l *loader) fetchHTTP(u *url.URL, main bool) *resource {
+	req, failed := l.newRequest(u, main)
+	if failed != nil {
+		return failed
+	}
+	resp, err := l.client.Do(req)
+	if err != nil {
+		return &resource{err: err}
+	}
+	defer closeQuietly(resp.Body)
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return &resource{err: err}
+	}
+	r := &resource{data: data, contentType: resp.Header.Get("Content-Type"), url: resp.Request.URL.String()}
+	if resp.StatusCode >= 400 {
+		r.err = fmt.Errorf("%w %s", errHTTPStatus, resp.Status)
+	}
+	return r
+}
+
+// newRequest builds the request for u, or returns the failed resource when
+// it cannot.
+func (l *loader) newRequest(u *url.URL, main bool) (req *http.Request, failed *resource) {
+	o := l.opts
+	method, ctype := http.MethodGet, ""
+	var body io.Reader
+	if main && (len(o.Post) > 0 || len(o.PostFiles) > 0) {
+		method = http.MethodPost
+		if body, ctype, failed = postBody(o); failed != nil {
+			return nil, failed
+		}
+	}
+	req, err := http.NewRequestWithContext(l.ctx, method, u.String(), body)
+	if err != nil {
+		return nil, &resource{err: err}
+	}
+	l.setHeaders(req, main, ctype)
+	return req, nil
+}
+
+// setHeaders sets the headers and credentials of a request: the
+// content type of its body (ctype, or "" for none).
+func (l *loader) setHeaders(req *http.Request, main bool, ctype string) {
+	o := l.opts
+	if ctype != "" {
+		req.Header.Set("Content-Type", ctype)
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; go-html2pdf)")
+	if main || o.CustomHeaderPropagation {
+		for _, h := range o.CustomHeaders {
+			req.Header.Set(h.Name, h.Value)
+		}
+	}
+	if o.Username != "" {
+		req.SetBasicAuth(o.Username, o.Password)
+	}
+}
+
+// postBody returns the body of a POST request with the Post and PostFile
+// fields of o, and its content type, or the failed resource when it cannot
+// be built.
+func postBody(o *pageOptions) (body io.Reader, ctype string, failed *resource) {
+	if len(o.PostFiles) == 0 {
+		form := url.Values{}
+		for _, p := range o.Post {
+			form.Add(p.Name, p.Value)
+		}
+		return strings.NewReader(form.Encode()), "application/x-www-form-urlencoded", nil
+	}
+	return multipartBody(o)
+}
+
+// multipartBody is postBody for a request that uploads files.
+func multipartBody(o *pageOptions) (body io.Reader, ctype string, failed *resource) {
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	for _, p := range o.Post {
+		if err := mw.WriteField(p.Name, p.Value); err != nil {
+			return nil, "", &resource{err: err}
+		}
+	}
+	for _, p := range o.PostFiles {
+		data, err := os.ReadFile(p.Value) //nolint:gosec // G304: reading the file the caller named with PostFile is the purpose
+		if err != nil {
+			return nil, "", &resource{err: err}
+		}
+		fw, err := mw.CreateFormFile(p.Name, filepath.Base(p.Value))
+		if err != nil {
+			return nil, "", &resource{err: err}
+		}
+		if _, err := fw.Write(data); err != nil {
+			return nil, "", &resource{err: err}
+		}
+	}
+	if err := mw.Close(); err != nil {
+		return nil, "", &resource{err: err}
+	}
+	return &buf, mw.FormDataContentType(), nil
+}
+
+func decodeDataURL(s string) *resource {
+	rest := strings.TrimPrefix(s, "data:")
+	before, after, ok := strings.Cut(rest, ",")
+	if !ok {
+		return &resource{err: errMalformedDataURL}
+	}
+	meta, payload := before, after
+	r := &resource{url: "data:"}
+	if before, ok := strings.CutSuffix(meta, ";base64"); ok {
+		r.contentType = before
+		payload = strings.Map(func(c rune) rune {
+			if c == ' ' || c == '\n' || c == '\r' || c == '\t' {
+				return -1
+			}
+			return c
+		}, payload)
+		if un, err := url.PathUnescape(payload); err == nil {
+			payload = un
+		}
+		data, err := base64.StdEncoding.DecodeString(payload)
+		if err != nil {
+			data, err = base64.RawStdEncoding.DecodeString(strings.TrimRight(payload, "="))
+		}
+		r.data, r.err = data, err
+		return r
+	}
+	r.contentType = meta
+	un, err := url.PathUnescape(payload)
+	r.data, r.err = []byte(un), err
+	return r
+}
