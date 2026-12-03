@@ -282,7 +282,7 @@ func (r *run) layoutHF(st *objState, hs *hfState, vars map[string]string) (res *
 	}
 	tmp := &objState{o: st.o, ld: hs.ld, scale: scale, cascade: hs.cascade}
 	cfg := r.layoutConfig(tmp, hs.cbase, vw, 0)
-	cfg.Forms = false
+	cfg.Forms, cfg.Tagged = false, false
 	res = layout.Layout(doc, cfg)
 	if res.Err != nil {
 		r.fail(res.Err)
@@ -292,6 +292,8 @@ func (r *run) layoutHF(st *objState, hs *hfState, vars map[string]string) (res *
 
 func (r *run) paintHF(pg *pdf.Page, st *objState, hs *hfState, vars map[string]string) {
 	hf := hs.hf
+	pg.BeginArtifact(hfArtifact(hs)) // with TaggedPDF
+	defer pg.EndMarked()
 	cw := r.pw - r.ml - r.mr
 	spacing := hf.Spacing * mm
 	// edge is where the header ends / the footer starts
