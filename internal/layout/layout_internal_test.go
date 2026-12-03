@@ -1,17 +1,74 @@
 package layout
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/css"
+	"github.com/PaddleHQ/go-html2pdf/internal/dom"
+	"github.com/PaddleHQ/go-html2pdf/internal/font"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
+
+// run lays out HTML with the standard (metric-only) fonts so results do
+// not depend on the fonts installed on the machine.
+func run(t *testing.T, html string, width, pageH float64) *Result {
+	t.Helper()
+	doc := dom.Parse(html)
+	cas := css.NewCascade()
+	cas.Add(css.DefaultUA(), css.OriginUA)
+	doc.Walk(func(n *dom.Node) bool {
+		if n.Type == dom.ElementNode && n.Tag == "style" {
+			cas.Add(css.Parse(n.Text(), css.Options{Media: "screen", ViewportWidth: width}), css.OriginAuthor)
+		}
+		return true
+	})
+	return Layout(doc, Config{Width: width, PageHeight: pageH, Fonts: font.NewEmptyCollection(), Cascade: cas})
+}
+
+func rects(r *Result, c Color) []Item {
+	var out []Item
+	for i := range r.Items {
+		if it := &r.Items[i]; it.Kind == IRect && it.Color == c {
+			out = append(out, *it)
+		}
+	}
+	return out
+}
 
 var (
 	red  = Color{R: 1, A: 1}
 	blue = Color{B: 1, A: 1}
 )
+
+const reset = `<style>body{margin:0;font:10px/20px Helvetica} p{margin:0}</style>`
+
+func TestBlockFlowAndMarginCollapsing(t *testing.T) {
+	r := run(t, reset+`<div style="margin-bottom:30px;height:10px;background:red"></div>
+		<div style="margin-top:20px;height:10px;background:blue"></div>
+		<div><div style="margin-top:15px;height:5px;background:red"></div></div>`, 400, 0)
+	rd, bl := rects(r, red), rects(r, blue)
+	require.Len(t, rd, 2, "red rects")
+	require.Len(t, bl, 1, "blue rects")
+	assert.InDelta(t, 0, rd[0].Y, 0.01, "first block y")
+	assert.InDelta(t, 400, rd[0].W, 0.01, "first block w")
+	assert.InDelta(t, 40, bl[0].Y, 0.01, "second block y") // margins collapse to max(30, 20)
+	assert.InDelta(t, 65, rd[1].Y, 0.01, "nested block y") // child margin collapses through its parent
+	assert.InDelta(t, 70, r.Height, 0.01, "height")
+}
+
+func TestWebkitAlignBlocks(t *testing.T) {
+	for align, want := range map[string]float64{"-webkit-center": 150, "-webkit-right": 300, "-webkit-left": 0, "center": 0} {
+		html := fmt.Sprintf(`<div style="text-align:%s"><div style="width:100px;height:10px;background:red"></div></div>`, align)
+		r := run(t, reset+html, 400, 0)
+		rd := rects(r, red)
+		if assert.Len(t, rd, 1, "text-align: %s", align) {
+			assert.InDelta(t, want, rd[0].X, 0.01, "text-align: %s", align)
+		}
+	}
+}
 
 func TestValues(t *testing.T) {
 	colors := map[string]Color{
