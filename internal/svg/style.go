@@ -66,30 +66,35 @@ func inheritVars(decls, parent map[string]string) (vars map[string]string, own b
 	return vars, true
 }
 
-type paintKind uint8
-
-const (
-	paintNone paintKind = iota
-	paintColor
-	paintCurrent // currentColor, resolved against the color property
-)
-
-// paintSpec is a fill or stroke value as specified.
+// paintSpec is a fill or stroke value as specified: a color, or currentColor.
+// With ref set (url(#id)), the value is the fallback for an unresolvable
+// reference. A spec paints nothing when it is not current and c has no alpha.
 type paintSpec struct {
-	kind paintKind
-	c    css.Color
+	ref     string
+	current bool
+	c       css.Color
 }
 
 func parsePaint(s string) (paintSpec, bool) {
 	s = strings.TrimSpace(s)
+	if id, rest, ok := urlRef(s); ok {
+		p, _ := parsePlainPaint(rest)
+		p.ref = id
+		return p, true
+	}
+	return parsePlainPaint(s)
+}
+
+// parsePlainPaint parses none, currentColor or a color.
+func parsePlainPaint(s string) (paintSpec, bool) {
 	switch ascii.ToLower(s) {
 	case keywordNone:
 		return paintSpec{}, true
 	case "currentcolor":
-		return paintSpec{kind: paintCurrent}, true
+		return paintSpec{current: true}, true
 	}
 	if c, ok := css.ParseColor(s); ok {
-		return paintSpec{kind: paintColor, c: c}, true
+		return paintSpec{c: c}, true
 	}
 	return paintSpec{}, false
 }

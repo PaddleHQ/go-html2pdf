@@ -50,6 +50,10 @@ type Options struct {
 	// which rem refers to, for an inline <svg>. When it is 0 the <svg> is
 	// the root.
 	RootFontSize float64
+	// IDs resolves ids outside the <svg>, such as shared <defs>. Build it once
+	// per document with NewIDIndex; when nil the document is indexed per
+	// parse.
+	IDs func(id string) *dom.Node
 }
 
 // ParseBytes parses a standalone SVG file. It uses the HTML parser of
@@ -219,19 +223,24 @@ func privateCascade(root *dom.Node) *css.Cascade {
 	return cas
 }
 
-// newCompiler prepares the compilation of the <svg> element root: style
+// newCompiler prepares the compilation of the <svg> element root: ids, style
 // sheets and the initial style.
 func newCompiler(root *dom.Node, o Options) *compiler {
 	c := &compiler{
 		cascade: o.Cascade,
+		root:    root,
+		ids:     map[string]*dom.Node{},
+		lookup:  o.IDs,
+		grads:   map[*dom.Node]*gradDef{},
 		paths:   map[*dom.Node]path{},
 	}
+	indexIDs(root, c.ids)
 	if c.cascade == nil {
 		c.cascade = privateCascade(root)
 	}
 	base := &style{
 		color:       css.Color{A: 1},
-		fill:        paintSpec{kind: paintColor, c: css.Color{A: 1}},
+		fill:        paintSpec{c: css.Color{A: 1}},
 		fillOpacity: 1, strokeOpacity: 1,
 		strokeWidth: 1, miterLimit: 4,
 		visible:  true,
