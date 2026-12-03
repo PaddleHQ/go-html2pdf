@@ -1199,7 +1199,7 @@ func (ls *lineSet) atom(f *frag) {
 		it.Base += top
 		c.items = append(c.items, it)
 	}
-	ls.link.add(c, f.box.Link, f.x, f.x+f.w, top, top+f.ah)
+	ls.link.add(c, f.box.Link, f.box.tag, f.x, f.x+f.w, top, top+f.ah)
 }
 
 // text emits the run of visually adjacent text fragments starting at
@@ -1213,7 +1213,7 @@ func (ls *lineSet) text(vi int, vis []int, cache metricsCache) int {
 	if st.Visibility != visHidden && strings.TrimSpace(text) != "" {
 		ls.textItem(f, text, endRun, b, m)
 	}
-	ls.link.add(ls.c, f.box.Link, f.x, endRun, b-m.a, b+m.d)
+	ls.link.add(ls.c, f.box.Link, f.box.tag, f.x, endRun, b-m.a, b+m.d)
 	return vj
 }
 
@@ -1246,8 +1246,11 @@ func (ls *lineSet) textItem(f *frag, text string, endRun, b float64, m lineMetri
 	c.items = append(c.items, Item{
 		Kind: IText, X: f.x, Y: b - m.a, W: endRun - f.x, H: m.a + m.d, Base: b,
 		Text: text, Face: f.face, Size: st.FontSize, Color: col, LetterSp: st.LetterSp, WordSp: st.WordSp + ls.extra,
-		Kern: kerned(st, f.face, f.level),
+		Kern: kerned(st, f.face, f.level), Tag: f.box.tag,
 	})
+	if c.cfg.Tagged && f.level&1 == 1 {
+		c.items[len(c.items)-1].Level = 1 // right-to-left, in visual order
+	}
 	if st.Deco != 0 {
 		ls.decorations(f, col, endRun, b)
 	}
@@ -1280,25 +1283,26 @@ func (ls *lineSet) decorations(f *frag, col Color, endRun, b float64) {
 type linkRun struct {
 	href             string
 	x0, x1, top, bot float64
+	tag              int32
 }
 
 // flush emits the link area collected so far.
 func (l *linkRun) flush(c *ctx) {
 	if l.href != "" && l.x1 > l.x0 {
-		c.items = append(c.items, Item{Kind: ILink, X: l.x0, Y: l.top, W: l.x1 - l.x0, H: l.bot - l.top, URL: l.href})
+		c.items = append(c.items, Item{Kind: ILink, X: l.x0, Y: l.top, W: l.x1 - l.x0, H: l.bot - l.top, URL: l.href, Tag: l.tag})
 	}
 	l.href = ""
 }
 
 // add extends the link area with the span [x0, x1] x [t, b] of a fragment
 // linking to href, starting a new area when it does not continue this one.
-func (l *linkRun) add(c *ctx, href string, x0, x1, t, b float64) {
+func (l *linkRun) add(c *ctx, href string, tag int32, x0, x1, t, b float64) {
 	if href != l.href || x0 > l.x1+0.5 {
 		l.flush(c)
 		if href == "" {
 			return
 		}
-		l.href, l.x0, l.top, l.bot = href, x0, t, b
+		l.href, l.x0, l.top, l.bot, l.tag = href, x0, t, b, tag
 	}
 	l.x1 = x1
 	l.top, l.bot = min(l.top, t), max(l.bot, b)

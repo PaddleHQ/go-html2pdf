@@ -35,6 +35,9 @@ type Config struct {
 	// is reported in Result.Err; it bounds the work a hostile document can
 	// cause (a box budget, a context deadline).
 	Check func(boxes int) error
+	// Tagged builds the logical structure for tagged PDF: Result.Tags and
+	// Item.Tag (see tags.go).
+	Tagged bool
 }
 
 // Result is a laid-out document.
@@ -46,6 +49,8 @@ type Result struct {
 	// Err is the error returned by Config.Check, if it stopped the layout;
 	// the other fields are then incomplete.
 	Err error
+	// Tags is the logical structure, in document order, with Config.Tagged.
+	Tags []Tag
 }
 
 type faceKey struct {
@@ -95,6 +100,7 @@ type ctx struct {
 	// than its orphans on the first page, set by layoutInline for the
 	// block's parent to move it to the next page.
 	orphanMove *Box
+	tags       []Tag // see tags.go
 
 	boxes, work int   // boxes built and work units done, for Config.Check
 	err         error // set once Config.Check fails; layout then winds down
@@ -128,6 +134,9 @@ func Layout(doc *dom.Node, cfg Config) *Result {
 	if root == nil {
 		return res
 	}
+	if cfg.Tagged {
+		c.buildTags(root)
+	}
 	res.Background = canvasBackground(root)
 	fl := []floatBox{}
 	c.floats = &fl
@@ -146,6 +155,7 @@ func Layout(doc *dom.Node, cfg Config) *Result {
 	}
 	c.extent(res)
 	res.Items = c.paintOrder()
+	res.Tags = c.tags
 	return res
 }
 
@@ -812,7 +822,7 @@ func (l *blockLayout) content() {
 		l.ch = l.rh
 		c.items = append(c.items, Item{
 			Kind: IImage, X: l.contentX, Y: l.contentY, W: l.w, H: l.rh, Src: b.Src,
-			Color: Color{A: st.Alpha},
+			Color: Color{A: st.Alpha}, Tag: b.tag,
 		})
 	case b.Kind == KCheck:
 		l.ch = l.rh
@@ -860,7 +870,7 @@ func (l *blockLayout) checkItem() {
 	if b.Field != nil {
 		c.items = append(c.items, Item{
 			Kind: IField, X: l.contentX, Y: l.contentY, W: l.w, H: l.rh, Name: b.Field.name,
-			On: b.Checked, Field: FieldCheckbox,
+			On: b.Checked, Field: FieldCheckbox, Tag: b.tag,
 		})
 	} else {
 		c.items = append(c.items, Item{
@@ -932,7 +942,7 @@ func (l *blockLayout) decorate() {
 		}
 		c.items = append(c.items, Item{
 			Kind: IField, X: l.x, Y: l.y, W: l.w + l.hx, H: l.h, Name: b.Field.name, Text: b.Field.value,
-			Field: kind, Size: st.FontSize,
+			Field: kind, Size: st.FontSize, Tag: b.tag,
 		})
 	}
 	if b.MarkerKind != markerNone && st.Visibility != visHidden {
@@ -1109,7 +1119,7 @@ func (c *ctx) textMarker(b *Box, col Color, base, asc, contentX, contentW float6
 		c.items = append(c.items, Item{
 			Kind: IText, X: mx, Y: base - asc, W: ws[i], H: st.FontSize,
 			Base: base, Text: r.text, Face: r.face, Size: st.FontSize, Color: col,
-			Kern: st.Kerning() && !r.face.IsStandard(),
+			Kern: st.Kerning() && !r.face.IsStandard(), Tag: b.lbl,
 		})
 		mx += ws[i]
 	}
