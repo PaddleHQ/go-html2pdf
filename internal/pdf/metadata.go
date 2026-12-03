@@ -54,6 +54,9 @@ func (d *Document) PDFAProblem() error {
 	if d.meta.pdfaPart == 0 {
 		return nil
 	}
+	if d.encryption != nil {
+		return errEncryptPDFA
+	}
 	if len(d.fields) > 0 {
 		// Text fields rely on the unembedded Helvetica and NeedAppearances.
 		return errPDFAFormFields
@@ -106,9 +109,10 @@ func (d *Document) modified() time.Time {
 }
 
 // writeMetadata writes the objects the catalog refers to for metadata and
-// returns the catalog entries, each preceded by a space. catalogID is the
-// number of the catalog, for encrypting its strings.
-func (d *Document) writeMetadata(w *pdfWriter, catalogID int) string {
+// returns the catalog entries, each preceded by a space; their strings are
+// built through o, the catalog's builder.
+func (d *Document) writeMetadata(o *objBuf) string {
+	w := o.w
 	var cat strings.Builder
 	if d.meta.xmp || d.meta.pdfaPart > 0 {
 		id := w.alloc()
@@ -118,13 +122,13 @@ func (d *Document) writeMetadata(w *pdfWriter, catalogID int) string {
 	if d.meta.pdfaPart > 0 {
 		icc := w.alloc()
 		w.stream(icc, "/N 3", srgbICC(), true)
-		srgb := w.str(catalogID, []byte("sRGB IEC61966-2.1"))
+		srgb := o.str([]byte("sRGB IEC61966-2.1"))
 		cat.WriteString(" /OutputIntents [<< /Type /OutputIntent /S /GTS_PDFA1 /OutputConditionIdentifier " + srgb +
-			" /RegistryName " + w.str(catalogID, []byte("http://www.color.org")) + " /Info " + w.str(catalogID, []byte("sRGB IEC61966-2.1")) +
+			" /RegistryName " + o.str([]byte("http://www.color.org")) + " /Info " + o.str([]byte("sRGB IEC61966-2.1")) +
 			" /DestOutputProfile " + ref(icc) + " >>]")
 	}
 	if lang := metaText(d.Info.Lang); lang != "" {
-		cat.WriteString(" /Lang " + w.text(catalogID, lang))
+		cat.WriteString(" /Lang " + o.text(lang))
 	}
 	if metaText(d.Info.Title) != "" {
 		cat.WriteString(" /ViewerPreferences << /DisplayDocTitle true >>")
