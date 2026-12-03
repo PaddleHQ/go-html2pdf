@@ -420,6 +420,10 @@ func (c *ctx) fixup(b *Box) {
 		b.Kids = c.wrapInlineRuns(b)
 		return
 	}
+	if b.isFlex() {
+		c.flexItems(b)
+		return
+	}
 	b.Kids = c.wrapTableParts(b)
 	if !hasBlockKid(b.Kids) {
 		b.InlineKids = true
@@ -876,6 +880,60 @@ func roman(n int) string {
 		}
 	}
 	return b.String()
+}
+
+// flexItems turns the children of a flex container into flex items: every
+// element child is blockified and each run of text gets an anonymous item.
+func (c *ctx) flexItems(b *Box) {
+	var kids []*Box
+	var run *Box
+	for _, k := range b.Kids {
+		if k.Kind == KText || k.Kind == KBreak {
+			kids, run = c.flexText(b, k, kids, run)
+			continue
+		}
+		run = nil
+		if k.St.Position != kwAbsolute {
+			c.blockifyFlexItem(k)
+		}
+		kids = append(kids, k)
+	}
+	b.Kids = kids
+}
+
+// flexText adds the text or break k of flex container b to the anonymous
+// item run, starting one at non-blank text, and returns kids and run.
+func (c *ctx) flexText(b, k *Box, kids []*Box, run *Box) (newKids []*Box, newRun *Box) {
+	if k.Kind == KText && !isSpace(k.Text) {
+		if run == nil {
+			run = c.anon(b.St, displayBlock)
+			run.InlineKids, run.flexItem = true, true
+			kids = append(kids, run)
+		}
+		run.Kids = append(run.Kids, k)
+	} else if run != nil {
+		run.Kids = append(run.Kids, k)
+	}
+	return kids, run
+}
+
+// blockifyFlexItem makes the in-flow child k of a flex container a
+// block-level flex item.
+func (c *ctx) blockifyFlexItem(k *Box) {
+	k.St.Float = kwNone
+	k.flexItem = true
+	switch k.St.Display {
+	case displayInlineTable:
+		k.St.Display = displayTable
+	case displayInlineFlex:
+		k.St.Display = displayFlex
+	case displayInline, displayInlineBlock:
+		k.St.Display = displayBlock
+		if k.Kind == KInline {
+			k.Kind = KBlock
+			c.fixup(k)
+		}
+	}
 }
 
 // unloadedImage lays out an image that is not loaded because images are

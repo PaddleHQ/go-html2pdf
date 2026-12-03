@@ -1,0 +1,57 @@
+<!-- golden: width=800 page=1000 -->
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Tax invoice</title>
+<style>
+body{margin:0;padding:20px 0;background:#f0f0f0;font-family:Helvetica,Arial,sans-serif;font-size:13px;line-height:1.4;color:#333}
+.card{width:630px;margin:0 auto;background:#fff;border:1px solid #ddd;padding:30px}
+.head{display:-webkit-box;display:flex;-webkit-box-pack:justify;justify-content:space-between;-webkit-box-align:center;align-items:center;border-bottom:2px solid #0a5;padding-bottom:14px}
+.logo{font-size:22px;font-weight:bold;color:#0a5}
+.title{text-align:right}
+.title h1{margin:0;font-size:20px;text-transform:uppercase;letter-spacing:1px}
+.title span{color:#888;font-size:12px}
+.addr{display:flex;margin:20px 0}
+.addr>div{-webkit-box-flex:1;flex:1}
+.addr h4{margin:0 0 4px;font-size:11px;text-transform:uppercase;color:#888}
+.addr p{margin:0}
+table.items{width:100%;border-collapse:collapse;margin-top:10px}
+table.items th{background:#0a5;color:#fff;text-align:left;padding:8px;font-size:12px}
+table.items td{padding:8px;border-bottom:1px solid #e5e5e5;vertical-align:top}
+.num{text-align:right}
+.totals{width:240px;margin:16px 0 0 auto}
+.totals div{display:-webkit-box;display:flex;justify-content:space-between;padding:4px 0}
+.totals .grand{border-top:2px solid #333;font-weight:bold;font-size:15px;margin-top:4px;padding-top:8px}
+.foot{margin-top:30px;padding-top:12px;border-top:1px solid #ddd;color:#888;font-size:11px;text-align:center}
+a{color:#0a5}
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="head">
+    <div class="logo">Acme Supplies</div>
+    <div class="title"><h1>Tax invoice</h1><span>Invoice #INV-2024-0042</span></div>
+  </div>
+  <div class="addr">
+    <div><h4>Billed to</h4><p><b>Jane Customer</b></p><p>12 Example Street</p><p>Springfield, 12345</p></div>
+    <div><h4>From</h4><p><b>Acme Supplies Pty Ltd</b></p><p>99 Industrial Way</p><p>ABN 12 345 678 901</p></div>
+    <div><h4>Details</h4><p>Issued: 1 March 2024</p><p>Due: 31 March 2024</p><p>Terms: Net 30</p></div>
+  </div>
+  <table class="items">
+    <thead><tr><th>Description</th><th class="num">Qty</th><th class="num">Unit price</th><th class="num">Amount</th></tr></thead>
+    <tbody>
+      <tr><td>Widget, large, anodised finish with a longer product name that wraps</td><td class="num">4</td><td class="num">$25.00</td><td class="num">$100.00</td></tr>
+      <tr><td>Gadget</td><td class="num">1</td><td class="num">$149.50</td><td class="num">$149.50</td></tr>
+      <tr><td>Delivery</td><td class="num">1</td><td class="num">$12.00</td><td class="num">$12.00</td></tr>
+    </tbody>
+  </table>
+  <div class="totals">
+    <div><span>Subtotal</span><span>$261.50</span></div>
+    <div><span>GST (10%)</span><span>$26.15</span></div>
+    <div class="grand"><span>Total due</span><span>$287.65</span></div>
+  </div>
+  <div class="foot">Pay by bank transfer or at <a href="https://example.com/pay">example.com/pay</a>. Thank you for your business.</div>
+</div>
+</body>
+</html>
