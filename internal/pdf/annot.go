@@ -1,0 +1,249 @@
+package pdf
+
+import (
+	"fmt"
+	"math"
+	"strings"
+
+	"github.com/PaddleHQ/go-html2pdf/internal/font"
+)
+
+type link struct {
+	rect string
+	uri  string // external link when non-empty
+	page int    // otherwise: 0-based target page and top-left y
+	y    float64
+}
+
+func rectString(r [4]float64) string { return "[" + nums(r[0], r[1], r[2], r[3]) + "]" }
+
+// LinkURI makes a rectangle a link to an external URI. Like drawing, the
+// rectangle is subject to the current transformation.
+func (p *Page) LinkURI(x, y, w, h float64, uri string) {
+	if uri == "" {
+		return
+	}
+	var b strings.Builder
+	for i := 0; i < len(uri); i++ {
+		if c := uri[i]; c <= 32 || c > 126 {
+			fmt.Fprintf(&b, "%%%02X", c)
+		} else {
+			b.WriteByte(c)
+		}
+	}
+	p.links = append(p.links, link{rect: rectString(p.rect(x, y, w, h)), uri: b.String()})
+}
+
+// LinkGoTo makes a rectangle a link to position targetY on another page,
+// given by 0-based index. The page may be added later; the link is dropped
+// when the index is still out of range at WriteTo.
+func (p *Page) LinkGoTo(x, y, w, h float64, page int, targetY float64) {
+	p.links = append(p.links, link{rect: rectString(p.rect(x, y, w, h)), page: page, y: targetY})
+}
+
+// OutlineItem is an entry in the document outline (bookmarks).
+type OutlineItem struct {
+	title    string
+	page     int
+	y        float64
+	children []*OutlineItem
+	id       int
+}
+
+// AddOutline appends an outline entry under parent (nil for the top level)
+// pointing at position y of the page with the given 0-based index. The page
+// may be added later; an entry whose page is out of range at WriteTo is kept
+// without a destination.
+func (d *Document) AddOutline(parent *OutlineItem, title string, page int, y float64) *OutlineItem {
+	item := &OutlineItem{title: title, page: page, y: y}
+	if parent == nil {
+		d.outlines = append(d.outlines, item)
+	} else {
+		parent.children = append(parent.children, item)
+	}
+	return item
+}
+
+func countOutline(items []*OutlineItem) int {
+	n := len(items)
+	for _, it := range items {
+		n += countOutline(it.children)
+	}
+	return n
+}
+
+func (d *Document) writeOutlines(w *pdfWriter) int {
+	root := w.alloc()
+	first, last := d.writeOutlineLevel(w, d.outlines, root)
+	w.object(root, fmt.Sprintf("<< /Type /Outlines /First %s /Last %s /Count %d >>", ref(first), ref(last), countOutline(d.outlines)))
+	return root
+}
+
+func (d *Document) writeOutlineLevel(w *pdfWriter, items []*OutlineItem, parent int) (first, last int) {
+	for _, it := range items {
+		it.id = w.alloc()
+	}
+	for i, it := range items {
+		body := "<< /Title " + w.text(it.id, it.title) + " /Parent " + ref(parent)
+		if i > 0 {
+			body += " /Prev " + ref(items[i-1].id)
+		}
+		if i < len(items)-1 {
+			body += " /Next " + ref(items[i+1].id)
+		}
+		if len(it.children) > 0 {
+			f, l := d.writeOutlineLevel(w, it.children, it.id)
+			body += fmt.Sprintf(" /First %s /Last %s /Count %d", ref(f), ref(l), countOutline(it.children))
+		}
+		if it.page >= 0 && it.page < len(d.pages) {
+			body += " /Dest " + d.dest(it.page, it.y)
+		}
+		w.object(it.id, body+" >>")
+	}
+	return items[0].id, items[len(items)-1].id
+}
+
+// field is an AcroForm field merged with its single widget annotation.
+type field struct {
+	page      *Page
+	id        int
+	rect      [4]float64
+	name      string
+	value     string
+	fontSize  float64
+	multiline bool
+	checkbox  bool
+	checked   bool
+}
+
+func (p *Page) addField(f *field, x, y, w, h float64) {
+	f.page = p
+	f.rect = p.rect(x, y, w, h)
+	f.name = p.doc.uniqueFieldName(f.name)
+	p.doc.fields = append(p.doc.fields, f)
+}
+
+// uniqueFieldName returns the first unused field<N> for an empty name, and
+// name with a numeric suffix if it is taken: fields sharing a fully qualified
+// name are one field to viewers.
+func (d *Document) uniqueFieldName(name string) string {
+	taken := func(s string) bool { return d.fieldNames[s] }
+	switch {
+	case name == "":
+		n := len(d.fields) + 1
+		for name = fmt.Sprintf("field%d", n); taken(name); name = fmt.Sprintf("field%d", n) {
+			n++
+		}
+	case taken(name):
+		base := name
+		for n := 2; taken(name); n++ {
+			name = fmt.Sprintf("%s_%d", base, n)
+		}
+	}
+	if d.fieldNames == nil {
+		d.fieldNames = map[string]bool{}
+	}
+	d.fieldNames[name] = true
+	return name
+}
+
+// TextField adds an AcroForm text field set in Helvetica. A fontSize of 0
+// lets the viewer size the text to the field.
+func (p *Page) TextField(name, value string, x, y, w, h, fontSize float64, multiline bool) {
+	m := p.gs.ctm
+	scale := math.Sqrt(math.Abs(m[0]*m[3] - m[1]*m[2]))
+	p.addField(&field{name: name, value: value, fontSize: math.Max(0, fontSize*scale), multiline: multiline}, x, y, w, h)
+}
+
+// Checkbox adds an AcroForm checkbox with on and off appearance streams.
+func (p *Page) Checkbox(name string, checked bool, x, y, w, h float64) {
+	p.addField(&field{name: name, checkbox: true, checked: checked}, x, y, w, h)
+}
+
+func (f *field) write(w *pdfWriter, d *Document) {
+	f.id = w.alloc()
+	width, height := f.rect[2]-f.rect[0], f.rect[3]-f.rect[1]
+	bbox := "/Type /XObject /Subtype /Form /BBox [0 0 " + nums(width, height) + "]"
+	common := fmt.Sprintf("<< /Type /Annot /Subtype /Widget /Rect %s /F 4 /P %s /T %s",
+		rectString(f.rect), ref(f.page.id), w.text(f.id, f.name))
+
+	if f.checkbox {
+		f.writeCheckbox(w, common, bbox, width, height)
+		return
+	}
+
+	// A plain appearance for viewers that ignore NeedAppearances.
+	helv := font.Standard("Helvetica")
+	ap := f.textAppearance(helv, width, height)
+	apID := w.alloc()
+	w.stream(apID, bbox+" /Resources << /Font << /Helv "+ref(d.fonts.get(helv).id)+" >> >>", []byte(ap), true)
+
+	body := fmt.Sprintf("%s /FT /Tx /V %s /DV %s /DA %s /AP << /N %s >>",
+		common, w.text(f.id, f.value), w.text(f.id, f.value), w.str(f.id, []byte("/Helv "+num(f.fontSize)+" Tf 0 g")), ref(apID))
+	if f.multiline {
+		body += " /Ff 4096"
+	}
+	w.object(f.id, body+" >>")
+}
+
+// writeCheckbox writes a checkbox field, object f.id, with its on and off
+// appearance streams. common is the start of its dictionary and bbox that
+// of its appearance streams.
+func (f *field) writeCheckbox(w *pdfWriter, common, bbox string, width, height float64) {
+	// Both appearances draw the box; the on state adds a check mark.
+	box := fmt.Sprintf("q 1 g 0 0 %s re f 0 G 1 w 0.5 0.5 %s re S", nums(width, height), nums(width-1, height-1))
+	tick := fmt.Sprintf(" %s w 1 J 1 j %s m %s l %s l S", num(math.Max(1, 0.12*math.Min(width, height))),
+		nums(0.2*width, 0.5*height), nums(0.42*width, 0.26*height), nums(0.8*width, 0.76*height))
+	onID, offID := w.alloc(), w.alloc()
+	w.stream(onID, bbox, []byte(box+tick+" Q"), true)
+	w.stream(offID, bbox, []byte(box+" Q"), true)
+	state := "/Off"
+	if f.checked {
+		state = "/Yes"
+	}
+	w.object(f.id, fmt.Sprintf("%s /FT /Btn /V %s /AS %s /MK << /BC [0] /BG [1] >> /AP << /N << /Yes %s /Off %s >> >> >>",
+		common, state, state, ref(onID), ref(offID)))
+}
+
+// textAppearance returns the content of the appearance stream of a text
+// field of the given size, drawn in helv.
+func (f *field) textAppearance(helv *font.Face, width, height float64) string {
+	size := f.fontSize
+	if size == 0 {
+		size = 12
+		if !f.multiline {
+			size = math.Max(4, math.Min(12, height-4))
+		}
+	}
+	var ap strings.Builder
+	fmt.Fprintf(&ap, "/Tx BMC q 1 1 %s re W n BT /Helv %s Tf 0 g ", nums(width-2, height-2), num(size))
+	if f.multiline {
+		leading := size * 1.15
+		fmt.Fprintf(&ap, "%s TL 2 %s Td", num(leading), num(height-2-helv.Ascent()*size/1000))
+		lines := strings.Split(strings.ReplaceAll(f.value, "\r\n", "\n"), "\n")
+		for i, line := range lines {
+			if i > 0 {
+				ap.WriteString(" T*")
+			}
+			ap.WriteString(" " + winAnsiLiteral(line) + " Tj")
+		}
+	} else {
+		fmt.Fprintf(&ap, "2 %s Td %s Tj", num((height-helv.CapHeight()*size/1000)/2), winAnsiLiteral(f.value))
+	}
+	ap.WriteString(" ET Q EMC")
+	return ap.String()
+}
+
+// winAnsiLiteral returns s as a literal string in WinAnsiEncoding, with '?'
+// for characters it cannot encode.
+func winAnsiLiteral(s string) string {
+	buf := make([]byte, 0, len(s))
+	for _, r := range s {
+		c, ok := font.WinAnsi(r)
+		if !ok {
+			c = '?'
+		}
+		buf = append(buf, c)
+	}
+	return literal(buf)
+}
