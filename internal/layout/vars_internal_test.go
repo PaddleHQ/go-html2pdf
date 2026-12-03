@@ -1,0 +1,97 @@
+package layout
+
+import (
+	"testing"
+
+	"github.com/PaddleHQ/go-html2pdf/internal/css"
+
+	"github.com/stretchr/testify/assert"
+)
+
+// decls parses a declaration block the way the cascade does.
+func decls(s string) map[string]string {
+	m := map[string]string{}
+	for _, d := range css.ParseInline(s, "") {
+		m[d.Name] = d.Value
+	}
+	return m
+}
+
+func TestCustomEnv(t *testing.T) {
+	c := &ctx{cfg: Config{Width: 800}, remSize: 16}
+	env := func(d string, pv *varEnv) *varEnv {
+		_, e := c.computeStyleEnv(decls(d), nil, pv)
+		return e
+	}
+	root := env("--a: 1px; --b: var(--a) 2px; --c: var(--missing); --d: var(--missing, x)", nil)
+	for name, want := range map[string]string{"--a": "1px", "--b": "1px 2px", "--d": "x"} {
+		got, ok := root.lookup(name)
+		if assert.True(t, ok, "%s", name) {
+			assert.Equal(t, want, got, "%s", name)
+		}
+	}
+	v, ok := root.lookup("--c")
+	assert.False(t, ok, "--c = %q, want invalid (unset)", v)
+
+	// Children inherit, override and see their own overrides.
+	kid := env("--a: 5px; --e: var(--b) var(--a); --f: inherit; --b: initial", root)
+	for name, want := range map[string]string{"--a": "5px", "--d": "x"} {
+		got, _ := kid.lookup(name)
+		assert.Equal(t, want, got, "kid %s", name)
+	}
+	v, ok = kid.lookup("--b")
+	assert.False(t, ok, "--b: initial = %q, want unset", v)
+	v, ok = kid.lookup("--e")
+	assert.False(t, ok, "--e references the unset --b without fallback: %q", v)
+
+	// Cycles invalidate every member, even with fallbacks; properties
+	// outside the cycle that reference it use their fallback.
+	cyc := env("--x: var(--y, 1px); --y: var(--z, 2px); --z: var(--x, 3px); --self: var(--self, 4px); --out: var(--x, ok)", root)
+	for _, n := range []string{"--x", "--y", "--z", "--self"} {
+		v, ok := cyc.lookup(n)
+		assert.False(t, ok, "cyclic %s = %q, want invalid", n, v)
+	}
+	v, _ = cyc.lookup("--out")
+	assert.Equal(t, "ok", v, "--out, want the fallback")
+	v, _ = cyc.lookup("--a")
+	assert.Equal(t, "1px", v, "inherited --a")
+
+	// Equal environments are interned; elements without custom properties
+	// share their parent's.
+	assert.Same(t, root, env("--a: 1px", root), "redeclaring an inherited value created a new environment")
+	assert.Same(t, kid, env("color: red", kid), "element without custom properties does not share its parent's environment")
+	a, b := env("--q: 1", nil), env("--q: 1", nil)
+	assert.NotNil(t, a, "environment with custom properties")
+	assert.Same(t, a, b, "equal environments not interned")
+}
+
+func TestVarSubstitutionInStyle(t *testing.T) {
+	c := &ctx{cfg: Config{Width: 800}, remSize: 16}
+	p, pv := c.computeStyleEnv(decls("--w: 50px; --c: rgb(0, 0, 255); --m: 1px 2px; --font: italic bold 20px/2 serif; color: green; --pad: 10%"), nil, nil)
+	s, _ := c.computeStyleEnv(decls(`
+		width: calc(var(--w) * 2);
+		border: var(--bw, 3px) solid var(--c);
+		margin: var(--m);
+		margin-top: 7px;
+		font: var(--font);
+		color: var(--nope);
+		background-color: var(--nope);
+		padding: var(--pad) var(--missing);
+	`), p, pv)
+	assert.InDelta(t, 100, s.W.px(0), 0.01, "width")
+	assert.InDelta(t, 3, s.BorderW[left], 1e-9, "border width")
+	assert.Equal(t, blue, s.BorderC[left], "border color")
+	assert.EqualValues(t, "solid", s.BorderS[left], "border style")
+	assert.InDelta(t, 7, s.Margin[top].V, 1e-9, "margin-top")
+	assert.InDelta(t, 2, s.Margin[right].V, 1e-9, "margin-right")
+	assert.InDelta(t, 1, s.Margin[bottom].V, 1e-9, "margin-bottom")
+	assert.True(t, s.Italic, "font italic")
+	assert.True(t, s.Bold, "font bold")
+	assert.InDelta(t, 20, s.FontSize, 1e-9, "font size")
+	assert.Equal(t, LineHeight{1, 2}, s.LH, "line height")
+	// Invalid at computed-value time: inherited properties inherit,
+	// others take their initial value.
+	assert.Equal(t, Color{0, 128.0 / 255, 0, 1}, s.Color, "color, want inherited green")
+	assert.Zero(t, s.BgColor.A, "background-color alpha, want initial transparent")
+	assert.Equal(t, [4]Length{}, s.Padding, "padding, want initial 0")
+}
