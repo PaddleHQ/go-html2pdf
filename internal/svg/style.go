@@ -99,6 +99,21 @@ func parsePlainPaint(s string) (paintSpec, bool) {
 	return paintSpec{}, false
 }
 
+const (
+	anchorStart = iota
+	anchorMiddle
+	anchorEnd
+)
+
+const (
+	baselineAlphabetic = iota
+	baselineMiddle
+	baselineCentral
+	baselineHanging
+	baselineTop
+	baselineBottom
+)
+
 // style holds the inherited properties of an element.
 type style struct {
 	color                      css.Color
@@ -113,11 +128,19 @@ type style struct {
 	dashOffset                 float64
 	strokeFirst                bool // paint-order puts the stroke under the fill
 	visible                    bool
-	fontSize                   float64
 	vars                       map[string]string // computed custom properties
-	rootFontSize               float64           // the root element's font size, for rem
-	outer                      viewport          // the outermost viewport, for vw and vh
-	rootNext                   bool              // the element computed next is the root
+
+	fontFamily    []string
+	fontSize      float64
+	rootFontSize  float64  // the root element's font size, for rem
+	outer         viewport // the outermost viewport, for vw and vh
+	rootNext      bool     // the element computed next is the root
+	bold, italic  bool
+	anchor        int
+	baseline      int
+	letterSpacing float64
+	preserveSpace bool
+	rtl           bool // the direction property is rtl
 }
 
 // lengths returns what relative lengths resolve against in an element with
@@ -160,6 +183,17 @@ func computeStyle(parent *style, p props, vp viewport) *style {
 	r.paintOrder(&s.strokeFirst)
 	r.flag("visibility", &s.visible, isVisible)
 
+	r.families(&s.fontFamily)
+	r.fontWeight(&s.bold)
+	r.flag("font-style", &s.italic, isItalic)
+	r.keyword("text-anchor", textAnchors, &s.anchor)
+	r.keyword("dominant-baseline", baselines, &s.baseline)
+	r.keyword("alignment-baseline", baselines, &s.baseline)
+	r.letterSpacing(s.fontSize, &s.letterSpacing)
+	r.flag("xml:space", &s.preserveSpace, isPreserve)
+	r.flag("white-space", &s.preserveSpace, isPreWhiteSpace)
+	r.flag("direction", &s.rtl, isRTL)
+
 	if !r.changed && !p.ownVars {
 		return parent
 	}
@@ -172,11 +206,30 @@ var (
 	lineJoins = map[string]pdf.LineJoin{
 		"miter": pdf.JoinMiter, "miter-clip": pdf.JoinMiter, "arcs": pdf.JoinMiter, "round": pdf.JoinRound, "bevel": pdf.JoinBevel,
 	}
+
+	textAnchors = map[string]int{"start": anchorStart, "middle": anchorMiddle, "end": anchorEnd}
+
+	baselines = map[string]int{
+		"auto": baselineAlphabetic, "alphabetic": baselineAlphabetic, "baseline": baselineAlphabetic,
+		"middle":  baselineMiddle,
+		"central": baselineCentral,
+		"hanging": baselineHanging, "mathematical": baselineHanging,
+		"text-before-edge": baselineTop, "text-top": baselineTop, "before-edge": baselineTop,
+		"text-after-edge": baselineBottom, "text-bottom": baselineBottom, "after-edge": baselineBottom, "ideographic": baselineBottom,
+	}
 )
 
 func isEvenOdd(v string) bool { return v == "evenodd" }
 
 func isVisible(v string) bool { return v == "visible" }
+
+func isItalic(v string) bool { return v == "italic" || strings.HasPrefix(v, "oblique") }
+
+func isPreserve(v string) bool { return v == "preserve" }
+
+func isRTL(v string) bool { return v == "rtl" }
+
+func isPreWhiteSpace(v string) bool { return strings.HasPrefix(v, "pre") || v == "break-spaces" }
 
 // styleReader reads the properties of one element for computeStyle and
 // records whether any of them is set.
@@ -324,6 +377,44 @@ func (r *styleReader) paintOrder(dst *bool) {
 	*dst = first == "stroke"
 }
 
+// families sets dst from font-family, parsed with its case preserved.
+func (r *styleReader) families(dst *[]string) {
+	if _, ok := r.get("font-family"); ok {
+		if fams := parseFamilies(r.p.get("font-family")); len(fams) > 0 {
+			*dst = fams
+		}
+	}
+}
+
+func (r *styleReader) fontWeight(dst *bool) {
+	v, ok := r.get("font-weight")
+	if !ok {
+		return
+	}
+	switch v {
+	case "normal", "lighter":
+		*dst = false
+	case "bold", "bolder":
+		*dst = true
+	default:
+		if f, ok := parseNumber(v); ok {
+			*dst = f >= 600
+		}
+	}
+}
+
+func (r *styleReader) letterSpacing(em float64, dst *float64) {
+	v, ok := r.get("letter-spacing")
+	if !ok {
+		return
+	}
+	if v == "normal" {
+		*dst = 0
+	} else if l, ok := parseLength(v); ok && l.u != unitPercent {
+		*dst = l.resolve(0, em)
+	}
+}
+
 // isDashSep reports whether r separates the entries of a dash array.
 func isDashSep(r rune) bool { return r == ',' || ascii.IsSpaceRune(r) }
 
@@ -349,4 +440,19 @@ func parseDashes(v string, ref float64, b lengthBase) ([]float64, bool) {
 		return nil, true
 	}
 	return out, true
+}
+
+// parseFamilies splits a font-family list, dropping quotes.
+func parseFamilies(v string) []string {
+	var out []string
+	for rest, more := v, true; more; {
+		var f string
+		f, rest, more = strings.Cut(rest, ",")
+		f = strings.TrimSpace(f)
+		f = strings.TrimSpace(strings.Trim(f, `"'`))
+		if f != "" {
+			out = append(out, f)
+		}
+	}
+	return out
 }
