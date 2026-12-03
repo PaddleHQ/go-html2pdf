@@ -179,6 +179,8 @@ func TestDeclarationsAndValues(t *testing.T) {
 		{`content: 'It\'s "x"'`, "", `content:"It's \"x\""`},
 		{`content: "\201C \A9 x\41"`, "", `content:"“©xA"`},
 		{`content: "A  B" attr(TITLE)`, "", `content:"A  B" attr(title)`},
+		{"color: var(--x); width: 1px; --x: 3px", "", "--x:3px; color:\x01color:var(--x); width:1px"},
+		{"--Main-Color: Red; color: VAR(--Main-Color)", "", "--Main-Color:red; color:\x01color:var(--Main-Color)"},
 		{"--empty:; --x: { a }; --2: 1px", "", "--2:1px; --empty:"},
 		{"-webkit-box-sizing: border-box; -webkit-line-clamp: 2", "", "-webkit-line-clamp:2; box-sizing:border-box"},
 		{"color: {red}; width: 1px", "", "width:1px"},
