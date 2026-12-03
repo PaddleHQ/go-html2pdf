@@ -4,6 +4,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 )
 
 // FaceRule describes a face declared by a CSS @font-face rule: the family
@@ -22,6 +23,18 @@ type FaceRule struct {
 	Ranges [][2]rune
 }
 
+// Source supplies the font data of a face declared by AddRule.
+type Source struct {
+	// URL identifies the source; Collection.Pending reports it so that it
+	// can be fetched ahead of time.
+	URL string
+	// Load returns the font data, in any format AddData accepts.
+	Load func() ([]byte, error)
+	// Decoded, if set, is used instead of Load: it returns the font
+	// already decoded, as from a cache shared between documents.
+	Decoded func() (*Decoded, error)
+}
+
 // ruleFace is a face registered for a family by a FaceRule. The rule (and
 // so its unicode-range) belongs to the registration, not to the font data,
 // which several rules may share: each registration decodes a Face of its
@@ -31,9 +44,12 @@ type ruleFace struct {
 	lo, hi int       // weight range
 	ranges []rr      // sorted and merged; nil means every character
 	ascii  [2]uint64 // which of U+0000 to U+007F the ranges cover
+	url    string    // of the first source
 
-	once sync.Once
-	face *Face
+	once    sync.Once
+	loaded  atomic.Bool // once has run
+	sources []Source
+	face    *Face
 }
 
 type rr struct{ lo, hi rune }
@@ -105,6 +121,27 @@ func (e *ruleFace) covers(r rune) bool {
 // get returns the face, loading it from the first source that yields a
 // usable font the first time it is asked for, or nil if none does.
 func (e *ruleFace) get() *Face {
+	e.once.Do(func() {
+		for _, src := range e.sources {
+			var f *Face
+			switch {
+			case src.Decoded != nil:
+				if d, err := src.Decoded(); err == nil && d != nil && len(d.faces) > 0 {
+					f = d.faces[0]
+				}
+			case src.Load != nil:
+				if data, err := src.Load(); err == nil {
+					f, _ = decodeFace(data)
+				}
+			}
+			if f != nil {
+				e.face = e.adopt(f)
+				break
+			}
+		}
+		e.sources = nil
+		e.loaded.Store(true)
+	})
 	return e.face
 }
 
@@ -122,11 +159,43 @@ func (e *ruleFace) adopt(f *Face) *Face {
 	}
 }
 
+// decodeFace returns the first usable face of a font held in memory.
+func decodeFace(data []byte) (*Face, error) {
+	faces, err := memoryFaces(data)
+	if err != nil {
+		return nil, err
+	}
+	usable, err := usableFaces(faces)
+	if err != nil {
+		return nil, err
+	}
+	return usable[0], nil
+}
+
+// AddRule declares a face of rule.Family the way an @font-face rule does.
+// The face is loaded from the first of the sources that returns a usable
+// font, lazily: only when the face is first considered for a character in
+// its unicode-range (or for the family's line metrics, when its range
+// includes the space), as browsers download web fonts. Sources are loaded
+// at most once, possibly from another goroutine using the collection.
+//
+// For the characters they cover, faces declared later take precedence over
+// earlier ones with the same style, as in CSS.
+func (c *Collection) AddRule(rule FaceRule, sources ...Source) {
+	e := newRuleFace(rule)
+	e.sources = sources
+	if len(sources) > 0 {
+		e.url = sources[0].URL
+	}
+	c.addRule(e)
+}
+
 // addRuleFace declares an already loaded face for a rule.
 func (c *Collection) addRuleFace(rule FaceRule, f *Face) {
 	e := newRuleFace(rule)
 	e.once.Do(func() {
 		e.face = e.adopt(f)
+		e.loaded.Store(true)
 	})
 	c.addRule(e)
 }
@@ -343,6 +412,10 @@ type Selection struct {
 	// tries faces, so that primary draws every character it covers.
 	first bool
 	prule *ruleFace // the rule that declared primary, if it has a unicode-range
+	// ascii has a bit set for each ASCII character that primary draws,
+	// decided once (see FaceFor).
+	ascii    [2]uint64
+	fallback map[rune]*Face
 }
 
 // Select returns the selection for a CSS font-family list (in priority
@@ -354,6 +427,9 @@ func (c *Collection) Select(families []string, weight int, italic bool) *Selecti
 	s.primary, s.prule, s.first = c.primary(s.families, weight, italic)
 	if s.prule != nil && s.prule.ranges == nil {
 		s.prule = nil
+	}
+	if s.first {
+		s.setASCII()
 	}
 	return s
 }
@@ -370,6 +446,23 @@ func normalizeFamilies(families []string) []string {
 	return names
 }
 
+// setASCII decides which ASCII characters primary draws (see FaceFor).
+func (s *Selection) setASCII() {
+	all := s.prule == nil && (s.primary.IsStandard() ||
+		len(s.families) == 1 && len(s.c.candidates(s.families[0], s.weight, s.italic)) == 1)
+	for r := range rune(0x80) {
+		if all || s.coveredByPrimary(r) {
+			s.ascii[r>>6] |= 1 << (r & 63)
+		}
+	}
+}
+
+// coveredByPrimary reports whether primary's unicode-range includes r and
+// it has a glyph for it.
+func (s *Selection) coveredByPrimary(r rune) bool {
+	return (s.prule == nil || s.prule.covers(r)) && s.primary.Has(r)
+}
+
 // Weight returns the requested weight.
 func (s *Selection) Weight() int { return s.weight }
 
@@ -380,6 +473,43 @@ func (s *Selection) Italic() bool { return s.italic }
 // space, whose metrics set the line height. It is never nil.
 func (s *Selection) Primary() *Face { return s.primary }
 
+// FaceFor returns the face that draws r: the first face, through the
+// font-family list, whose unicode-range includes r and that has a glyph
+// for it, trying each family's faces in order of preference for the
+// style; failing those, the primary face if it has the glyph (a default
+// font, when no family of the list is available), then another font that
+// has it (see Collection.Fallback). It returns nil when no available font
+// has one.
+//
+// As a shortcut, ASCII is drawn in the primary face without checking
+// for glyphs when it is a standard font, or the only face of the only
+// family of the list, with no unicode-range: fonts almost always cover
+// ASCII, and one that does not draws it as .notdef.
+func (s *Selection) FaceFor(r rune) *Face {
+	if uint32(r) < 0x80 {
+		if s.ascii[r>>6]&(1<<(r&63)) != 0 {
+			return s.primary
+		}
+	} else if s.first && s.coveredByPrimary(r) {
+		return s.primary
+	}
+	if f, ok := s.fallback[r]; ok {
+		return f
+	}
+	f, _ := s.c.find(s.families, s.weight, s.italic, r, false)
+	if f == nil && s.coveredByPrimary(r) {
+		f = s.primary
+	}
+	if f == nil {
+		f = s.c.Fallback(r, s.weight, s.italic)
+	}
+	if s.fallback == nil {
+		s.fallback = map[rune]*Face{}
+	}
+	s.fallback[r] = f
+	return f
+}
+
 // primary returns the first available font for a family list: the first
 // face whose unicode-range includes the space and that loads, as CSS
 // defines it, and the rule that declared it. Without one it falls back to
@@ -389,7 +519,8 @@ func (c *Collection) primary(families []string, weight int, italic bool) (f *Fac
 	std := ""
 	first = true
 	for _, name := range families {
-		for _, k := range c.candidates(name, weight, italic) {
+		cs := c.candidates(name, weight, italic)
+		for _, k := range cs {
 			if k.covers(' ') {
 				if f := k.face(); f != nil {
 					return f, k.rule, first
@@ -397,20 +528,161 @@ func (c *Collection) primary(families []string, weight int, italic bool) (f *Fac
 			}
 			first = false
 		}
+		if len(cs) == 0 && standardFamilyFor(name) != "" {
+			first = false // find tries the standard font it stands for
+		}
 		if std == "" {
 			std = standardFamilyFor(name)
 		}
 	}
-	// QtWebKit draws such a list with the standard family, Times, and
-	// without it Qt's default font.
+	return c.defaultPrimary(std, weight, italic), nil, first
+}
+
+// defaultPrimary returns the face that draws a family list none of whose
+// families is available, as QtWebKit chooses it: the standard family
+// (Times, or an alias), else Qt's default font (see defaultFamilies), or
+// else the standard font std (Helvetica if none).
+func (c *Collection) defaultPrimary(std string, weight int, italic bool) *Face {
 	if f := firstLoaded(c.installed(familyTimes, weight, italic)); f != nil {
-		return f, nil, first
+		return f
 	}
 	if f := firstLoaded(c.installedIn(defaultFamilies, weight, italic)); f != nil {
-		return f, nil, first
+		return f
 	}
 	if std == "" {
 		std = stdHelvetica
 	}
-	return standardFor(std, weight >= 600, italic), nil, first
+	return standardFor(std, weight >= 600, italic)
+}
+
+// find returns the first face of the family list that covers r and has a
+// glyph for it, or nil. A family with no faces stands for the standard font
+// that suits it. With peek, the search stops at the first rule face it would
+// have to load and returns that rule instead of loading it.
+func (c *Collection) find(families []string, weight int, italic bool, r rune, peek bool) (*Face, *ruleFace) {
+	for _, name := range families {
+		cs := c.candidates(name, weight, italic)
+		if f, e := findIn(cs, r, peek); f != nil || e != nil {
+			return f, e
+		}
+		if len(cs) == 0 {
+			if f := standIn(name, weight, italic, r); f != nil {
+				return f, nil
+			}
+		}
+	}
+	return nil, nil
+}
+
+// findIn is find for the candidates of one family name.
+func findIn(cs []cand, r rune, peek bool) (*Face, *ruleFace) {
+	for _, k := range cs {
+		if !k.covers(r) {
+			continue
+		}
+		if peek && k.rule != nil && !k.rule.loaded.Load() {
+			return nil, k.rule
+		}
+		if f := k.face(); f != nil && f.Has(r) {
+			return f, nil
+		}
+	}
+	return nil, nil
+}
+
+// standIn returns the standard font an absent family stands for, if it has a
+// glyph for r.
+func standIn(name string, weight int, italic bool, r rune) *Face {
+	std := standardFamilyFor(name)
+	if std == "" {
+		return nil
+	}
+	if f := standardFor(std, weight >= 600, italic); f.Has(r) {
+		return f
+	}
+	return nil
+}
+
+// Pending returns the URLs of the first sources of the faces declared by
+// AddRule, not loaded yet, that drawing the characters of text in the
+// font-family list and style would load: for each character, the first
+// face in the order FaceFor tries them whose unicode-range includes it,
+// assuming that face has the glyph; and the face that would be the first
+// available font. Fetching them ahead of time, together, saves a fetch
+// per face during layout.
+func (c *Collection) Pending(families []string, weight int, italic bool, text string) []string {
+	var names []string
+	for _, name := range families {
+		if name = strings.ToLower(strings.TrimSpace(name)); name != "" {
+			names = append(names, name)
+		}
+	}
+	var out []string
+	seen := map[*ruleFace]bool{}
+	visit := func(r rune) {
+		if e := c.pendingRule(names, weight, italic, r); e != nil && !seen[e] {
+			seen[e] = true
+			if e.url != "" {
+				out = append(out, e.url)
+			}
+		}
+	}
+	visit(' ')
+	var done runeSet
+	done.add(' ')
+	for _, r := range text {
+		if done.add(r) {
+			visit(r)
+		}
+	}
+	return out
+}
+
+// runeSet is a set of runes, with a bit set for ASCII.
+type runeSet struct {
+	ascii [2]uint64
+	other map[rune]bool
+}
+
+// add adds r to the set, reporting whether it was not in it yet.
+func (s *runeSet) add(r rune) bool {
+	if uint32(r) < 0x80 {
+		if s.ascii[r>>6]&(1<<(r&63)) != 0 {
+			return false
+		}
+		s.ascii[r>>6] |= 1 << (r & 63)
+		return true
+	}
+	if s.other[r] {
+		return false
+	}
+	if s.other == nil {
+		s.other = map[rune]bool{}
+	}
+	s.other[r] = true
+	return true
+}
+
+// pendingRule returns the rule face, not loaded yet, that drawing r in the
+// family list would load, or nil if r is drawn by a loaded face first.
+func (c *Collection) pendingRule(names []string, weight int, italic bool, r rune) *ruleFace {
+	if r != ' ' {
+		_, e := c.find(names, weight, italic, r, true)
+		return e
+	}
+	for _, name := range names {
+		for _, k := range c.candidates(name, weight, italic) {
+			if !k.covers(r) {
+				continue
+			}
+			if k.rule == nil || k.rule.loaded.Load() {
+				if k.face() != nil {
+					return nil
+				}
+				continue
+			}
+			return k.rule
+		}
+	}
+	return nil
 }
