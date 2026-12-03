@@ -1,10 +1,151 @@
 package html2pdf
 
 import (
+	"bytes"
+	"fmt"
+	"image"
+	"image/color"
+	"image/png"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
 	"testing"
 
+	"github.com/PaddleHQ/go-html2pdf/internal/layout"
+
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
+
+func render(t *testing.T, d *Document) *run {
+	t.Helper()
+	r, err := d.render(t.Context())
+	require.NoError(t, err, "render")
+	return r
+}
+
+func texts(st *objState, page int) string {
+	var b strings.Builder
+	for i := range st.buckets[page] {
+		if it := &st.buckets[page][i]; it.Kind == layout.IText {
+			b.WriteString(it.Text)
+			b.WriteByte('\n')
+		}
+	}
+	return b.String()
+}
+
+func TestPagination(t *testing.T) {
+	d := New()
+	d.AddHTML("<p>one</p><p style='page-break-before:always'>two</p><div style='page-break-after:always'>x</div><p>three</p>")
+	r := render(t, d)
+	st := r.objs[0]
+	require.Equal(t, 3, st.pages)
+	for i, want := range []string{"one", "two", "three"} {
+		assert.Contains(t, texts(st, i), want, "page %d", i)
+	}
+
+	// Long text flows over several pages and no line is lost or duplicated.
+	var sb strings.Builder
+	for i := range 400 {
+		fmt.Fprintf(&sb, "<p>line%d</p>", i)
+	}
+	d = New()
+	d.AddHTML(sb.String())
+	st = render(t, d).objs[0]
+	require.GreaterOrEqual(t, st.pages, 5, "want several pages")
+	seen := 0
+	for p := 0; p < st.pages; p++ {
+		seen += strings.Count(texts(st, p), "line")
+	}
+	assert.Equal(t, 400, seen, "lines across pages")
+}
+
+func writePNG(t *testing.T, path string, w, h int) {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for i := range img.Pix {
+		img.Pix[i] = 200
+	}
+	img.Set(0, 0, color.RGBA{255, 0, 0, 255})
+	var buf bytes.Buffer
+	require.NoError(t, png.Encode(&buf, img))
+	require.NoError(t, os.WriteFile(path, buf.Bytes(), 0o644))
+}
+
+func hasImage(st *objState) bool {
+	for i := range st.res.Items {
+		if st.res.Items[i].Kind == layout.IImage {
+			return true
+		}
+	}
+	return false
+}
+
+func TestHTTP(t *testing.T) {
+	var got struct {
+		header, user, pass, method, field, cssHeader string
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/s.css":
+			got.cssHeader = r.Header.Get("X-Test")
+			w.Header().Set("Content-Type", "text/css")
+			_, _ = fmt.Fprint(w, "h1 { page-break-before: always }")
+		case "/latin1":
+			w.Header().Set("Content-Type", "text/html; charset=iso-8859-1")
+			_, _ = w.Write([]byte("<p>caf\xe9</p>"))
+		default:
+			got.header = r.Header.Get("X-Test")
+			got.user, got.pass, _ = r.BasicAuth()
+			got.method = r.Method
+			got.field = r.FormValue("f")
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = fmt.Fprint(w, `<link rel="stylesheet" href="s.css"><p>a</p><h1>b</h1><a href="rel.html">l</a>`)
+		}
+	}))
+	defer srv.Close()
+
+	d := New()
+	d.AddPage(srv.URL+"/page", CustomHeader("X-Test", "yes"),
+		Username("u"), Password("p"), Post("f", "v"))
+	r := render(t, d)
+	assert.Equal(t, "yes", got.header, "custom header")
+	assert.Equal(t, "u", got.user, "username")
+	assert.Equal(t, "p", got.pass, "password")
+	assert.Equal(t, "POST", got.method, "method")
+	assert.Equal(t, "v", got.field, "post field")
+	assert.Empty(t, got.cssHeader, "custom header propagated to sub-resource without CustomHeaderPropagation")
+	st := r.objs[0]
+	assert.Equal(t, 2, st.pages, "linked style sheet applied")
+	link := ""
+	for _, it := range st.res.Items {
+		if it.Kind == layout.ILink {
+			link = it.URL
+		}
+	}
+	assert.Equal(t, srv.URL+"/rel.html", link, "link resolved against the page URL")
+
+	d = New()
+	d.AddPage(srv.URL + "/latin1")
+	assert.Contains(t, texts(render(t, d).objs[0], 0), "café", "latin-1 page")
+}
+
+func TestSmartShrinking(t *testing.T) {
+	const html = `<div style="width:1400px;height:10px;background:red"></div>`
+	d := New()
+	d.AddHTML(html)
+	o := d.objects[0]
+	st := render(t, d).objs[0]
+	base := 72.0 / 96
+	assert.LessOrEqual(t, st.scale, base*0.6, "scale about half of the base")
+	assert.GreaterOrEqual(t, st.scale, base*0.45, "scale about half of the base")
+	o.opts.DisableSmartShrinking = true
+	assert.InDelta(t, base, render(t, d).objs[0].scale, 1e-9, "scale with shrinking disabled")
+	o.opts.Zoom = 2
+	assert.InDelta(t, base*2, render(t, d).objs[0].scale, 1e-9, "zoomed scale")
+}
 
 func TestGeometry(t *testing.T) {
 	cases := []struct {
