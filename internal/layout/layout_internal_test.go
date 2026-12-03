@@ -147,6 +147,24 @@ func TestInlineBlockAndAbsolute(t *testing.T) {
 	assert.InDelta(t, r.Height-25, abs.Y, 0.01, "absolute box y")
 }
 
+func TestTable(t *testing.T) {
+	r := run(t, reset+`<style>table{border-spacing:0;width:300px} td{padding:0}</style>
+		<table><tr><td style="width:100px;background:red">a</td><td style="background:blue">b</td></tr>
+		<tr><td colspan="2" style="background:red;height:40px;vertical-align:bottom">wide</td></tr></table>`, 400, 0)
+	rd, bl := rects(r, red), rects(r, blue)
+	assert.InDelta(t, 100, rd[0].W, 0.01, "columns: red w")
+	assert.InDelta(t, 100, bl[0].X, 0.01, "columns: blue x")
+	assert.InDelta(t, 200, bl[0].W, 0.01, "columns: blue w")
+	assert.InDelta(t, 300, rd[1].W, 0.01, "spanning cell w")
+	assert.InDelta(t, 40, rd[1].H, 0.01, "spanning cell h")
+	assert.InDelta(t, 20, rd[1].Y, 0.01, "spanning cell y")
+	w := find(t, r, "wide")
+	assert.InDelta(t, 60, w.Y+w.H, 0.01, "bottom-aligned text end")
+	// auto table shrinks to its content
+	r = run(t, reset+`<style>table{border-spacing:0} td{padding:0;background:red}</style><table><tr><td>aaaa</td></tr></table>`, 400, 0)
+	assert.InDelta(t, 22.24, rects(r, red)[0].W, 0.01, "auto table cell width")
+}
+
 func TestPaginationKeepsBoxesWhole(t *testing.T) {
 	// 5 lines of 20px on 50px pages: two lines per page, none straddling.
 	r := run(t, reset+`<p>l1<br>l2<br>l3<br>l4<br>l5</p>`, 400, 50)
@@ -161,6 +179,16 @@ func TestPaginationKeepsBoxesWhole(t *testing.T) {
 		<div style="height:30px;background:blue"></div>`, 400, 50)
 	assert.InDelta(t, 50, rects(r, red)[0].Y, 0.01, "avoid block y")
 	assert.InDelta(t, 90, rects(r, blue)[0].Y, 0.01, "following block y")
+	// table header rows repeat after a page break
+	r = run(t, reset+`<style>table{border-spacing:0} td,th{padding:0}</style><table><thead><tr><th>HEAD</th></tr></thead>
+		<tbody><tr><td>r1</td></tr><tr><td>r2</td></tr></tbody></table>`, 400, 50)
+	heads := 0
+	for _, it := range r.Items {
+		if it.Kind == IText && it.Text == "HEAD" {
+			heads++
+		}
+	}
+	assert.Equal(t, 2, heads, "header draw count")
 }
 
 func TestLinksAnchorsHeadings(t *testing.T) {

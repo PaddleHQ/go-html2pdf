@@ -697,6 +697,9 @@ func (l *blockLayout) specifiedWidth() {
 		if st.BorderBox {
 			l.w -= l.hx
 		}
+	case b.isTable():
+		mn, mx := c.minMax(b)
+		l.w = math.Min(mx, math.Max(mn, cw-l.ml-l.mr-l.hx))
 	default:
 		l.w = cw - l.ml - l.mr - l.hx
 	}
@@ -783,6 +786,8 @@ func (l *blockLayout) content() {
 	case b.Kind == KCheck:
 		l.ch = l.rh
 		l.checkItem()
+	case b.isTable():
+		l.ch = c.layoutTable(b, l.contentX, l.contentY, l.w)
 	case b.InlineKids:
 		l.ch = c.layoutInline(b, l.contentX, l.contentY, l.w)
 	default:
@@ -866,7 +871,15 @@ func (l *blockLayout) constrainHeight() {
 	}
 	if st.H.U == UPx {
 		hh := max(st.H.V-vx, 0)
-		l.ch = hh
+		switch {
+		case l.cell:
+			// the row stretches the cell; its own content height is
+			// needed for vertical alignment
+		case l.b.isTable():
+			l.ch = max(l.ch, hh)
+		default:
+			l.ch = hh
+		}
 	}
 	if st.MaxH.U == UPx && !l.cell {
 		l.ch = min(l.ch, max(st.MaxH.V-vx, 0))
