@@ -47,6 +47,11 @@ type Document struct {
 	decodedPixels                    int64
 	imageBudgetHit                   bool
 
+	outlines []*OutlineItem
+	fields   []*field
+	// fieldNames holds the fully qualified names of the fields added so far.
+	fieldNames map[string]bool
+
 	written bool
 }
 
@@ -214,11 +219,14 @@ func (d *Document) WriteTo(out io.Writer) (int64, error) {
 	for _, p := range d.pages {
 		p.id = w.alloc()
 	}
+	if len(d.fields) > 0 {
+		d.fontFor(font.Standard("Helvetica")) // the form font, /Helv
+	}
 	if err := d.writeBody(w); err != nil {
 		return w.n, err
 	}
 	d.writePageTree(w, pagesID)
-	w.object(catalogID, "<< /Type /Catalog /Pages "+ref(pagesID)+" >>")
+	w.object(catalogID, d.catalog(w, catalogID, pagesID))
 
 	infoID := w.alloc()
 	w.object(infoID, d.infoDict(w, infoID))
@@ -243,6 +251,9 @@ func (d *Document) writeBody(w *pdfWriter) error {
 		g.id = w.alloc()
 		w.object(g.id, fmt.Sprintf("<< /Type /ExtGState /ca %s /CA %s >>", num(g.fill), num(g.stroke)))
 	}
+	for _, f := range d.fields {
+		f.write(w, d)
+	}
 	for _, p := range d.pages {
 		p.write(w)
 	}
@@ -257,6 +268,31 @@ func (d *Document) writePageTree(w *pdfWriter, pagesID int) {
 		kids.WriteByte(' ')
 	}
 	w.object(pagesID, fmt.Sprintf("<< /Type /Pages /Kids [%s] /Count %d >>", strings.TrimSpace(kids.String()), len(d.pages)))
+}
+
+// catalog writes the objects the catalog refers to (outlines, structure
+// tree, metadata) and returns the catalog dictionary, object catalogID.
+func (d *Document) catalog(w *pdfWriter, catalogID, pagesID int) string {
+	catalog := "<< /Type /Catalog /Pages " + ref(pagesID)
+	if len(d.outlines) > 0 {
+		catalog += " /Outlines " + ref(d.writeOutlines(w)) + " /PageMode /UseOutlines"
+	}
+	if len(d.fields) > 0 {
+		catalog += d.acroForm(w, catalogID)
+	}
+	return catalog + " >>"
+}
+
+// acroForm returns the /AcroForm catalog entry, preceded by a space.
+func (d *Document) acroForm(w *pdfWriter, catalogID int) string {
+	var fields strings.Builder
+	for _, f := range d.fields {
+		fields.WriteString(ref(f.id))
+		fields.WriteByte(' ')
+	}
+	helv := d.fonts.get(font.Standard("Helvetica"))
+	return fmt.Sprintf(" /AcroForm << /Fields [%s] /NeedAppearances true /DR << /Font << /Helv %s >> >> /DA %s >>",
+		strings.TrimSpace(fields.String()), ref(helv.id), w.str(catalogID, []byte("/Helv 0 Tf 0 g")))
 }
 
 func (d *Document) infoDict(w *pdfWriter, id int) string {
