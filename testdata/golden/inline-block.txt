@@ -1,0 +1,28 @@
+# inline-block: width=420 page=0 height=280.42 overflow=414 background=#00000000
+page 1
+  rect x=2 y=42 w=100 h=30 color=#eeeeff border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
+  text x=7 y=47 w=26.46 h=20 base=60.58 size=14 color=#000000 font=Helvetica "One"
+  rect x=106 y=42 w=100 h=80 color=#eeeeff border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
+  text x=111 y=47 w=60.68 h=20 base=60.58 size=14 color=#000000 font=Helvetica "Two taller"
+  rect x=210 y=2 w=100 h=70 color=#eeeeff border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
+  text x=215 y=7 w=63.03 h=20 base=20.58 size=14 color=#000000 font=Helvetica "Three has"
+  text x=215 y=27 w=88.69 h=20 base=40.58 size=14 color=#000000 font=Helvetica "more words to"
+  text x=215 y=47 w=30.34 h=20 base=60.58 size=14 color=#000000 font=Helvetica "wrap"
+  rect x=314 y=42 w=100 h=30 color=#eeeeff border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
+  text x=319 y=47 w=28.78 h=20 base=60.58 size=14 color=#000000 font=Helvetica "Four"
+  rect x=52.11 y=126 w=100 h=30 color=#eeeeff border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
+  text x=90.05 y=131 w=24.12 h=20 base=144.58 size=14 color=#000000 font=Helvetica "Top"
+  rect x=160 y=126 w=100 h=80 color=#eeeeff border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
+  text x=189.39 y=131 w=41.23 h=20 base=144.58 size=14 color=#000000 font=Helvetica "Middle"
+  rect x=267.89 y=176 w=100 h=30 color=#eeeeff border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
+  text x=295.72 y=181 w=44.35 h=20 base=194.58 size=14 color=#000000 font=Helvetica "Bottom"
+  text x=0 y=224.42 w=79.37 h=20 base=238 size=14 color=#000000 font=Helvetica "Text with an "
+  rect x=79.37 y=222 w=40 h=16 color=#cc0000
+  text x=119.37 y=224.42 w=115.95 h=20 base=238 size=14 color=#000000 font=Helvetica " inline block and a "
+  rect x=235.31 y=222.42 w=54.47 h=24 color=#f0f0f0 border[t:1 solid #757575 r:1 solid #757575 b:1 solid #757575 l:1 solid #757575] radius[2 2 2 2]
+  text x=242.31 y=224.42 w=40.47 h=20 base=238 size=14 color=#000000 font=Helvetica "Button"
+  text x=289.79 y=224.42 w=44.35 h=20 base=238 size=14 color=#000000 font=Helvetica " inside."
+  rect x=0 y=260.42 w=210 h=20 color=#eeffee
+  text x=0 y=260.42 w=182.07 h=20 base=274 size=14 color=#000000 font=Helvetica "Percentage width inline-block"
+  rect x=210 y=260.42 w=70.03 h=20 color=#ffeeee
+  text x=210 y=260.42 w=70.03 h=20 base=274 size=14 color=#000000 font=Helvetica "Shrink to fit"

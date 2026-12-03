@@ -51,6 +51,7 @@ type Item struct {
 	WordSp     float64
 	URL        string
 	Level      int
+	On         bool
 	Kern       bool // IText: apply the face's pair kerning
 	Deco       *Deco
 }
