@@ -32,6 +32,18 @@ type Image struct {
 	viewBox rect
 	aspect  aspect
 	clip    bool // overflow is hidden: drawing is clipped to the target rectangle
+	nodes   int
+	work    int // nodes plus path segments plus text bytes; see maxWork
+}
+
+// Work returns a measure of the cost of one Draw call: the number of render
+// nodes plus path segments plus bytes of text. It is bounded per image, and
+// lets a caller budget the images drawn into one document.
+func (im *Image) Work() int {
+	if im == nil {
+		return 0
+	}
+	return im.work
 }
 
 // Options controls parsing.
@@ -166,7 +178,10 @@ func hasSVGTag(data []byte) bool {
 }
 
 // Parse builds an Image from an <svg> element of an HTML or SVG DOM, where
-// element and attribute names are lower-cased.
+// element and attribute names are lower-cased. use, gradient and clip-path
+// references may point anywhere in the element's document. Style sheets come
+// from Options.Cascade, or from <style> elements inside the <svg> when it is
+// nil.
 func Parse(root *dom.Node, o Options) (*Image, error) {
 	if root == nil || root.Type != dom.ElementNode || tagOf(root) != tagSVG {
 		return nil, errNotSVG
@@ -200,7 +215,7 @@ func Parse(root *dom.Node, o Options) (*Image, error) {
 	if f, ok := parseFraction(p.get("opacity")); ok {
 		g.opacity = f
 	}
-	im.root = g
+	im.root, im.nodes, im.work = g, c.nodes, c.work
 	return im, nil
 }
 
@@ -233,6 +248,7 @@ func newCompiler(root *dom.Node, o Options) *compiler {
 		lookup:  o.IDs,
 		grads:   map[*dom.Node]*gradDef{},
 		paths:   map[*dom.Node]path{},
+		active:  map[*dom.Node]bool{},
 	}
 	indexIDs(root, c.ids)
 	if c.cascade == nil {

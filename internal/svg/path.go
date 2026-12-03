@@ -474,6 +474,29 @@ func polyPath(points string, closed bool) path {
 	return p
 }
 
+// transform returns the path mapped through m.
+func (p path) transform(m matrix) path {
+	if m == identity {
+		return p
+	}
+	out := make(path, len(p))
+	for i, s := range p {
+		t := seg{kind: s.kind}
+		switch s.kind {
+		case segCubic:
+			t.x1, t.y1 = m.apply(s.x1, s.y1)
+			t.x2, t.y2 = m.apply(s.x2, s.y2)
+			fallthrough
+		case segMove, segLine:
+			t.x, t.y = m.apply(s.x, s.y)
+		case segClose:
+			// A close carries no coordinates.
+		}
+		out[i] = t
+	}
+	return out
+}
+
 // bounds accumulates a bounding box.
 type bounds struct {
 	x0, y0, x1, y1 float64
@@ -551,5 +574,80 @@ func cubicExtrema(p0, p1, p2, p3 float64) []float64 {
 	r := math.Sqrt(disc)
 	add((-b + r) / (2 * a))
 	add((-b - r) / (2 * a))
+	return out
+}
+
+// signedArea approximates the enclosed area (control polygon shoelace); its
+// sign gives the winding direction.
+func (p path) signedArea() float64 {
+	var area, sx, sy, cx, cy float64
+	edge := func(x, y float64) {
+		area += cx*y - x*cy
+		cx, cy = x, y
+	}
+	for _, s := range p {
+		switch s.kind {
+		case segMove:
+			edge(sx, sy)
+			sx, sy, cx, cy = s.x, s.y, s.x, s.y
+		case segLine:
+			edge(s.x, s.y)
+		case segCubic:
+			edge(s.x1, s.y1)
+			edge(s.x2, s.y2)
+			edge(s.x, s.y)
+		case segClose:
+			edge(sx, sy)
+		}
+	}
+	edge(sx, sy)
+	return area / 2
+}
+
+// reversed returns the path with every subpath traced backwards, flipping
+// its winding direction.
+func (p path) reversed() path {
+	out := make(path, 0, len(p))
+	for start := 0; start < len(p); {
+		end := start + 1
+		for end < len(p) && p[end].kind != segMove {
+			end++
+		}
+		sub := p[start:end]
+		start = end
+		if sub[0].kind != segMove {
+			continue
+		}
+		out = appendReversed(out, sub)
+	}
+	return out
+}
+
+// appendReversed appends the subpath sub, which starts with a move, traced
+// backwards.
+func appendReversed(out, sub path) path {
+	closed := false
+	pts := sub
+	if pts[len(pts)-1].kind == segClose {
+		closed = true
+		pts = pts[:len(pts)-1]
+	}
+	last := pts[len(pts)-1]
+	out = append(out, seg{kind: segMove, x: last.x, y: last.y})
+	for i := len(pts) - 1; i > 0; i-- {
+		s, to := pts[i], pts[i-1]
+		switch s.kind {
+		case segLine:
+			out = append(out, seg{kind: segLine, x: to.x, y: to.y})
+		case segCubic:
+			out = append(out, seg{segCubic, s.x2, s.y2, s.x1, s.y1, to.x, to.y})
+		case segMove, segClose:
+			// Only the first segment of a subpath is a move and a
+			// trailing close was removed above.
+		}
+	}
+	if closed {
+		out = append(out, seg{kind: segClose})
+	}
 	return out
 }
