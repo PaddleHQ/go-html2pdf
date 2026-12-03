@@ -1,0 +1,281 @@
+package html2pdf
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"image"
+	"image/png"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestTimeout(t *testing.T) {
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-release:
+		}
+	}))
+	defer srv.Close()
+	defer close(release)
+
+	start := time.Now()
+	d := New(Timeout(100 * time.Millisecond))
+	d.AddPage(srv.URL)
+	_, err := d.Bytes()
+	var ne net.Error
+	require.ErrorAs(t, err, &ne, "want a timeout")
+	require.True(t, ne.Timeout(), "want a timeout")
+	assert.LessOrEqual(t, time.Since(start), 10*time.Second, "timeout duration")
+
+	for _, c := range []struct {
+		opts []PageOption
+		want time.Duration
+	}{
+		{nil, 30 * time.Second},
+		{[]PageOption{Timeout(time.Minute)}, time.Minute},
+		{[]PageOption{Timeout(0)}, 0},
+		{[]PageOption{Timeout(-time.Second)}, 0},
+	} {
+		var o pageOptions
+		for _, f := range c.opts {
+			f(&o)
+		}
+		l, err := newLoader(t.Context(), &o, nil)
+		require.NoError(t, err)
+		assert.Equal(t, c.want, l.client.Timeout, "client timeout")
+	}
+}
+
+func TestIsPrivateAddr(t *testing.T) {
+	for addr, want := range map[string]bool{
+		"127.0.0.1": true, "127.8.9.10": true, "::1": true, "10.1.2.3": true, "172.16.0.1": true,
+		"172.31.255.255": true, "192.168.1.1": true, "fd00::1": true, "fc00::1": true, "169.254.169.254": true,
+		"fe80::1": true, "0.0.0.0": true, "::": true, "0.1.2.3": true, "100.64.0.1": true, "::ffff:127.0.0.1": true,
+		"::ffff:10.0.0.1": true, "ff02::1": true,
+		"8.8.8.8": false, "172.32.0.1": false, "93.184.216.34": false, "2606:4700::1": false, "100.128.0.1": false,
+	} {
+		assert.Equal(t, want, isPrivateAddr(netip.MustParseAddr(addr)), "isPrivateAddr(%s)", addr)
+	}
+}
+
+func loadErr(opts ...Option) func(input string) error {
+	return func(input string) error {
+		d := New(opts...)
+		d.AddPage(input)
+		_, err := d.Bytes()
+		return err
+	}
+}
+
+func TestBlockPrivateNetworks(t *testing.T) {
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, "<p>internal secret</p>")
+	}))
+	defer target.Close()
+	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL+"/metadata", http.StatusFound)
+	}))
+	defer front.Close()
+
+	// Direct connections to loopback, by address or by name, are refused.
+	load := loadErr(BlockPrivateNetworks(true))
+	assert.ErrorIs(t, load(target.URL), ErrBlockedAddress, "loopback IP")
+	byName := strings.Replace(target.URL, "127.0.0.1", "localhost", 1)
+	assert.ErrorIs(t, load(byName), ErrBlockedAddress, "localhost")
+	assert.NoError(t, loadErr()(target.URL), "guard off")
+
+	// Pretend the front server is public: its redirect to the loopback
+	// target must still be refused.
+	frontPort := netip.MustParseAddrPort(front.Listener.Addr().String()).Port()
+	saved := blockedAddr
+	blockedAddr = func(ap netip.AddrPort) bool { return ap.Port() != frontPort && isPrivateAddr(ap.Addr()) }
+	defer func() { blockedAddr = saved }()
+	assert.ErrorIs(t, load(front.URL), ErrBlockedAddress, "redirect")
+	d := New()
+	d.AddPage(front.URL)
+	assert.Contains(t, texts(render(t, d).objs[0], 0), "internal secret", "guard off: redirect not followed")
+
+	// A sub-resource on a private address is not loaded either.
+	d = New(BlockPrivateNetworks(true), LoadMediaErrorHandling("abort"))
+	d.AddHTML(`<img src="` + target.URL + `/i.png">`)
+	_, err := d.Bytes()
+	assert.ErrorIs(t, err, ErrBlockedAddress, "sub-resource")
+}
+
+func TestBlockPrivateNetworksProxy(t *testing.T) {
+	var mu sync.Mutex
+	var seen []string
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seen = append(seen, r.URL.String())
+		mu.Unlock()
+		_, _ = fmt.Fprint(w, "<p>via proxy</p>")
+	}))
+	defer proxy.Close()
+
+	// The proxy itself may live on a private address.
+	d := New(Proxy(proxy.URL), BlockPrivateNetworks(true))
+	d.AddPage("http://example.invalid/page")
+	assert.Contains(t, texts(render(t, d).objs[0], 0), "via proxy", "proxied page")
+	// Private literals and localhost are refused before reaching it.
+	load := loadErr(Proxy(proxy.URL), BlockPrivateNetworks(true))
+	for _, u := range []string{"http://127.0.0.1:9/", "http://169.254.169.254/latest/meta-data/", "http://[::1]/", "http://localhost/", "http://a.localhost/"} {
+		assert.ErrorIs(t, load(u), ErrBlockedAddress, "%s through proxy", u)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	assert.Len(t, seen, 1, "proxy saw, want only the public request")
+}
+
+type recordingTransport struct{ urls []string }
+
+func (rt *recordingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	rt.urls = append(rt.urls, req.URL.String())
+	return &http.Response{
+		StatusCode: 200, Status: "200 OK", Request: req,
+		Header: http.Header{"Content-Type": {"text/html"}},
+		Body:   http.NoBody,
+	}, nil
+}
+
+func TestHTTPTransport(t *testing.T) {
+	rt := &recordingTransport{}
+	d := New(HTTPTransport(rt))
+	d.AddPage("http://example.invalid/x")
+	render(t, d)
+	assert.Equal(t, []string{"http://example.invalid/x"}, rt.urls, "custom transport")
+	// Transport-level options cannot be applied to an opaque RoundTripper.
+	for _, o := range []PageOption{BlockPrivateNetworks(true), Proxy("proxy:3128"), SSLCrtPath("c.pem")} {
+		assert.Error(t, loadErr(HTTPTransport(rt), o)("http://example.invalid/"), "want error combining a custom RoundTripper with a transport option")
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = fmt.Fprint(w, "ok") }))
+	defer srv.Close()
+	// An *http.Transport is cloned and guarded, keeping its own dialer.
+	var dialed atomic.Int32
+	tr := &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+		dialed.Add(1)
+		return (&net.Dialer{}).DialContext(ctx, network, addr)
+	}}
+	assert.ErrorIs(t, loadErr(HTTPTransport(tr), BlockPrivateNetworks(true))(srv.URL), ErrBlockedAddress, "guarded custom transport")
+	assert.Zero(t, dialed.Load(), "blocked address was dialed")
+	assert.NoError(t, loadErr(HTTPTransport(tr))(srv.URL), "custom *http.Transport")
+	assert.Equal(t, int32(1), dialed.Load(), "custom *http.Transport dials")
+	assert.Nil(t, tr.Proxy, "caller's transport was modified")
+	assert.NotNil(t, tr.DialContext, "caller's transport was modified")
+	tr.DialTLSContext = tr.DialContext
+	err := loadErr(HTTPTransport(tr), BlockPrivateNetworks(true))(srv.URL)
+	assert.Error(t, err, "DialTLSContext with guard: want a configuration error")
+	assert.NotErrorIs(t, err, ErrBlockedAddress, "DialTLSContext with guard: want a configuration error")
+}
+
+func TestMaxResourceSize(t *testing.T) {
+	body := "<p>" + strings.Repeat("x", 2000) + "</p>"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/chunked" {
+			_, _ = w.Write([]byte(body[:1000]))
+			w.(http.Flusher).Flush()
+			_, _ = w.Write([]byte(body[1000:]))
+			return
+		}
+		_, _ = fmt.Fprint(w, body)
+	}))
+	defer srv.Close()
+	file := filepath.Join(t.TempDir(), "big.html")
+	require.NoError(t, os.WriteFile(file, []byte(body), 0o644))
+
+	small := loadErr(MaxResourceSize(1024))
+	for _, in := range []string{srv.URL, srv.URL + "/chunked", file} {
+		assert.ErrorIs(t, small(in), ErrResourceTooLarge, in)
+		assert.NoError(t, loadErr(MaxResourceSize(int64(len(body))))(in), "%s at the limit", in)
+		assert.NoError(t, loadErr()(in), "%s with the default limit", in)
+	}
+	_, err := readLimited(strings.NewReader("abcd"), 3)
+	assert.ErrorIs(t, err, ErrResourceTooLarge, "readLimited")
+}
+
+func pngData(t *testing.T) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	require.NoError(t, png.Encode(&buf, image.NewGray(image.Rect(0, 0, 4, 4))))
+	return buf.Bytes()
+}
+
+func TestFileSystem(t *testing.T) {
+	disk := t.TempDir()
+	writePNG(t, filepath.Join(disk, "i.png"), 4, 4)
+	diskPage := filepath.Join(disk, "p.html")
+	require.NoError(t, os.WriteFile(diskPage, []byte("<p>disk</p>"), 0o644))
+
+	fsys := fstest.MapFS{
+		"site/index.html": {Data: []byte(`<link rel="stylesheet" href="style.css"><img src="img/i.png"><p>second</p>`)},
+		"site/style.css":  {Data: []byte("p { page-break-before: always }")},
+		"site/img/i.png":  {Data: pngData(t)},
+		"other/x.css":     {Data: []byte("")},
+	}
+	page := func(opts ...PageOption) *objState {
+		t.Helper()
+		d := New(FileSystem(fsys))
+		d.AddPage("site/index.html", opts...)
+		return render(t, d).objs[0]
+	}
+	// Local file access rules apply inside the file system.
+	st := page()
+	assert.False(t, hasImage(st), "default: want sub-resources blocked")
+	assert.Equal(t, 1, st.pages, "default: want sub-resources blocked")
+	for name, opt := range map[string]PageOption{
+		"EnableLocalFileAccess": EnableLocalFileAccess(true),
+		"Allow":                 Allow("site"),
+		"Allow root":            Allow("/"),
+	} {
+		st = page(opt)
+		assert.True(t, hasImage(st), "%s: want image loaded", name)
+		assert.Equal(t, 2, st.pages, "%s: want style sheet loaded", name)
+	}
+	st = page(Allow("other"), Allow("site/img"))
+	assert.True(t, hasImage(st), "Allow(site/img): want the image")
+	assert.Equal(t, 1, st.pages, "Allow(site/img): want only the image")
+	st = page(EnableLocalFileAccess(true), UserStyleSheet("other/../site/style.css"))
+	assert.Equal(t, 2, st.pages, "user style sheet from FS")
+
+	// Paths are rooted in the file system and cannot leave it.
+	for _, in := range []string{"/site/index.html", "../../site/index.html", "file:///site/index.html"} {
+		assert.NoError(t, loadErr(FileSystem(fsys))(in), in)
+	}
+	assert.Error(t, loadErr(FileSystem(fsys))(diskPage), "page on disk loaded through FileSystem")
+	d := New(FileSystem(fsys), EnableLocalFileAccess(true))
+	d.AddHTML(`<img src="` + (&url.URL{Scheme: "file", Path: filepath.ToSlash(filepath.Join(disk, "i.png"))}).String() + `">` +
+		`<img src="../../../../../../` + filepath.ToSlash(filepath.Join(disk, "i.png")) + `">`)
+	assert.False(t, hasImage(render(t, d).objs[0]), "image on disk loaded through FileSystem")
+
+	// In-memory HTML resolves against the root, or a BaseURL inside it.
+	for _, base := range []string{"", "site/", "/site/"} {
+		src := `<img src="site/img/i.png">`
+		if base != "" {
+			src = `<img src="img/i.png">`
+		}
+		d := New(FileSystem(fsys), EnableLocalFileAccess(true))
+		d.AddHTML(src, BaseURL(base))
+		assert.True(t, hasImage(render(t, d).objs[0]), "BaseURL %q: image not loaded", base)
+	}
+
+	// Oversized files in the file system are refused too.
+	assert.ErrorIs(t, loadErr(FileSystem(fsys), MaxResourceSize(10))("site/index.html"), ErrResourceTooLarge, "oversized FS file")
+}
