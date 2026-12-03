@@ -19,6 +19,11 @@ type Config struct {
 	ImageSize      func(url string) (w, h int, ok bool)
 	MinFontSize    float64
 	NoBackground   bool
+	// Check, if set, is called at coarse intervals during layout with the
+	// number of boxes built so far. A non-nil error stops the layout and
+	// is reported in Result.Err; it bounds the work a hostile document can
+	// cause (a box budget, a context deadline).
+	Check func(boxes int) error
 }
 
 // Result is a laid-out document.
@@ -27,6 +32,9 @@ type Result struct {
 	Height     float64 // document height in px
 	Overflow   float64 // right-most extent of content in px
 	Background Color   // canvas background (from html/body)
+	// Err is the error returned by Config.Check, if it stopped the layout;
+	// the other fields are then incomplete.
+	Err error
 }
 
 type ctx struct {
@@ -39,14 +47,25 @@ type ctx struct {
 	// bodyColor is the body's color once its style is computed: QtWebKit's
 	// -webkit-text, the document text color.
 	bodyColor *Color
+
+	boxes, work int   // boxes built and work units done, for Config.Check
+	err         error // set once Config.Check fails; layout then winds down
 }
 
-// textColor is the color -webkit-text stands for: the body's, else black.
-func (c *ctx) textColor() Color {
-	if c.bodyColor != nil {
-		return *c.bodyColor
+// checkEvery is how many work units (boxes built, blocks laid out) pass
+// between calls of Config.Check.
+const checkEvery = 256
+
+// tick counts a unit of work and reports whether layout must stop.
+func (c *ctx) tick() bool {
+	if c.err != nil {
+		return true
 	}
-	return Color{A: 1}
+	c.work++
+	if c.work%checkEvery == 0 && c.cfg.Check != nil {
+		c.err = c.cfg.Check(c.boxes)
+	}
+	return c.err != nil
 }
 
 // Layout builds and lays out the box tree of a parsed document.
@@ -54,6 +73,10 @@ func Layout(doc *dom.Node, cfg Config) *Result {
 	c := &ctx{cfg: cfg, remSize: 16, strict: standardsMode(doc)}
 	res := &Result{}
 	root := c.buildRoot(doc)
+	if c.err != nil {
+		res.Err = c.err
+		return res
+	}
 	if root == nil {
 		return res
 	}
@@ -61,6 +84,13 @@ func Layout(doc *dom.Node, cfg Config) *Result {
 	mt := c.marginTop(root, cfg.Width)
 	h := c.layoutBlock(root, 0, mt, cfg.Width, -1)
 	res.Height = h + mt + c.marginBottom(root, cfg.Width)
+	if c.err == nil && cfg.Check != nil {
+		c.err = cfg.Check(c.boxes)
+	}
+	if res.Err = c.err; res.Err != nil {
+		res.Items = c.items
+		return res
+	}
 	c.extent(res)
 	res.Items = c.items
 	return res
@@ -88,8 +118,8 @@ func (c *ctx) buildRoot(doc *dom.Node) *Box {
 	// The root font size is needed for rem units before the tree is built.
 	c.remSize = c.computeStyle(c.cfg.Cascade.Compute(html), nil).FontSize
 	root := c.build(html, nil, buildEnv{})
-	if root == nil {
-		return nil
+	if c.err != nil || root == nil {
+		return root
 	}
 	root.Kind = KBlock
 	if root.St.Display != displayBlock {
@@ -260,6 +290,9 @@ func (c *ctx) quirkyBottom(b *Box, cw float64) bool {
 // content width (shrink-to-fit callers, table cells). It returns the height
 // of the border box.
 func (c *ctx) layoutBlock(b *Box, cx, y, cw, fw float64) float64 {
+	if c.tick() {
+		return 0
+	}
 	l := blockLayout{c: c, b: b, st: b.St, cw: cw, fw: fw, y: y}
 	l.edges()
 	l.width()
@@ -507,4 +540,12 @@ func (c *ctx) kidTop(l *kidsLayout, k *Box) float64 {
 func (c *ctx) layoutKid(k *Box, kx, cy, kw float64) (ky, h float64) {
 	h = c.layoutBlock(k, kx, cy, kw, -1)
 	return cy, h
+}
+
+// textColor is the color -webkit-text stands for: the body's, else black.
+func (c *ctx) textColor() Color {
+	if c.bodyColor != nil {
+		return *c.bodyColor
+	}
+	return Color{A: 1}
 }
