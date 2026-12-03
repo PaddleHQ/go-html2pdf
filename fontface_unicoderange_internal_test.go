@@ -218,6 +218,25 @@ func TestFontFaceUnicodeRangeFetches(t *testing.T) {
 	}
 }
 
+// PDF/A needs every glyph drawn to exist: true of the subsets, not of a
+// character that no font has.
+func TestFontFaceUnicodeRangePDFA(t *testing.T) {
+	for _, tc := range []struct {
+		text string
+		ok   bool
+	}{{issueText, true}, {issueText + " ƀ", false}} {
+		d := New(PDFA("2b"), TaggedPDF(true))
+		d.newFonts = font.NewEmptyCollection
+		d.AddHTML(`<style>` + subsetRules(t, "") + `p { font-family: 'Lato' }</style><p>` + tc.text + `</p>`)
+		_, err := d.Bytes()
+		if tc.ok {
+			assert.NoError(t, err, "%q: PDF/A", tc.text)
+		} else {
+			assert.ErrorIs(t, err, ErrPDFA, "%q: PDF/A", tc.text)
+		}
+	}
+}
+
 // A character missing from every face of the family comes from the next
 // family of font-family, and is reported missing (and drawn as .notdef)
 // only when no font has it.
