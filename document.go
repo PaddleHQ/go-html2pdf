@@ -29,6 +29,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 	"github.com/PaddleHQ/go-html2pdf/internal/css"
@@ -111,6 +112,10 @@ type Document struct {
 	err      error // invalid page options, joined
 
 	objects []*object
+	fonts   []string
+	// newFonts replaces font.NewCollection; tests use it to keep system
+	// fonts out of the result.
+	newFonts func() *font.Collection
 }
 
 // New returns an empty document. Without options it has wkhtmltopdf's
@@ -176,6 +181,11 @@ func (d *Document) AddCoverHTML(html string, opts ...PageOption) {
 // AddTOC appends a table of contents built from the headings of the
 // document's page objects. It accepts TOC options as well as page options.
 func (d *Document) AddTOC(opts ...TOCObjectOption) { d.add(kindTOC, "", "", false, opts) }
+
+// AddFont makes a TrueType or OpenType font file (.ttf, .otf, .ttc, .otc,
+// .woff, .woff2; TrueType or CFF outlines) available to the document in
+// addition to the system fonts.
+func (d *Document) AddFont(path string) { d.fonts = append(d.fonts, path) }
 
 // Write converts the document and writes the PDF to w.
 func (d *Document) Write(w io.Writer) error { return d.WriteContext(context.Background(), w) }
@@ -300,6 +310,30 @@ type run struct {
 	err            error                 // first limit or cancellation error raised inside a callback
 	svgWork        int                   // work of the SVG images parsed and painted so far
 	svgs           map[string]*svg.Image // by resource URL or inline key; nil entries are known non-SVG
+	missingScripts map[string]bool       // scripts already warned about by missingGlyph
+	fontFaces      map[string]bool       // @font-face rules declared, see addFontFace
+}
+
+// missingGlyph warns, once per script, that no installed font has a glyph
+// for ch, which is then drawn as .notdef (an empty box) or "?".
+func (r *run) missingGlyph(ch rune) {
+	if unicode.IsControl(ch) || unicode.Is(unicode.Co, ch) {
+		return
+	}
+	script := font.Script(ch)
+	if r.missingScripts[script] {
+		return
+	}
+	if r.missingScripts == nil {
+		r.missingScripts = map[string]bool{}
+	}
+	r.missingScripts[script] = true
+	hint := "a font that covers it"
+	switch script {
+	case "Han", "Hiragana", "Katakana", "Hangul", "Bopomofo":
+		hint = "a CJK font such as Noto Sans CJK (Debian/Ubuntu: fonts-noto-cjk)"
+	}
+	r.logf(logWarn, "no installed font has a glyph for %U %q (%s script), so such text cannot be drawn: install %s", ch, ch, script, hint)
 }
 
 // maxSVGWork bounds the total work (svg.Image.Work) of the SVG images
@@ -489,6 +523,14 @@ func (r *run) setup() error {
 		return errNoContentArea
 	}
 	r.fonts = font.NewCollection()
+	if r.d.newFonts != nil {
+		r.fonts = r.d.newFonts()
+	}
+	for _, f := range r.d.fonts {
+		if err := r.fonts.AddFile(f); err != nil {
+			return fmt.Errorf("html2pdf: loading font %s: %w", f, err)
+		}
+	}
 	return nil
 }
 
@@ -832,14 +874,17 @@ func (sb *sheetBuilder) addUserSheet(name string) {
 const maxImportDepth = 8
 
 // add parses a style sheet with base URL baseURL, adds the sheets it
-// imports and then the sheet itself to the cascade. depth counts the
-// @import rules that led to it.
+// imports and then the sheet itself to the cascade, and declares its
+// @font-face rules. depth counts the @import rules that led to it.
 func (sb *sheetBuilder) add(src, baseURL string, origin css.Origin, depth int) {
 	so := sb.mo
 	so.BaseURL = baseURL
 	sheet := css.Parse(src, so)
 	if depth < maxImportDepth {
 		sb.addImports(sheet.Imports, origin, depth)
+	}
+	for _, ff := range sheet.FontFaces {
+		sb.r.addFontFace(ff, sb.ld)
 	}
 	sb.cas.Add(sheet, origin)
 }
@@ -969,6 +1014,7 @@ func (r *run) layoutConfig(st *objState, base string, vw, pageH float64) layout.
 			}
 			return key, im.Width, im.Height, true
 		},
+		MissingGlyph: r.missingGlyph,
 		MinFontSize:  float64(o.MinimumFontSize),
 		NoImages:     o.NoImages,
 		NoBackground: o.NoBackground,
