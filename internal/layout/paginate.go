@@ -54,16 +54,24 @@ func (c *ctx) truncateMargin(y, top float64) float64 {
 }
 
 type snapshot struct {
-	items int
+	items, floats int
+	abs           []int
 }
 
 func (c *ctx) snap() snapshot {
-	s := snapshot{items: len(c.items)}
+	s := snapshot{items: len(c.items), floats: len(*c.floats)}
+	for _, a := range c.abs {
+		s.abs = append(s.abs, len(*a))
+	}
 	return s
 }
 
 func (c *ctx) restore(s snapshot) {
 	c.items = c.items[:s.items]
+	*c.floats = (*c.floats)[:s.floats]
+	for i, n := range s.abs {
+		*c.abs[i] = (*c.abs[i])[:n]
+	}
 }
 
 // unbreakable reports whether a block must not break across pages.
