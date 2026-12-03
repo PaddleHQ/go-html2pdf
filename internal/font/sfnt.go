@@ -186,6 +186,7 @@ const (
 	tagCBDT = "CBDT"
 	tagCmap = "cmap"
 	tagCvt  = "cvt "
+	tagFpgm = "fpgm"
 	tagGlyf = "glyf"
 	tagHead = "head"
 	tagHhea = "hhea"
@@ -195,6 +196,7 @@ const (
 	tagName = "name"
 	tagOS2  = "OS/2"
 	tagPost = "post"
+	tagPrep = "prep"
 	tagSbix = "sbix"
 )
 
@@ -530,6 +532,7 @@ type ttFont struct {
 	cmap       []byte // the chosen subtable
 	cmapFormat int
 	symbol     bool
+	longLoca   bool
 	gids       glyphCache // resolved GlyphID results, see Face.GlyphID
 
 	metrics
@@ -545,6 +548,7 @@ func loadTT(r io.ReaderAt, off uint32) (*ttFont, error) {
 		return nil, err
 	}
 
+	t.longLoca = head.locFormat != 0
 	t.setLineMetrics(hhea, parseOS2(dir.read(r, tagOS2)))
 	t.setPost(dir.read(r, tagPost))
 
@@ -580,7 +584,7 @@ func readTTMetrics(dir tableDir, r io.ReaderAt) (t *ttFont, head headTable, hhea
 	if upem < 16 || upem > 16384 {
 		return nil, headTable{}, hheaTable{}, errUnitsPerEm
 	}
-	t = &ttFont{scale: 1000 / upem, numGlyphs: int(maxp.numGlyphs), numHMetrics: int(hhea.numHMetrics)}
+	t = &ttFont{scale: 1000 / upem, numGlyphs: int(maxp.numGlyphs), numHMetrics: min(int(hhea.numHMetrics), int(maxp.numGlyphs))}
 	for i := range t.bbox {
 		t.bbox[i] = float64(head.bbox[i]) * t.scale
 	}
