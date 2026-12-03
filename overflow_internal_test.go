@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/PaddleHQ/go-html2pdf/internal/layout"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -90,6 +92,31 @@ func TestZIndexPaintOrder(t *testing.T) {
 	green, text := strings.Index(s, "0 1 0 rg"), strings.Index(s, "BT")
 	blue, red := strings.Index(s, "0 0 1 rg"), strings.Index(s, "1 0 0 rg")
 	assert.True(t, green >= 0 && green < text && text < blue && blue < red, "paint order green %d, text %d, blue %d, red %d; want ascending", green, text, blue, red)
+}
+
+// TestFixedPosition checks position: fixed the way wkhtmltopdf 0.12.6
+// prints it: against the initial containing block, not the nearest
+// positioned ancestor, painted once rather than repeated on every page.
+func TestFixedPosition(t *testing.T) {
+	d := goldenDoc()
+	d.AddHTML(`<!DOCTYPE html><body style="margin:0">
+		<div style="position:relative;margin:100px"><div style="position:fixed;top:10px;left:10px;width:50px;height:20px;background:#f00"></div></div>
+		<div style="height:5000px"></div></body>`)
+	r := render(t, d)
+	st := r.objs[0]
+	require.GreaterOrEqual(t, st.pages, 3, "pages")
+	found := 0
+	for p := range st.pages {
+		for _, it := range st.buckets[p] {
+			if it.Kind == layout.IRect && it.Color == (layout.Color{R: 1, A: 1}) {
+				found++
+				assert.Equal(t, 0, p, "fixed box on page %d; want page 1", p+1)
+				assert.InDelta(t, 10, it.X, 1e-9, "fixed box x")
+				assert.InDelta(t, 10, it.Y, 1e-9, "fixed box y")
+			}
+		}
+	}
+	assert.Equal(t, 1, found, "fixed box paint count")
 }
 
 // TestLinksClippedByOverflow checks that a link annotation does not reach
