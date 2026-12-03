@@ -1,6 +1,7 @@
 package layout
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
@@ -31,6 +32,8 @@ type Box struct {
 
 	InlineKids bool    // block container holding only inline-level content
 	Shift      float64 // baseline shift of text (positive = up)
+	Marker     string  // list marker text ("1.")
+	MarkerKind uint8   // 0 none, 1 text, 2 disc, 3 circle, 4 square
 	Center     bool    // centered by <center> / align=center
 	Anchor     string
 	Heading    int
@@ -215,13 +218,58 @@ func vAlignShift(env *buildEnv, st, ps *Style) {
 // ::after boxes, numbering its list items.
 func (c *ctx) buildKids(b *Box, env buildEnv) {
 	n, st := b.Node, b.St
+	if pb := c.pseudo(n, "before", st, env); pb != nil {
+		b.Kids = append(b.Kids, pb)
+	}
+	ord := 1
+	if s := n.Attr("start"); s != "" { // skip the error allocation when absent
+		if v, err := strconv.Atoi(s); err == nil {
+			ord = v
+		}
+	}
 	for ch := n.FirstChild; ch != nil; ch = ch.NextSibling {
 		k := c.build(ch, st, env)
 		if k == nil {
 			continue
 		}
+		if k.Kind == KBlock && k.St.Display == "list-item" {
+			ord = numberItem(k, ch, ord)
+		}
 		b.Kids = append(b.Kids, k)
 	}
+	if pa := c.pseudo(n, "after", st, env); pa != nil {
+		b.Kids = append(b.Kids, pa)
+	}
+}
+
+// numberItem gives the list item k, built from ch, its marker for ordinal
+// ord (or its value attribute) and returns the next ordinal.
+func numberItem(k *Box, ch *dom.Node, ord int) int {
+	if v, err := strconv.Atoi(ch.Attr("value")); err == nil {
+		ord = v
+	}
+	k.Marker, k.MarkerKind = listMarker(k.St.ListType, ord)
+	return ord + 1
+}
+
+func (c *ctx) pseudo(n *dom.Node, which string, ps *Style, env buildEnv) *Box {
+	decl := c.cfg.Cascade.ComputePseudo(n, which)
+	if decl == nil {
+		return nil
+	}
+	st, _ := c.styleEnv(decl, ps, env.vars)
+	if st.Display == kwNone || st.Content == "" || st.Content == kwNone || st.Content == kwNormal {
+		return nil
+	}
+	b := &Box{St: st, Link: env.link, bgIdx: -1}
+	if st.Display == displayInline {
+		b.Kind = KInline
+	}
+	if txt := cssString(st.Content, n.Attr); txt != "" {
+		b.Kids = []*Box{{Kind: KText, St: st, Text: txt, Link: env.link}}
+	}
+	c.fixup(b)
+	return b
 }
 
 // fixup normalizes a box's children: inline boxes containing blocks become
@@ -307,4 +355,67 @@ func runHasContent(run *Box) bool {
 		}
 	}
 	return false
+}
+
+func listMarker(typ string, n int) (marker string, kind uint8) {
+	switch typ {
+	case kwNone:
+		return "", 0
+	case "disc":
+		return "", 2
+	case "circle":
+		return "", 3
+	case "square":
+		return "", 4
+	}
+	return numberMarker(typ, n), 1
+}
+
+// numberMarker is the text of the marker of list item n in a numbered
+// list style.
+func numberMarker(typ string, n int) string {
+	switch typ {
+	case "decimal-leading-zero":
+		if n >= 0 && n < 10 {
+			return "0" + strconv.Itoa(n) + "."
+		}
+	case "lower-alpha", "lower-latin":
+		return alpha(n, 'a') + "."
+	case "upper-alpha", "upper-latin":
+		return alpha(n, 'A') + "."
+	case "lower-roman":
+		return strings.ToLower(roman(n)) + "."
+	case "upper-roman":
+		return roman(n) + "."
+	}
+	return strconv.Itoa(n) + "."
+}
+
+func alpha(n int, base rune) string {
+	if n <= 0 {
+		return strconv.Itoa(n)
+	}
+	var out []rune
+	for n > 0 {
+		n--
+		out = append([]rune{base + rune(n%26)}, out...)
+		n /= 26
+	}
+	return string(out)
+}
+
+func roman(n int) string {
+	if n <= 0 || n >= 4000 {
+		return strconv.Itoa(n)
+	}
+	vals := []int{1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1}
+	syms := []string{"M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I"}
+	var b strings.Builder
+	for i, v := range vals {
+		for n >= v {
+			b.WriteString(syms[i])
+			n -= v
+		}
+	}
+	return b.String()
 }

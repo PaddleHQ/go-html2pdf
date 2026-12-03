@@ -858,6 +858,65 @@ func cssURL(v string) string {
 	return strings.TrimSpace(v[:j])
 }
 
+// cssString decodes the value of a `content` property (strings and attr()).
+func cssString(v string, attr func(string) string) string {
+	var b strings.Builder
+	for i := 0; i < len(v); {
+		ch := v[i]
+		switch {
+		case ch == '"' || ch == '\'':
+			i = decodeQuoted(&b, v, i+1, ch) + 1
+		case strings.HasPrefix(v[i:], "attr("):
+			j := strings.IndexByte(v[i:], ')')
+			if j < 0 {
+				return b.String()
+			}
+			b.WriteString(attr(strings.TrimSpace(v[i+5 : i+j])))
+			i += j + 1
+		default:
+			i++
+		}
+	}
+	return b.String()
+}
+
+// decodeQuoted writes the decoded string starting at v[j] and ending
+// before the quote q to b, and returns the index of the closing quote.
+func decodeQuoted(b *strings.Builder, v string, j int, q byte) int {
+	for j < len(v) && v[j] != q {
+		if v[j] == '\\' && j+1 < len(v) {
+			j++
+			if k, ok := decodeHexEscape(b, v, j); ok {
+				j = k
+				continue
+			}
+		}
+		b.WriteByte(v[j])
+		j++
+	}
+	return j
+}
+
+// decodeHexEscape decodes the hex escape whose digits start at v[j], if
+// there is one, writes it to b and returns the index after it and any
+// space that ends it.
+func decodeHexEscape(b *strings.Builder, v string, j int) (int, bool) {
+	k := j
+	for k < len(v) && k < j+6 && ascii.IsHex(v[k]) {
+		k++
+	}
+	if k == j {
+		return j, false
+	}
+	if n, err := strconv.ParseUint(v[j:k], 16, 32); err == nil {
+		b.WriteRune(rune(n))
+	}
+	if k < len(v) && v[k] == ' ' {
+		k++
+	}
+	return k, true
+}
+
 // legacyBox lists the display values of the 2009 flexible box syntax.
 var legacyBox = ascii.Words("-webkit-box -webkit-inline-box -moz-box -moz-inline-box box")
 

@@ -140,6 +140,7 @@ BA AB</p>`,
 		`<p>AB<b>BA</b>AB <span style="letter-spacing:2px">ABBA</span> A<i>B</i> <span style="font-size:20px">AB</span>BA</p>`,
 		`<p>AB&#x200B;AB&#x200B;AB&#x200B;AB&#x200B;AB&#x200B;AB&#x200B;AB&#x200B;AB&#x200B;AB&#x200B;AB&#x200B;AB&#x200B;AB</p>`,
 		`<p style="text-align:center">AB  <span> BA</span> AB&nbsp;BA</p>`,
+		`<ol><li>ABBA</li></ol>`,
 	}
 	for _, kerning := range []string{"", "body{text-rendering:optimizeLegibility}", "body{font-kerning:normal}"} {
 		for _, html := range cases {
