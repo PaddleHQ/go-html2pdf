@@ -1313,6 +1313,9 @@ func (c *ctx) minMax(b *Box) (mn, mx float64) {
 		return b.mm[0], b.mm[1]
 	}
 	switch {
+	case b.Kind == KImage || b.Kind == KCheck:
+		w, _ := c.replacedSize(b, 0)
+		mn, mx = w, w
 	case b.InlineKids:
 		mn, mx = c.inlineBoxMinMax(b)
 	default:
