@@ -1,6 +1,7 @@
 package css
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
@@ -167,8 +168,520 @@ func unprefix(name string) string {
 	return name
 }
 
+var sides = [4]string{kwTop, kwRight, kwBottom, kwLeft}
+
+var corners = [4]string{
+	"border-top-left-radius", "border-top-right-radius",
+	"border-bottom-right-radius", "border-bottom-left-radius",
+}
+
+// shorthands maps each shorthand to its longhands, in the order
+// shorthandValues produces their values.
+var shorthands = func() map[string][]string {
+	m := map[string][]string{
+		"border-radius":    corners[:],
+		propFont:           {"font-style", "font-variant", "font-weight", "font-size", "line-height", "font-family"},
+		propBackground:     {"background-color", "background-image", "background-repeat", "background-position", "background-size"},
+		"list-style":       {"list-style-type", "list-style-position", "list-style-image"},
+		propTextDecoration: {propTextDecorationLine},
+		propOverflow:       {"overflow-x", "overflow-y"},
+		"break-before":     {"page-break-before"},
+		"break-after":      {"page-break-after"},
+		propBreakInside:    {"page-break-inside"},
+		"outline":          nil,
+	}
+	for _, s := range sides {
+		m["margin"] = append(m["margin"], "margin-"+s)
+		m["padding"] = append(m["padding"], "padding-"+s)
+		for _, p := range [3]string{propWidth, "style", propColor} {
+			m["border-"+p] = append(m["border-"+p], "border-"+s+"-"+p)
+			m["border-"+s] = append(m["border-"+s], "border-"+s+"-"+p)
+			m["border"] = append(m["border"], "border-"+s+"-"+p)
+		}
+	}
+	return m
+}()
+
+var (
+	borderStyles = wordSet("none hidden dotted dashed solid double groove ridge inset outset")
+	fontSizes    = wordSet("xx-small x-small small medium large x-large xx-large xxx-large larger smaller")
+	fontStretch  = wordSet("ultra-condensed extra-condensed condensed semi-condensed semi-expanded expanded extra-expanded ultra-expanded")
+	bgRepeats    = wordSet("repeat repeat-x repeat-y no-repeat space round")
+	bgIgnored    = wordSet("scroll fixed local border-box padding-box content-box")
+	bgPositions  = wordSet("left right top bottom center")
+)
+
 // expand appends the longhand declarations for name: v to dst. Invalid
 // shorthand values are dropped.
 func expand(dst []Declaration, name, v string, imp bool) []Declaration {
-	return append(dst, Declaration{name, v, imp})
+	longs, isShorthand := shorthands[name]
+	if !isShorthand {
+		if lv, ok := longhandValue(name, v); ok {
+			dst = append(dst, Declaration{name, lv, imp})
+		}
+		return dst
+	}
+	if isWide(v) {
+		return appendAll(dst, longs, v, imp)
+	}
+	var buf [12]string
+	if vals, ok := shorthandValues(buf[:0], name, v); ok && len(vals) == len(longs) {
+		dst = appendLongs(dst, longs, vals, imp)
+	}
+	return dst
+}
+
+// longhandValue returns the value stored for the longhand name: v.
+func longhandValue(name, v string) (value string, ok bool) {
+	switch name {
+	case corners[0], corners[1], corners[2], corners[3]:
+		// Keep the horizontal radius only.
+		if f := fields(v); len(f) > 0 {
+			return f[0], true
+		}
+		return "", false
+	case propTextDecorationLine:
+		if isWide(v) {
+			return v, true
+		}
+		return decorationLine(v), true
+	default:
+		return v, true
+	}
+}
+
+// shorthandValues appends the values of the shorthand name: v to buf, in
+// the order of its longhands in shorthands; ok is false if v is invalid.
+func shorthandValues(buf []string, name, v string) (vals []string, ok bool) {
+	switch name {
+	case "margin", "padding", "border-width", "border-style", "border-color":
+		return appendBox(buf, fields(v))
+	case "border-radius":
+		return appendBox(buf, fields(splitTop(v, '/')[0]))
+	case "border", "border-top", "border-right", "border-bottom", "border-left":
+		return appendBorder(buf, name, v)
+	case propFont, propBackground, "list-style":
+		return appendParts(buf, name, v)
+	case propTextDecoration:
+		return append(buf, decorationLine(v)), true
+	case propOverflow:
+		return appendOverflow(buf, fields(v))
+	case "break-before", "break-after", propBreakInside:
+		pb, ok := breakValue(name, v)
+		return append(buf, pb), ok
+	default: // outline: not rendered, so it has no longhands
+		return buf, true
+	}
+}
+
+// appendParts appends the values of the font, background or list-style
+// shorthand.
+func appendParts(buf []string, name, v string) (vals []string, ok bool) {
+	switch name {
+	case propFont:
+		f, valid := fontParts(v)
+		return append(buf, f[:]...), valid
+	case propBackground:
+		f, valid := backgroundParts(v)
+		return append(buf, f[:]...), valid
+	default: // list-style
+		f, valid := listStyleParts(v)
+		return append(buf, f[:]...), valid
+	}
+}
+
+// appendBox appends the top, right, bottom and left values spread from one
+// to four values f.
+func appendBox(buf, f []string) (vals []string, ok bool) {
+	q, ok := boxValues(f)
+	return append(buf, q[:]...), ok
+}
+
+// appendBorder appends the width, style and color of border or a
+// border-<side> shorthand, once per side it sets.
+func appendBorder(buf []string, name, v string) (vals []string, ok bool) {
+	w, s, c, ok := borderParts(v)
+	n := 1
+	if name == "border" {
+		n = len(sides)
+	}
+	for range n {
+		buf = append(buf, w, s, c)
+	}
+	return buf, ok
+}
+
+// appendOverflow appends overflow-x and overflow-y from one or two values.
+func appendOverflow(buf, f []string) (vals []string, ok bool) {
+	if len(f) == 1 {
+		return append(buf, f[0], f[0]), true
+	}
+	return append(buf, f...), len(f) == 2
+}
+
+// appendAll appends one declaration per longhand, all with the value v.
+func appendAll(dst []Declaration, longs []string, v string, imp bool) []Declaration {
+	for _, l := range longs {
+		dst = append(dst, Declaration{l, v, imp})
+	}
+	return dst
+}
+
+// appendLongs appends one declaration per longhand with the matching value.
+func appendLongs(dst []Declaration, longs, vals []string, imp bool) []Declaration {
+	for i, l := range longs {
+		dst = append(dst, Declaration{l, vals[i], imp})
+	}
+	return dst
+}
+
+// boxValues spreads one to four values over top, right, bottom and left.
+func boxValues(f []string) (q [4]string, ok bool) {
+	switch len(f) {
+	case 1:
+		return [4]string{f[0], f[0], f[0], f[0]}, true
+	case 2:
+		return [4]string{f[0], f[1], f[0], f[1]}, true
+	case 3:
+		return [4]string{f[0], f[1], f[2], f[1]}, true
+	case 4:
+		return [4]string{f[0], f[1], f[2], f[3]}, true
+	}
+	return q, false
+}
+
+// breakValue maps a break-before, break-after or break-inside value to the
+// page-break-* value it stands for. ok is false for the column and region
+// values and for invalid ones, which then leave an earlier page-break-*
+// declaration in force.
+func breakValue(name, v string) (pb string, ok bool) {
+	switch v {
+	case kwAuto:
+		return kwAuto, true
+	case kwAvoid, "avoid-page":
+		return kwAvoid, true
+	case "page", "always", kwLeft, kwRight, "recto", "verso":
+		return "always", name != propBreakInside
+	}
+	return "", false
+}
+
+// setOnce stores t in *dst unless *seen is already set; it reports
+// whether it stored the value.
+func setOnce(dst *string, seen *bool, t string) bool {
+	if *seen {
+		return false
+	}
+	*dst, *seen = t, true
+	return true
+}
+
+func isBorderWidth(t string) bool {
+	return t == "thin" || t == "medium" || t == "thick" || isLength(t)
+}
+
+func borderParts(v string) (w, s, c string, ok bool) {
+	w, s, c = "medium", kwNone, "currentcolor"
+	var hw, hs, hc bool
+	f := fields(v)
+	if len(f) == 0 || len(f) > 3 {
+		return "", "", "", false
+	}
+	for _, t := range f {
+		switch {
+		case borderStyles[t]:
+			ok = setOnce(&s, &hs, t)
+		case isBorderWidth(t):
+			ok = setOnce(&w, &hw, t)
+		default:
+			ok = setOnce(&c, &hc, t)
+		}
+		if !ok {
+			return "", "", "", false
+		}
+	}
+	return w, s, c, true
+}
+
+// Kinds of the words that may precede the size in the font shorthand.
+const (
+	fontWordOther = iota
+	fontWordIgnored
+	fontWordStyle
+	fontWordVariant
+	fontWordWeight
+)
+
+// fontWordKind classifies a word of the font shorthand before the size;
+// fontWordOther covers numeric weights, which depend on their position.
+func fontWordKind(f string) int {
+	switch {
+	case f == kwNormal, fontStretch[f], isAngle(f):
+		return fontWordIgnored
+	case f == "italic" || f == "oblique":
+		return fontWordStyle
+	case f == "small-caps":
+		return fontWordVariant
+	case f == "bold" || f == "bolder" || f == "lighter":
+		return fontWordWeight
+	}
+	return fontWordOther
+}
+
+// isAngle reports whether f is an angle in degrees, as after oblique.
+func isAngle(f string) bool {
+	t, whole := firstToken(f)
+	return whole && t.kind == tkDimension && t.unit == "deg"
+}
+
+// isFontWeightNumber reports whether f is a numeric font weight.
+func isFontWeightNumber(f string) bool {
+	n, err := strconv.Atoi(f)
+	return err == nil && n >= 1 && n <= 1000
+}
+
+// fontPrefix reads the style, variant and weight words that precede the
+// size in the font shorthand t, returning the index of the first other
+// token.
+func fontPrefix(t []string) (style, variant, weight string, i int) {
+	style, variant, weight = kwNormal, kwNormal, kwNormal
+	for ; i < len(t); i++ {
+		switch f := t[i]; fontWordKind(f) {
+		case fontWordIgnored:
+		case fontWordStyle:
+			style = f
+		case fontWordVariant:
+			variant = f
+		case fontWordWeight:
+			weight = f
+		default:
+			// A bare number before the size is a weight.
+			if isFontWeightNumber(f) && i+1 < len(t) {
+				weight = f
+				continue
+			}
+			return style, variant, weight, i
+		}
+	}
+	return style, variant, weight, i
+}
+
+// fontParts parses the font shorthand into style, variant, weight, size,
+// line-height and family.
+func fontParts(v string) (out [6]string, ok bool) {
+	lineHeight := kwNormal
+	t := tokens(v, true)
+	style, variant, weight, i := fontPrefix(t)
+	if i >= len(t) {
+		return out, false
+	}
+	size := t[i]
+	i++
+	if !fontSizes[size] && !isLength(size) {
+		return out, false
+	}
+	if i+1 < len(t) && t[i] == "/" {
+		lineHeight = t[i+1]
+		i += 2
+	}
+	if i >= len(t) {
+		return out, false
+	}
+	family := strings.Join(t[i:], " ")
+	return [6]string{style, variant, weight, size, lineHeight, family}, true
+}
+
+type bgLayer struct {
+	color, image, repeat, position, size string
+}
+
+// bgSize reads the one or two size tokens following the '/' at t[i],
+// returning them and the index of the last token used.
+func bgSize(t []string, i int) (sz []string, last int) {
+	for i+1 < len(t) && len(sz) < 2 {
+		n := t[i+1]
+		if n != kwAuto && n != "cover" && n != "contain" && !isLength(n) {
+			break
+		}
+		sz = append(sz, n)
+		i++
+		if n == "cover" || n == "contain" {
+			break
+		}
+	}
+	return sz, i
+}
+
+// isBgImage reports whether a background token is an image (or none).
+func isBgImage(f string) bool {
+	if f == kwNone {
+		return true
+	}
+	switch funcName(f) {
+	case "image-set", "image":
+		return true
+	default:
+		return isListImage(f)
+	}
+}
+
+// setIfEmpty stores v in *dst unless it already holds a value; it reports
+// whether it stored v.
+func setIfEmpty(dst *string, v string) bool {
+	if *dst != "" {
+		return false
+	}
+	*dst = v
+	return true
+}
+
+// What addToken found: a token it stored in the layer (or ignored), a
+// position or a repeat keyword.
+const (
+	bgStored = iota
+	bgPosition
+	bgRepeat
+)
+
+// addToken assigns the background token t[i] to the layer, or reports
+// that it is a position or repeat keyword for the caller to collect. It
+// returns the index of the last token used and false if the token makes
+// the layer invalid.
+func (l *bgLayer) addToken(t []string, i int) (kind, last int, ok bool) {
+	switch f := t[i]; {
+	case f == "/":
+		sz, end := bgSize(t, i)
+		if len(sz) == 0 || l.size != "" {
+			return bgStored, end, false
+		}
+		l.size = strings.Join(sz, " ")
+		return bgStored, end, true
+	case isBgImage(f):
+		return bgStored, i, setIfEmpty(&l.image, f)
+	case bgRepeats[f]:
+		return bgRepeat, i, true
+	case bgIgnored[f]:
+		return bgStored, i, true
+	case bgPositions[f] || isLength(f):
+		return bgPosition, i, true
+	default:
+		return bgStored, i, setIfEmpty(&l.color, f)
+	}
+}
+
+func parseBgLayer(layer string) (l bgLayer, ok bool) {
+	t := tokens(layer, true)
+	if len(t) == 0 {
+		return l, false
+	}
+	// pos and rep stay local slices so the compiler can grow them on the
+	// stack.
+	var pos, rep []string
+	for i := 0; i < len(t); i++ {
+		var kind int
+		if kind, i, ok = l.addToken(t, i); !ok {
+			return l, false
+		}
+		switch kind {
+		case bgPosition:
+			pos = append(pos, t[i])
+		case bgRepeat:
+			rep = append(rep, t[i])
+		}
+	}
+	if len(pos) > 4 || len(rep) > 2 {
+		return l, false
+	}
+	l.position = strings.Join(pos, " ")
+	l.repeat = strings.Join(rep, " ")
+	return l, true
+}
+
+// backgroundParts parses the background shorthand into color, image,
+// repeat, position and size. With multiple layers the top (first) layer
+// supplies the image and the final layer the color.
+func backgroundParts(v string) (out [5]string, ok bool) {
+	layers := splitTop(v, ',')
+	l, ok := parseBgLayer(layers[0])
+	if !ok {
+		return out, false
+	}
+	if len(layers) > 1 {
+		last, ok := parseBgLayer(layers[len(layers)-1])
+		if !ok {
+			return out, false
+		}
+		l.color = last.color
+	}
+	out = [5]string{"transparent", kwNone, "repeat", "0% 0%", kwAuto}
+	for i, s := range [5]string{l.color, l.image, l.repeat, l.position, l.size} {
+		if s != "" {
+			out[i] = s
+		}
+	}
+	return out, true
+}
+
+// isListImage reports whether a list-style token is an image.
+func isListImage(t string) bool {
+	name := funcName(t)
+	return name == "url" || strings.HasSuffix(name, "gradient")
+}
+
+func listStyleParts(v string) (out [3]string, ok bool) {
+	typ, pos, img := "", "outside", kwNone
+	none := false
+	f := fields(v)
+	if len(f) == 0 {
+		return out, false
+	}
+	for _, t := range f {
+		switch {
+		case t == "inside" || t == "outside":
+			pos = t
+		case t == kwNone:
+			none = true
+		case isListImage(t):
+			img = t
+		default:
+			if typ != "" {
+				return out, false
+			}
+			typ = t
+		}
+	}
+	if typ == "" {
+		typ = defaultListType(none)
+	}
+	return [3]string{typ, pos, img}, true
+}
+
+// defaultListType is the list-style-type set by a list-style shorthand
+// without one: none if the shorthand said none, otherwise disc.
+func defaultListType(none bool) string {
+	if none {
+		return kwNone
+	}
+	return kwDisc
+}
+
+// decorationLine reduces a text-decoration value to its line keywords.
+func decorationLine(v string) string {
+	var out []string
+	for _, t := range fields(v) {
+		if t != "underline" && t != "overline" && t != "line-through" {
+			continue
+		}
+		dup := false
+		for _, o := range out {
+			dup = dup || o == t
+		}
+		if !dup {
+			out = append(out, t)
+		}
+	}
+	if len(out) == 0 {
+		return kwNone
+	}
+	return strings.Join(out, " ")
 }
