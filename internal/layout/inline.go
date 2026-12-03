@@ -798,6 +798,20 @@ func (ls *lineSet) emitBox(o openBox, closed bool) {
 	fa, fd := f.Ascent()*st.FontSize/1000, f.Descent()*st.FontSize/1000
 	x0, x1 := boxEdges(st, o, closed, w)
 	it := c.boxItem(st, x0, ls.base-fa-pt, x1-x0, fa+fd+pt+pb)
+	if it.Deco != nil && (!o.opened || !closed) {
+		startSide, endSide := left, right
+		if st.RTL {
+			startSide, endSide = right, left
+		}
+		d := *it.Deco
+		if !o.opened {
+			d.BW[startSide] = 0
+		}
+		if !closed {
+			d.BW[endSide] = 0
+		}
+		it.Deco = &d
+	}
 	c.items = append(c.items, it)
 }
 
