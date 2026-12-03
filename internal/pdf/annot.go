@@ -84,21 +84,23 @@ func (d *Document) writeOutlineLevel(w *pdfWriter, items []*OutlineItem, parent 
 		it.id = w.alloc()
 	}
 	for i, it := range items {
-		body := "<< /Title " + w.text(it.id, it.title) + " /Parent " + ref(parent)
-		if i > 0 {
-			body += " /Prev " + ref(items[i-1].id)
-		}
-		if i < len(items)-1 {
-			body += " /Next " + ref(items[i+1].id)
-		}
-		if len(it.children) > 0 {
-			f, l := d.writeOutlineLevel(w, it.children, it.id)
-			body += fmt.Sprintf(" /First %s /Last %s /Count %d", ref(f), ref(l), countOutline(it.children))
-		}
-		if it.page >= 0 && it.page < len(d.pages) {
-			body += " /Dest " + d.dest(it.page, it.y)
-		}
-		w.object(it.id, body+" >>")
+		w.objectWith(it.id, func(o *objBuf) string {
+			body := "<< /Title " + o.text(it.title) + " /Parent " + ref(parent)
+			if i > 0 {
+				body += " /Prev " + ref(items[i-1].id)
+			}
+			if i < len(items)-1 {
+				body += " /Next " + ref(items[i+1].id)
+			}
+			if len(it.children) > 0 {
+				f, l := d.writeOutlineLevel(w, it.children, it.id)
+				body += fmt.Sprintf(" /First %s /Last %s /Count %d", ref(f), ref(l), countOutline(it.children))
+			}
+			if it.page >= 0 && it.page < len(d.pages) {
+				body += " /Dest " + d.dest(it.page, it.y)
+			}
+			return body + " >>"
+		})
 	}
 	return items[0].id, items[len(items)-1].id
 }
@@ -166,8 +168,10 @@ func (f *field) write(w *pdfWriter, d *Document) {
 	f.id = w.alloc()
 	width, height := f.rect[2]-f.rect[0], f.rect[3]-f.rect[1]
 	bbox := "/Type /XObject /Subtype /Form /BBox [0 0 " + nums(width, height) + "]"
-	common := fmt.Sprintf("<< /Type /Annot /Subtype /Widget /Rect %s /F 4 /P %s /T %s",
-		rectString(f.rect), ref(f.page.id), w.text(f.id, f.name))
+	common := func(o *objBuf) string {
+		return fmt.Sprintf("<< /Type /Annot /Subtype /Widget /Rect %s /F 4 /P %s /T %s",
+			rectString(f.rect), ref(f.page.id), o.text(f.name))
+	}
 
 	if f.checkbox {
 		f.writeCheckbox(w, common, bbox, width, height)
@@ -180,18 +184,20 @@ func (f *field) write(w *pdfWriter, d *Document) {
 	apID := w.alloc()
 	w.stream(apID, bbox+" /Resources << /Font << /Helv "+ref(d.fonts.get(helv).id)+" >> >>", []byte(ap), true)
 
-	body := fmt.Sprintf("%s /FT /Tx /V %s /DV %s /DA %s /AP << /N %s >>",
-		common, w.text(f.id, f.value), w.text(f.id, f.value), w.str(f.id, []byte("/Helv "+num(f.fontSize)+" Tf 0 g")), ref(apID))
-	if f.multiline {
-		body += " /Ff 4096"
-	}
-	w.object(f.id, body+" >>")
+	w.objectWith(f.id, func(o *objBuf) string {
+		body := fmt.Sprintf("%s /FT /Tx /V %s /DV %s /DA %s /AP << /N %s >>",
+			common(o), o.text(f.value), o.text(f.value), o.str([]byte("/Helv "+num(f.fontSize)+" Tf 0 g")), ref(apID))
+		if f.multiline {
+			body += " /Ff 4096"
+		}
+		return body + " >>"
+	})
 }
 
 // writeCheckbox writes a checkbox field, object f.id, with its on and off
-// appearance streams. common is the start of its dictionary and bbox that
-// of its appearance streams.
-func (f *field) writeCheckbox(w *pdfWriter, common, bbox string, width, height float64) {
+// appearance streams. common builds the start of its dictionary and bbox is
+// that of its appearance streams.
+func (f *field) writeCheckbox(w *pdfWriter, common func(*objBuf) string, bbox string, width, height float64) {
 	// Both appearances draw the box; the on state adds a check mark.
 	box := fmt.Sprintf("q 1 g 0 0 %s re f 0 G 1 w 0.5 0.5 %s re S", nums(width, height), nums(width-1, height-1))
 	tick := fmt.Sprintf(" %s w 1 J 1 j %s m %s l %s l S", num(max(1, 0.12*min(width, height))),
@@ -203,8 +209,10 @@ func (f *field) writeCheckbox(w *pdfWriter, common, bbox string, width, height f
 	if f.checked {
 		state = "/Yes"
 	}
-	w.object(f.id, fmt.Sprintf("%s /FT /Btn /V %s /AS %s /MK << /BC [0] /BG [1] >> /AP << /N << /Yes %s /Off %s >> >> >>",
-		common, state, state, ref(onID), ref(offID)))
+	w.objectWith(f.id, func(o *objBuf) string {
+		return fmt.Sprintf("%s /FT /Btn /V %s /AS %s /MK << /BC [0] /BG [1] >> /AP << /N << /Yes %s /Off %s >> >> >>",
+			common(o), state, state, ref(onID), ref(offID))
+	})
 }
 
 // textAppearance returns the content of the appearance stream of a text
