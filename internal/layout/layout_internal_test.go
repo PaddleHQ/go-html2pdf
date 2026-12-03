@@ -221,6 +221,11 @@ func TestValues(t *testing.T) {
 		_, ok := parseLength(in, lc)
 		assert.False(t, ok, "parseLength(%q)", in)
 	}
+	m, k := listMarker("upper-roman", 14)
+	assert.Equal(t, "XIV.", m, "roman marker")
+	assert.EqualValues(t, 1, k, "roman marker kind")
+	m, _ = listMarker("lower-alpha", 28)
+	assert.Equal(t, "ab.", m, "alpha marker")
 }
 
 func TestUnitlessLengthsAreQuirks(t *testing.T) {
