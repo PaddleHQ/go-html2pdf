@@ -1,7 +1,10 @@
 package html2pdf
 
 import (
+	"context"
 	"math"
+	"net"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -23,6 +26,7 @@ func TestErrorText(t *testing.T) {
 	}
 	errOf := func(_ any, err error) error { return err }
 	errOf3 := func(_, _ any, err error) error { return err }
+	tr := &http.Transport{DialTLSContext: func(context.Context, string, string) (net.Conn, error) { return nil, nil }}
 	for _, c := range []struct {
 		name     string
 		err      error
@@ -52,6 +56,14 @@ func TestErrorText(t *testing.T) {
 		{
 			"page height", errOf3(pageGeometry(&globalOptions{PageWidth: "1cm", PageHeight: "1q"})), errUnknownUnit,
 			`html2pdf: invalid option PageHeight: unknown unit in "1q"`,
+		},
+		{
+			"transport", errOf(newTransport(&pageOptions{Transport: roundTripFunc(nil), Proxy: "p"})), errNeedsHTTPTransport,
+			"html2pdf: Proxy, BypassProxyFor, SSLCrtPath, SSLKeyPath and BlockPrivateNetworks need an HTTPTransport that is an *http.Transport",
+		},
+		{
+			"dial hooks", guardTransport(tr, true), errGuardDialHooks,
+			"html2pdf: BlockPrivateNetworks cannot be enforced on an HTTPTransport with Dial, DialTLS or DialTLSContext set",
 		},
 	} {
 		assert.EqualError(t, c.err, c.text, c.name)
