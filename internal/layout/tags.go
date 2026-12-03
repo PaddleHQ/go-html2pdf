@@ -1,0 +1,439 @@
+package layout
+
+import (
+	"strconv"
+	"strings"
+
+	"github.com/PaddleHQ/go-html2pdf/internal/dom"
+)
+
+// Logical structure for tagged PDF.
+//
+// With Config.Tagged, Layout maps the box tree, in document order, to a
+// tree of Tags using the standard PDF structure types, and every content
+// item (text, images, link areas, form fields) carries in Item.Tag the
+// index of the Tag that owns it. Paint order and pagination move items
+// around; the Tags keep document order, and the painter opens and closes
+// marked-content sequences as the owner of consecutive items changes.
+//
+// Content inside an element is owned by a group Tag (Type "") among the
+// element's kids, so that it keeps its place relative to the element's
+// child elements: in <p>a <a href=x>b</a> c</p>, "a" and "c" belong to two
+// groups before and after the Link. Groups are not written to the PDF;
+// their content goes to the enclosing element.
+//
+// Items whose Tag is 0 or TagArtifact are artifacts: backgrounds, borders,
+// rules, list bullets drawn as shapes, decorative images, content hidden
+// with aria-hidden and table header rows repeated on continuation pages.
+
+// TagArtifact is the Item.Tag of content marked as an artifact.
+const TagArtifact int32 = -1
+
+// Tag is a structure element. Result.Tags[0] is unused, so that a Tag
+// index is never 0.
+type Tag struct {
+	Type   string // standard structure type such as P, H1, Table, Link; "" for a group
+	Parent int32  // enclosing Tag, 0 for the top level
+	// Alt is the alternate description: /Alt of a Figure, the /Contents
+	// of a Link's annotations, the /TU of a Form field.
+	Alt string
+	// Lang is the element's lang attribute when it differs from its
+	// parent's language. On a group it is the language of the root
+	// element, which the caller compares with the document's.
+	Lang             string
+	Scope            string // TH: Row, Column or "" (not derivable)
+	RowSpan, ColSpan int
+}
+
+// tagFlags carry the context of an element down the box tree.
+type tagFlags struct {
+	artifact bool   // inside aria-hidden="true" or a decorative image
+	flat     bool   // inside role="img": no structure below its Figure
+	layout   bool   // inside a role="presentation" table: no table structure
+	code     bool   // inside Code
+	lang     string // inherited language
+}
+
+type tagWalker struct {
+	c    *ctx
+	tags []Tag
+	// group is the open content group of each Tag: the one text goes into
+	// until a child element is added.
+	group []int32
+	// firstRow holds the TR Tags of the first row of their row group.
+	firstRow map[int32]bool
+}
+
+// buildTags assigns the structure of the box tree; see the top of the file.
+func (c *ctx) buildTags(root *Box) {
+	w := &tagWalker{c: c, tags: []Tag{{}}, group: []int32{0}, firstRow: map[int32]bool{}}
+	w.walk(root, nil, 0, "", tagFlags{})
+	c.tags = w.tags
+}
+
+func (w *tagWalker) add(t Tag) int32 {
+	w.tags = append(w.tags, t)
+	w.group = append(w.group, 0)
+	id := int32(len(w.tags) - 1)
+	if t.Type != "" {
+		w.group[t.Parent] = 0 // content after this element starts a new group
+	}
+	return id
+}
+
+// content returns the group content directly inside Tag parent goes into.
+func (w *tagWalker) content(parent int32) int32 {
+	if g := w.group[parent]; g != 0 {
+		return g
+	}
+	g := w.add(Tag{Parent: parent})
+	w.group[parent] = g
+	return g
+}
+
+func (w *tagWalker) typeOf(id int32) string { return w.tags[id].Type }
+
+func (w *tagWalker) walk(b *Box, pb *Box, parent int32, ptype string, fl tagFlags) {
+	if w.c.tick() {
+		return
+	}
+	switch {
+	case fl.artifact:
+		b.tag = TagArtifact
+	case fl.flat:
+		b.tag = parent
+	case b.Kind == KText:
+		b.tag = parent
+		if !isSpace(b.Text) { // white space alone is never drawn
+			b.tag = w.content(parent)
+		}
+	case b.Node == nil:
+		b.tag = parent // anonymous and generated boxes
+	default:
+		parent, ptype = w.element(b, pb, parent, ptype, &fl)
+	}
+	for _, k := range b.Kids {
+		w.walk(k, b, parent, ptype, fl)
+	}
+}
+
+// element gives an element box its Tag (or none) and returns the Tag and
+// type its children go under.
+func (w *tagWalker) element(b, pb *Box, parent int32, ptype string, fl *tagFlags) (kidsTag int32, kidsType string) {
+	if strings.EqualFold(tagAttr(b.Node, "aria-hidden"), "true") {
+		fl.artifact = true
+		b.tag = TagArtifact
+		return parent, ptype
+	}
+	t := Tag{Parent: parent}
+	w.roleType(b, pb, ptype, fl, &t)
+	if fl.artifact {
+		b.tag = TagArtifact
+		return parent, ptype
+	}
+	if t.Type == "Code" {
+		fl.code = true
+	}
+	applyLang(b, fl, &t)
+	if t.Type == "" && t.Lang == "" {
+		b.tag = parent // no element of its own: its content goes to the parent's
+		return parent, ptype
+	}
+	id := w.add(t)
+	b.tag = id
+	if t.Type == "TR" && pb != nil {
+		w.markFirstRow(b, pb, id)
+	}
+	if t.Type == "LI" {
+		// the marker is the Lbl, the content goes into the LBody
+		if b.MarkerKind == 1 {
+			b.lbl = w.add(Tag{Type: "Lbl", Parent: id})
+		}
+		body := w.add(Tag{Type: "LBody", Parent: id})
+		b.tag = body
+		return body, "LBody"
+	}
+	return id, t.Type
+}
+
+// tagAttr returns the attribute k of n with surrounding space removed.
+func tagAttr(n *dom.Node, k string) string { return strings.TrimSpace(n.Attr(k)) }
+
+// roleType sets t.Type from the element's ARIA role, or else from its tag;
+// it sets fl.artifact for a decorative image.
+func (w *tagWalker) roleType(b, pb *Box, ptype string, fl *tagFlags, t *Tag) {
+	n := b.Node
+	role := strings.ToLower(tagAttr(n, "role"))
+	presentation := role == "presentation" || role == "none"
+	tag := n.Tag
+	switch {
+	case presentation && (tag == elemImg || tag == elemSVG):
+		fl.artifact = true
+	case presentation:
+		if tag == elemTable {
+			fl.layout = true
+		}
+	case role == "heading":
+		t.Type = "H" + strconv.Itoa(headingLevel(tagAttr(n, "aria-level")))
+	case role == "img":
+		t.Type, t.Alt = structFigure, or(tagAttr(n, "aria-label"), tagAttr(n, "title"))
+		fl.flat = true
+	default:
+		t.Type = w.standardType(b, pb, ptype, fl, t)
+	}
+}
+
+// headingLevel parses aria-level, defaulting to 2.
+func headingLevel(v string) int {
+	lvl, err := strconv.Atoi(v)
+	if err != nil || lvl < 1 || lvl > 6 {
+		return 2
+	}
+	return lvl
+}
+
+// applyLang records the element's lang attribute in t and fl when it
+// changes the language, giving the element a Tag of its own if needed.
+func applyLang(b *Box, fl *tagFlags, t *Tag) {
+	lang := tagAttr(b.Node, "lang")
+	if b.Node.Tag == elemHTML {
+		t.Type, t.Lang = "", lang // the caller compares it with the document's
+		fl.lang = lang
+		return
+	}
+	if lang == "" || strings.EqualFold(lang, fl.lang) {
+		return
+	}
+	t.Lang, fl.lang = lang, lang
+	if t.Type == "" {
+		t.Type = structDiv
+		if b.inlineLevel() {
+			t.Type = "Span"
+		}
+	}
+}
+
+// markFirstRow records whether the row b, with Tag id, is the first row of
+// its row group pb.
+func (w *tagWalker) markFirstRow(b, pb *Box, id int32) {
+	for _, k := range pb.Kids {
+		if k.Node != nil && k.Node.Tag == "tr" {
+			w.firstRow[id] = k == b
+			break
+		}
+	}
+}
+
+func or(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}
+
+// standardType returns the structure type of an element by its tag, or ""
+// for an element without one, and fills in its attributes.
+func (w *tagWalker) standardType(b, pb *Box, ptype string, fl *tagFlags, t *Tag) string {
+	n := b.Node
+	if typ, ok := tagTypes[n.Tag]; ok {
+		return typ
+	}
+	switch n.Tag {
+	case "li":
+		if ptype == "L" {
+			return "LI"
+		}
+		return structDiv
+	case elemTable:
+		fl.layout = false // a nested table has its own structure
+		return "Table"
+	case "thead", "tbody", "tfoot", "tr", "th", "td":
+		return w.tablePartType(b, pb, fl, t)
+	case "a":
+		return linkType(n, t)
+	case elemImg, elemSVG:
+		return imageType(b, fl, t)
+	case "figure":
+		t.Alt = tagAttr(n, "aria-label")
+		return structFigure
+	}
+	return contentType(b, fl, t)
+}
+
+// tagTypes holds the structure types of the elements whose type depends
+// on nothing but their tag; "" for an element without one.
+var tagTypes = map[string]string{
+	elemHTML: "", elemBody: "", "br": "", elemWbr: "",
+	"h1": "H1", "h2": "H2", "h3": "H3", "h4": "H4", "h5": "H5", "h6": "H6",
+	"p":  "P",
+	"ul": "L", "ol": "L", "menu": "L", "dir": "L",
+	"caption": "Caption", "figcaption": "Caption",
+	"blockquote": "BlockQuote",
+	"q":          "Quote",
+	"section":    "Sect",
+	"article":    "Art",
+}
+
+// contentType is standardType for code, form controls and other elements.
+func contentType(b *Box, fl *tagFlags, t *Tag) string {
+	n := b.Node
+	switch n.Tag {
+	case "pre", "code", "kbd", "samp":
+		if fl.code {
+			return ""
+		}
+		return "Code"
+	case elemInput, elemSelect, elemTextarea, elemButton:
+		if b.Field != nil {
+			t.Alt = or(or(tagAttr(n, "aria-label"), tagAttr(n, "title")), tagAttr(n, "name"))
+			return "Form"
+		}
+		return ""
+	}
+	if b.Kind == KBlock && !b.inlineLevel() {
+		return structDiv // nav, aside, header, footer, main, div and other blocks
+	}
+	return ""
+}
+
+// tablePartType is standardType for a row group, row or cell.
+func (w *tagWalker) tablePartType(b, pb *Box, fl *tagFlags, t *Tag) string {
+	tag := b.Node.Tag
+	if fl.layout {
+		if tag == "th" || tag == "td" {
+			return structDiv
+		}
+		return ""
+	}
+	if typ, ok := rowTypes[tag]; ok {
+		return typ
+	}
+	return w.cellType(b, pb, t)
+}
+
+// rowTypes holds the structure types of row groups and rows.
+var rowTypes = map[string]string{"thead": "THead", "tbody": "TBody", "tfoot": "TFoot", "tr": "TR"}
+
+// cellType is standardType for a table cell outside a layout table.
+func (w *tagWalker) cellType(b, pb *Box, t *Tag) string {
+	tag := b.Node.Tag
+	t.RowSpan, t.ColSpan = span(b, "rowspan", maxRowspan), span(b, "colspan", maxColspan)
+	if t.RowSpan == 1 && t.ColSpan == 1 {
+		t.RowSpan, t.ColSpan = 0, 0
+	}
+	if tag == "td" {
+		return "TD"
+	}
+	switch strings.ToLower(tagAttr(b.Node, "scope")) {
+	case "col", "colgroup":
+		t.Scope = scopeColumn
+	case "row", "rowgroup":
+		t.Scope = scopeRow
+	default:
+		t.Scope = w.thScope(b, pb, t.Parent)
+	}
+	return "TH"
+}
+
+// linkType is standardType for an <a> element.
+func linkType(n *dom.Node, t *Tag) string {
+	if !n.HasAttr("href") {
+		return ""
+	}
+	t.Alt = or(tagAttr(n, "aria-label"), tagAttr(n, "title"))
+	if t.Alt == "" {
+		t.Alt = linkText(n.Text())
+	}
+	if img := n.Find(elemImg); t.Alt == "" && img != nil {
+		t.Alt = linkText(img.Attr("alt"))
+	}
+	if t.Alt == "" {
+		t.Alt = linkText(tagAttr(n, "href")) // a screen reader would read the URL
+	}
+	return "Link"
+}
+
+// imageType is standardType for an <img> or <svg> element.
+func imageType(b *Box, fl *tagFlags, t *Tag) string {
+	if b.Kind != KImage {
+		return "" // a broken image shows its alt text, or nothing
+	}
+	n := b.Node
+	if n.Tag == elemImg && n.HasAttr("alt") && tagAttr(n, "alt") == "" {
+		fl.artifact = true // decorative
+		return ""
+	}
+	t.Alt = or(or(tagAttr(n, "alt"), tagAttr(n, "aria-label")), tagAttr(n, "title"))
+	if t.Alt == "" && n.Tag == elemSVG {
+		if title := n.Find("title"); title != nil {
+			t.Alt = linkText(title.Text())
+		}
+	}
+	return structFigure
+}
+
+// thScope derives the scope of a header cell without a scope attribute:
+// Column in a THead or in a first row made of header cells only, Row when
+// it starts a row.
+func (w *tagWalker) thScope(b, row *Box, tr int32) string {
+	if w.typeOf(tr) != "TR" || row == nil {
+		return ""
+	}
+	if w.typeOf(w.tags[tr].Parent) == "THead" {
+		return scopeColumn
+	}
+	allTH, firstTH := rowHeaders(b, row)
+	switch {
+	case allTH && w.firstRow[tr]:
+		return scopeColumn
+	case firstTH:
+		return scopeRow
+	}
+	return ""
+}
+
+// rowHeaders reports whether all the cells of row are header cells, and
+// whether b is its first cell.
+func rowHeaders(b, row *Box) (allTH, firstTH bool) {
+	allTH, first := true, true
+	for _, k := range row.Kids {
+		if k.Node == nil || k.Kind == KText {
+			continue
+		}
+		if first {
+			firstTH, first = k == b, false
+		}
+		if k.Node.Tag != "th" {
+			allTH = false
+		}
+	}
+	return allTH, firstTH
+}
+
+// linkText is the text of an element as an alternate description:
+// whitespace collapsed, at most 200 bytes.
+func linkText(s string) string {
+	if len(s) > 4096 {
+		s = s[:4096]
+	}
+	s = strings.Join(strings.Fields(s), " ")
+	if len(s) > 200 {
+		cut := 200
+		for cut > 0 && s[cut]&0xC0 == 0x80 {
+			cut--
+		}
+		s = s[:cut] + "…"
+	}
+	return s
+}
+
+// markArtifacts marks the items emitted since from as artifacts (a repeated
+// table header).
+func (c *ctx) markArtifacts(from int) {
+	if !c.cfg.Tagged {
+		return
+	}
+	for i := from; i < len(c.items); i++ {
+		c.items[i].Tag = TagArtifact
+	}
+}

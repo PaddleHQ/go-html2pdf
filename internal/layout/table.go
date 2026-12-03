@@ -743,11 +743,13 @@ func (t *tableLayout) newPage(r *tRow, cur float64) float64 {
 	if r.head || g.heads <= 0 || g.heads >= len(g.rows) {
 		return cur
 	}
+	from := len(c.items)
 	for hi := 0; hi < g.heads; hi++ {
 		hh := t.placeRow(hi, cur)
 		t.finishRow(hi, cur, hh)
 		cur += hh + t.vs
 	}
+	c.markArtifacts(from)
 	return cur
 }
 
