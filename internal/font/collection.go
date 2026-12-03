@@ -1,11 +1,14 @@
 package font
 
 import (
+	"bytes"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"sort"
 	"strings"
 	"sync"
 )
@@ -42,9 +45,18 @@ func (s *faceSet) add(f *Face) {
 // Collection is a set of fonts to match CSS font requests against. It is safe
 // for concurrent use.
 type Collection struct {
-	mu    sync.RWMutex
-	added faceSet
+	mu           sync.RWMutex
+	added        faceSet
+	rules        map[string][]*ruleFace // faces declared by rules, by lower-cased family
+	ruleFamilies []string               // keys of rules in declaration order
+	system       func() *systemFonts    // nil: no system fonts
+	cands        map[candKey][]cand
+	gen          uint64 // bumped by reset; a decision computed under an older gen is not cached
 }
+
+// NewCollection returns a collection that includes the fonts installed on the
+// system. The system is scanned lazily, once per process.
+func NewCollection() *Collection { return &Collection{system: installedFonts} }
 
 // NewEmptyCollection returns a collection without system fonts: only added
 // fonts and the standard PDF fonts are available.
@@ -57,6 +69,33 @@ func (c *Collection) AddFile(path string) error {
 	faces, err := scanFile(path)
 	if err != nil {
 		return err
+	}
+	return c.addFaces(faces)
+}
+
+// AddData adds a font held in memory: TrueType or OpenType (TrueType or CFF
+// outlines, collections included), WOFF or WOFF2. With an empty family,
+// every face is added under its own family name and style. A non-empty
+// family declares the font's first usable face for that family and style,
+// as AddRule does for every character. The collection keeps a copy of data,
+// which its faces read lazily: the caller may reuse its buffer.
+func (c *Collection) AddData(data []byte, family string, bold, italic bool) error {
+	data = bytes.Clone(data)
+	if family != "" {
+		f, err := decodeFace(data)
+		if err != nil {
+			return err
+		}
+		w := weightFor(bold)
+		c.addRuleFace(FaceRule{Family: family, MinWeight: w, MaxWeight: w, Italic: italic}, f)
+		return nil
+	}
+	faces, err := scanReader(bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
+	for _, f := range faces {
+		f.src.data = data
 	}
 	return c.addFaces(faces)
 }
@@ -84,6 +123,7 @@ func (c *Collection) addFaces(faces []*Face) error {
 	for _, f := range usable {
 		c.added.add(f)
 	}
+	c.reset()
 	return nil
 }
 
@@ -130,6 +170,18 @@ func scanFile(path string) ([]*Face, error) {
 	}
 	return faces, err
 }
+
+// systemFonts is a scan of the installed fonts.
+type systemFonts struct {
+	faceSet
+}
+
+func newSystemFonts(set faceSet) *systemFonts { return &systemFonts{faceSet: set} }
+
+// installedFonts scans the host's font directories once per process.
+var installedFonts = sync.OnceValue(func() *systemFonts {
+	return newSystemFonts(scanDirs(systemFontDirs()))
+})
 
 func systemFontDirs() []string {
 	home, _ := os.UserHomeDir()
@@ -316,4 +368,143 @@ func scanFileSafe(path string) (faces []*Face) {
 	}()
 	faces, _ = scanFile(path)
 	return faces
+}
+
+// Generic family names.
+const (
+	familySansSerif = "sans-serif"
+	familySerif     = "serif"
+	familyMonospace = "monospace"
+)
+
+// Family names (lower case) used in several of the lists below.
+const (
+	familyArial          = "arial"
+	familyHelvetica      = "helvetica"
+	familyLiberationSans = "liberation sans"
+	familyTimes          = "times"
+	familyTimesNewRoman  = "times new roman"
+	familyCourier        = "courier"
+	familyMenlo          = "menlo"
+)
+
+var genericFamilies = map[string][]string{
+	familySansSerif: {familyArial, familyHelvetica, familyLiberationSans, "dejavu sans", "noto sans"},
+	familySerif:     {familyTimesNewRoman, familyTimes, "liberation serif", "dejavu serif", "noto serif"},
+	familyMonospace: {"courier new", familyCourier, familyMenlo, "liberation mono", "dejavu sans mono"},
+}
+
+func init() {
+	for alias, target := range map[string]string{
+		"system-ui": familySansSerif, "ui-sans-serif": familySansSerif, "cursive": familySansSerif,
+		"fantasy": familySansSerif, "ui-monospace": familyMonospace, "ui-serif": familySerif,
+	} {
+		genericFamilies[alias] = genericFamilies[target]
+	}
+}
+
+// Groups of metric-compatible families that stand in for one another.
+var aliasGroups = [][]string{
+	{familyHelvetica, familyArial, familyLiberationSans, "arimo"},
+	{familyTimes, familyTimesNewRoman, "liberation serif", "tinos"},
+	{familyCourier, "courier new", "liberation mono", "cousine"},
+}
+
+func aliasesOf(name string) []string {
+	for _, g := range aliasGroups {
+		if slices.Contains(g, name) {
+			return g
+		}
+	}
+	return nil
+}
+
+// standardFamilyFor guesses which standard font family suits a CSS family.
+func standardFamilyFor(name string) string {
+	switch {
+	case isMonospaceFamily(name):
+		return stdCourier
+	case strings.Contains(name, "sans"):
+		return stdHelvetica
+	case isSerifFamily(name):
+		return stdTimes
+	}
+	return ""
+}
+
+// isMonospaceFamily reports whether a CSS family name looks monospaced.
+func isMonospaceFamily(name string) bool {
+	switch name {
+	case familyMonospace, "ui-monospace", familyMenlo, "monaco", "consolas":
+		return true
+	}
+	return strings.Contains(name, familyCourier) || strings.Contains(name, "mono")
+}
+
+// isSerifFamily reports whether a CSS family name looks like a serif one.
+func isSerifFamily(name string) bool {
+	switch name {
+	case familySerif, "ui-serif", "georgia", "tinos":
+		return true
+	}
+	return strings.Contains(name, familyTimes) || strings.Contains(name, familySerif) ||
+		strings.Contains(name, "garamond") || strings.Contains(name, "palatino")
+}
+
+// lookup returns the faces of a family, added fonts shadowing system ones.
+func (c *Collection) lookup(family string) []*Face {
+	c.mu.RLock()
+	faces := c.added.byFamily[family]
+	c.mu.RUnlock()
+	if len(faces) == 0 && c.system != nil {
+		faces = c.system().byFamily[family]
+	}
+	return faces
+}
+
+// styleScore ranks how well a face suits the requested weight and style;
+// lower is better: slant first, then width, then the CSS font-weight
+// matching order, and only among equal weights the ordinary subfamily names.
+func styleScore(f *Face, weight int, italic bool) int {
+	score := 4 * weightDistance(f.weight, f.weight, weight)
+	if f.italic != italic {
+		score += 1 << 20
+	}
+	if f.width != 5 {
+		score += 1 << 19
+	}
+	switch strings.ToLower(f.subfamily) {
+	case "regular", "bold", "italic", "bold italic", "oblique", "bold oblique", "roman", "book", "":
+	default:
+		score++
+	}
+	return score
+}
+
+func byStyle(faces []*Face, weight int, italic bool) []*Face {
+	if len(faces) < 2 {
+		return faces
+	}
+	sorted := append([]*Face(nil), faces...)
+	sort.SliceStable(sorted, func(i, j int) bool {
+		return styleScore(sorted[i], weight, italic) < styleScore(sorted[j], weight, italic)
+	})
+	return sorted
+}
+
+// Match returns the face for a CSS font-family list (in priority order,
+// case-insensitive, generic names allowed) in the closest available style:
+// the first available font, which draws a space (see Selection.Primary).
+// It never returns nil: when nothing matches it falls back to the default
+// sans-serif fonts and finally to a standard PDF font.
+func (c *Collection) Match(families []string, bold, italic bool) *Face {
+	return c.Select(families, weightFor(bold), italic).Primary()
+}
+
+// weightFor returns the CSS weight of normal or bold text.
+func weightFor(bold bool) int {
+	if bold {
+		return 700
+	}
+	return 400
 }

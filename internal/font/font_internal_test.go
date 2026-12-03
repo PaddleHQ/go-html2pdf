@@ -131,6 +131,39 @@ func testFont(cmapFormat int, family string, bold, italic bool) []byte {
 	})
 }
 
+func TestSyntheticFont(t *testing.T) {
+	for _, format := range []int{4, 6, 12} {
+		c := NewEmptyCollection()
+		require.NoError(t, c.AddData(testFont(format, "Testy", false, false), "", false, false), "format %d", format)
+		f := c.Match([]string{"TESTY"}, false, false)
+		require.False(t, f.IsStandard(), "format %d: wrong face", format)
+		require.Equal(t, "Testy", f.Family(), "format %d: wrong face", format)
+		require.Equal(t, "Testy-Regular", f.PostScriptName(), "format %d: wrong face", format)
+		require.False(t, f.Bold(), "format %d: wrong face", format)
+		require.False(t, f.Italic(), "format %d: wrong face", format)
+		for i, r := range "ABCD" {
+			assert.Equal(t, uint16(i+1), f.GlyphID(r), "format %d: GlyphID(%q)", format, r)
+		}
+		for r, want := range map[rune]float64{'A': 600, 'B': 700, 'C': 800, 'D': 800, 'z': 500} {
+			assert.InDelta(t, want, f.Advance(r), 1e-9, "format %d: Advance(%q)", format, r)
+		}
+		assert.False(t, f.Has('@'), "format %d: Has is wrong", format)
+		assert.False(t, f.Has('E'), "format %d: Has is wrong", format)
+		assert.False(t, f.Has(0xFFFF), "format %d: Has is wrong", format)
+		assert.False(t, f.Has(-1), "format %d: Has is wrong", format)
+		assert.True(t, f.Has('A'), "format %d: Has is wrong", format)
+		assert.Equal(t, format == 12, f.Has(0x1F600), "format %d: Has(U+1F600)", format)
+		assert.InDelta(t, 800, f.Ascent(), 1e-9, "format %d: ascent", format)
+		assert.InDelta(t, 200, f.Descent(), 1e-9, "format %d: descent", format)
+		assert.InDelta(t, 90, f.LineGap(), 1e-9, "format %d: line gap", format)
+		assert.InDelta(t, 480, f.XHeight(), 1e-9, "format %d: x-height", format)
+		assert.InDelta(t, 690, f.CapHeight(), 1e-9, "format %d: cap height", format)
+		assert.InDelta(t, 120, f.UnderlinePosition(), 1e-9, "underline position")
+		assert.InDelta(t, 60, f.UnderlineThickness(), 1e-9, "underline thickness")
+		assert.Equal(t, [4]float64{-10, -200, 900, 800}, f.BBox(), "bbox")
+	}
+}
+
 func TestStandard(t *testing.T) {
 	names := []string{
 		"Helvetica", "Helvetica-Bold", "Helvetica-Oblique", "Helvetica-BoldOblique",
@@ -274,6 +307,27 @@ func TestStandardMetricsAFM(t *testing.T) {
 	assert.InDelta(t, 439, byName["Courier-Bold"].xHeight, 0, "Courier-Bold XHeight")
 	assert.InDelta(t, 662, byName["Times-Roman"].capHeight, 0, "Times-Roman CapHeight")
 	assert.InDelta(t, -15.5, byName["Times-Italic"].italicAngle, 0, "Times-Italic ItalicAngle")
+}
+
+func TestEmptyCollectionStandardFallbacks(t *testing.T) {
+	c := NewEmptyCollection()
+	cases := []struct {
+		families     []string
+		bold, italic bool
+		want         string
+	}{
+		{nil, false, false, "Helvetica"},
+		{[]string{"Arial", "sans-serif"}, true, false, "Helvetica-Bold"},
+		{[]string{"Georgia", "serif"}, false, false, "Times-Roman"},
+		{[]string{"Times New Roman"}, true, true, "Times-BoldItalic"},
+		{[]string{"serif"}, false, true, "Times-Italic"},
+		{[]string{"Courier New", "monospace"}, false, false, "Courier"},
+		{[]string{"monospace"}, true, true, "Courier-BoldOblique"},
+		{[]string{"Comic Sans MS", "cursive"}, false, true, "Helvetica-Oblique"},
+	}
+	for _, tc := range cases {
+		assert.Equal(t, tc.want, c.Match(tc.families, tc.bold, tc.italic).PostScriptName(), "Match(%v, %v, %v)", tc.families, tc.bold, tc.italic)
+	}
 }
 
 func TestScanIgnoresJunk(t *testing.T) {
