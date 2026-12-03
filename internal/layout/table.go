@@ -3,9 +3,11 @@ package layout
 import "strconv"
 
 type tCell struct {
-	b        *Box
-	row, col int
-	rs, cs   int
+	b              *Box
+	row, col       int
+	rs, cs         int
+	y, h           float64 // top and content-driven height of the last layout
+	start, end, bg int     // item range and background item of the last layout
 }
 
 type tRow struct {
@@ -20,6 +22,10 @@ type grid struct {
 	captions []*Box
 	heads    int // number of leading header rows
 	ovx, ovy float64
+	minW     []float64
+	maxW     []float64
+	pct      []float64
+	fixed    []bool // column has a cell with a definite width
 }
 
 // Span limits, as in browsers: colspan is clamped to 1000 and rowspan to
@@ -69,6 +75,7 @@ func (c *ctx) tableGrid(b *Box) *grid {
 	if b.St.Collapse {
 		g.ovx, g.ovy = g.borderOverlap()
 	}
+	c.tableColumns(b, g)
 	b.grid = g
 	return g
 }
@@ -216,4 +223,392 @@ func (g *grid) borderOverlap() (ovx, ovy float64) {
 		}
 	}
 	return min(l, r), min(t, bo)
+}
+
+func (g *grid) spacing(st *Style) (h, v float64) {
+	if st.Collapse {
+		return -g.ovx, -g.ovy
+	}
+	return st.Spacing[0], st.Spacing[1]
+}
+
+// tableColumns computes per-column min/max content widths.
+func (c *ctx) tableColumns(b *Box, g *grid) {
+	n := g.ncols
+	g.minW, g.maxW, g.pct, g.fixed = make([]float64, n), make([]float64, n), make([]float64, n), make([]bool, n)
+	hs, _ := g.spacing(b.St)
+	for pass := range 2 {
+		for _, r := range g.rows {
+			for _, cell := range r.cells {
+				if (cell.cs == 1) != (pass == 0) {
+					continue
+				}
+				c.addCellWidths(g, cell, hs)
+			}
+		}
+	}
+	for i := range g.maxW {
+		g.maxW[i] = math.Max(g.maxW[i], g.minW[i])
+	}
+}
+
+// addCellWidths widens the columns of a cell to its min/max content widths.
+func (c *ctx) addCellWidths(g *grid, cell *tCell, hs float64) {
+	mn, mx, pct := c.cellMinMax(cell)
+	if cell.cs == 1 {
+		g.minW[cell.col] = math.Max(g.minW[cell.col], mn)
+		g.maxW[cell.col] = math.Max(g.maxW[cell.col], mx)
+		g.pct[cell.col] = math.Max(g.pct[cell.col], pct)
+		g.fixed[cell.col] = g.fixed[cell.col] || cell.b.St.W.U == UPx
+		return
+	}
+	gap := hs * float64(cell.cs-1)
+	growSpan(g.minW, cell, gap, mn)
+	growSpan(g.maxW, cell, gap, mx)
+}
+
+// cellMinMax returns the min/max content widths of a cell's border box and
+// its percentage width.
+func (c *ctx) cellMinMax(cell *tCell) (mn, mx, pct float64) {
+	st := cell.b.St
+	mn, mx = c.minMax(cell.b)
+	e := c.hExtra(cell.b, 0)
+	switch st.W.U {
+	case UPx:
+		w := st.W.V
+		if st.BorderBox {
+			w -= e
+		}
+		mx = math.Max(mn, w)
+	case UPct:
+		pct = st.W.V
+	default: // auto or a math width: content-sized
+	}
+	return mn + e, mx + e, pct
+}
+
+// growSpan widens the columns ws spanned by cell, in proportion to their
+// widths, until with the gaps between them they reach need.
+func growSpan(ws []float64, cell *tCell, gap, need float64) {
+	sum := 0.0
+	for i := cell.col; i < cell.col+cell.cs; i++ {
+		sum += ws[i]
+	}
+	if d := need - gap - sum; d > 0 {
+		for i := cell.col; i < cell.col+cell.cs; i++ {
+			if sum > 0 {
+				ws[i] += d * ws[i] / sum
+			} else {
+				ws[i] += d / float64(cell.cs)
+			}
+		}
+	}
+}
+
+func (g *grid) gaps(st *Style) float64 {
+	hs, _ := g.spacing(st)
+	if st.Collapse {
+		return hs * float64(max(g.ncols-1, 0))
+	}
+	return hs * float64(g.ncols+1)
+}
+
+func (c *ctx) tableMinMax(b *Box) (minW, maxW float64) {
+	g := c.tableGrid(b)
+	mn, mx := g.gaps(b.St), g.gaps(b.St)
+	for i := range g.minW {
+		mn += g.minW[i]
+		mx += g.maxW[i]
+	}
+	for _, caption := range g.captions {
+		cn, _ := c.outerMinMax(caption)
+		mn = math.Max(mn, cn)
+	}
+	return math.Max(mn, 0), math.Max(mx, mn)
+}
+
+// columnWidths distributes the table's content width over its columns.
+func (g *grid) columnWidths(st *Style, w float64) []float64 {
+	n := g.ncols
+	out := make([]float64, n)
+	avail := w - g.gaps(st)
+	sumMin, sumMax := 0.0, 0.0
+	for i := range n {
+		out[i] = g.minW[i]
+		sumMin += g.minW[i]
+		sumMax += g.maxW[i]
+	}
+	rem := avail - sumMin
+	if rem <= 0 {
+		return out
+	}
+	rem = g.growPercent(out, w, rem)
+	rem = g.growToMax(out, rem)
+	if rem > eps {
+		g.shareSurplus(out, rem)
+	}
+	return out
+}
+
+// growPercent widens percentage columns towards their percentage of w,
+// taking from rem, and returns what remains.
+func (g *grid) growPercent(out []float64, w, rem float64) float64 {
+	n := g.ncols
+	for i := 0; i < n && rem > 0; i++ {
+		if g.pct[i] > 0 {
+			d := math.Min(math.Max(g.pct[i]*w/100-out[i], 0), rem)
+			out[i] += d
+			rem -= d
+		}
+	}
+	return rem
+}
+
+// growToMax widens the other columns towards their max-content widths,
+// taking from rem, and returns what remains.
+func (g *grid) growToMax(out []float64, rem float64) float64 {
+	n := g.ncols
+	want := 0.0
+	for i := range n {
+		if g.pct[i] == 0 {
+			want += math.Max(g.maxW[i]-out[i], 0)
+		}
+	}
+	if want > 0 {
+		f := math.Min(rem/want, 1)
+		for i := range n {
+			if g.pct[i] == 0 {
+				d := math.Max(g.maxW[i]-out[i], 0) * f
+				out[i] += d
+				rem -= d
+			}
+		}
+	}
+	return rem
+}
+
+// shareSurplus shares the surplus rem in proportion to max-content,
+// preferring columns without a width of their own.
+func (g *grid) shareSurplus(out []float64, rem float64) {
+	n := g.ncols
+	anyFlex := false
+	for i := range n {
+		anyFlex = anyFlex || g.flexible(i)
+	}
+	total := 0.0
+	for i := range n {
+		if g.flexible(i) || !anyFlex {
+			total += math.Max(g.maxW[i], 1)
+		}
+	}
+	for i := range n {
+		if g.flexible(i) || !anyFlex {
+			out[i] += rem * math.Max(g.maxW[i], 1) / total
+		}
+	}
+}
+
+// flexible reports whether column i has neither a percentage nor a fixed
+// width.
+func (g *grid) flexible(i int) bool { return g.pct[i] == 0 && !g.fixed[i] }
+
+// layoutTable lays out the table's rows inside its content box and returns
+// the content height.
+func (c *ctx) layoutTable(b *Box, x, y, w float64) float64 {
+	g := c.tableGrid(b)
+	st := b.St
+	cur := y
+	for _, caption := range g.captions {
+		cur += c.layoutBlock(caption, x, cur+caption.St.Margin[top].px(w), w, -1) + caption.St.Margin[top].px(w) + caption.St.Margin[bottom].px(w)
+	}
+	if g.ncols == 0 {
+		return cur - y
+	}
+	t := tableLayout{c: c, g: g, st: st}
+	t.hs, t.vs = g.spacing(st)
+	t.columnEdges(x, w)
+	if !st.Collapse {
+		cur += t.vs
+	}
+	t.endsAt = rowEnds(g)
+	for ri, r := range g.rows {
+		cur = t.row(ri, r, cur)
+	}
+	if st.Collapse {
+		cur -= t.vs
+	}
+	return cur - y
+}
+
+// tableLayout is the state of layoutTable.
+type tableLayout struct {
+	c      *ctx
+	g      *grid
+	st     *Style
+	hs, vs float64   // horizontal and vertical spacing
+	xs     []float64 // column edges
+	// endsAt[ri] lists, in row then cell order, the cells whose last row
+	// is ri.
+	endsAt [][]*tCell
+}
+
+// columnEdges sets the column edges for a table content box at x of
+// width w.
+func (t *tableLayout) columnEdges(x, w float64) {
+	cols := t.g.columnWidths(t.st, w)
+	t.xs = make([]float64, t.g.ncols+1)
+	t.xs[0] = x
+	if !t.st.Collapse {
+		t.xs[0] += t.hs
+	}
+	for i, cw := range cols {
+		t.xs[i+1] = t.xs[i] + cw + t.hs
+	}
+}
+
+// rowEnds lists, for each row, the cells whose last row it is.
+func rowEnds(g *grid) [][]*tCell {
+	endsAt := make([][]*tCell, len(g.rows))
+	for _, r := range g.rows {
+		for _, cell := range r.cells {
+			e := cell.row + cell.rs - 1
+			endsAt[e] = append(endsAt[e], cell)
+		}
+	}
+	return endsAt
+}
+
+// row lays out row ri at cur, moving it to the next page if it straddles
+// one, and returns where the next row starts.
+func (t *tableLayout) row(ri int, r *tRow, cur float64) float64 {
+	c := t.c
+	if t.breaksBefore(ri, r, cur) {
+		cur = c.nextPage(cur)
+	}
+	s := c.snap()
+	h := t.placeRow(ri, cur)
+	if c.straddles(cur, h) && ri > 0 {
+		c.restore(s)
+		cur = t.newPage(r, cur)
+		h = t.placeRow(ri, cur)
+	}
+	t.finishRow(ri, cur, h)
+	cur += h + t.vs
+	if t.breaksAfter(ri, r) {
+		cur = c.nextPage(cur - eps*2)
+	}
+	return cur
+}
+
+// breaksBefore reports whether row ri, at cur, is forced onto a new page.
+func (t *tableLayout) breaksBefore(ri int, r *tRow, cur float64) bool {
+	c := t.c
+	return r.b != nil && r.b.St.BreakBefore && c.paginating() && !c.atPageTop(cur) && ri > 0
+}
+
+// breaksAfter reports whether a page break is forced after row ri.
+func (t *tableLayout) breaksAfter(ri int, r *tRow) bool {
+	return r.b != nil && r.b.St.BreakAfter && t.c.paginating() && ri < len(t.g.rows)-1
+}
+
+// newPage moves to the top of the next page and, unless r is a header
+// row, repeats the header rows there; it returns where r now starts.
+func (t *tableLayout) newPage(r *tRow, cur float64) float64 {
+	c, g := t.c, t.g
+	cur = c.nextPage(cur)
+	if r.head || g.heads <= 0 || g.heads >= len(g.rows) {
+		return cur
+	}
+	for hi := 0; hi < g.heads; hi++ {
+		hh := t.placeRow(hi, cur)
+		t.finishRow(hi, cur, hh)
+		cur += hh + t.vs
+	}
+	return cur
+}
+
+// placeRow lays out the cells starting in row ri at y and returns the row
+// height.
+func (t *tableLayout) placeRow(ri int, y float64) float64 {
+	c, r := t.c, t.g.rows[ri]
+	rowBg := -1
+	if r.b != nil && r.b.St.decorated() {
+		rowBg = len(c.items)
+		c.items = append(c.items, Item{})
+	}
+	h := 0.0
+	if r.b != nil && r.b.St.H.U == UPx {
+		h = r.b.St.H.V
+	}
+	for _, cell := range r.cells {
+		h = t.placeCell(cell, y, h)
+	}
+	// cells spanning down from earlier rows end here
+	for _, cell := range t.endsAt[ri] {
+		if cell.row < ri {
+			h = math.Max(h, cell.h-(y-cell.y))
+		}
+	}
+	if rowBg >= 0 {
+		t.rowBackground(r, rowBg, y, h)
+	}
+	return h
+}
+
+// placeCell lays out cell at y and returns the row height h raised to fit
+// it if it spans only this row.
+func (t *tableLayout) placeCell(cell *tCell, y, h float64) float64 {
+	c, xs, hs := t.c, t.xs, t.hs
+	cw := xs[cell.col+cell.cs] - xs[cell.col] - hs
+	cell.y = y
+	cell.start = len(c.items)
+	cx := xs[cell.col]
+	if t.st.RTL { // columns run right to left
+		cx = xs[0] + (xs[t.g.ncols] - hs) - (xs[cell.col+cell.cs] - hs)
+	}
+	cell.h = c.layoutBlock(cell.b, cx, y, cw, math.Max(cw-c.hExtra(cell.b, cw), 0))
+	cell.bg = cell.b.bgIdx
+	cell.end = len(c.items)
+	if cell.rs != 1 {
+		return h
+	}
+	h = math.Max(h, cell.h)
+	if cs := cell.b.St; cs.H.U == UPx {
+		ch := cs.H.V
+		if !cs.BorderBox {
+			ch += c.vExtra(cell.b, cw)
+		}
+		h = math.Max(h, ch)
+	}
+	return h
+}
+
+// rowBackground fills in the background item of row r, of height h at y.
+func (t *tableLayout) rowBackground(r *tRow, rowBg int, y, h float64) {
+	c, xs, hs := t.c, t.xs, t.hs
+	it := c.boxItem(r.b.St, xs[0], y, xs[t.g.ncols]-hs-xs[0], h)
+	if it.Deco != nil && !t.st.Collapse {
+		it.Deco.BW = [4]float64{} // row borders only exist in the collapsing model
+	}
+	c.items[rowBg] = it
+}
+
+// finishRow stretches the cells ending in row ri, at y with height h, to
+// the bottom of the row and aligns their content vertically.
+func (t *tableLayout) finishRow(ri int, y, h float64) {
+	c := t.c
+	for _, cell := range t.endsAt[ri] {
+		full := y + h - cell.y
+		if cell.bg >= 0 && cell.bg < len(c.items) {
+			c.items[cell.bg].H = full
+		}
+		if d := full - cell.h; d > 0 && !c.straddles(cell.y, full) {
+			switch cell.b.St.VAlign {
+			case kwMiddle:
+				c.shift(cell.bg+1, cell.end, 0, d/2)
+			case kwBottom:
+				c.shift(cell.bg+1, cell.end, 0, d)
+			}
+		}
+	}
 }
