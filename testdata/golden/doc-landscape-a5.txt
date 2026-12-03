@@ -1,0 +1,6 @@
+# page 595.28pt x 419.53pt, margins top=28.35 right=28.35 bottom=28.35 left=28.35, 1 pages
+# outline level=1 page=0 "Landscape A5"
+object 0 kind=0 scale=0.6 viewport=897.64px pageheight=604.72px pages=1 first=0
+page 1 (object page 1)
+  text x=8 y=0 w=189.84 h=32.2 base=23.25 size=28 color=#000000 font=Helvetica-Bold "Landscape A5"
+  text x=8 y=50.96 w=199.19 h=16.1 base=62.59 size=14 color=#000000 font=Helvetica "Narrow page height, wide width."

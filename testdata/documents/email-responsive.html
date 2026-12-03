@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your receipt</title>
+<style>
+body{margin:0;padding:0;background:#eeeeee;font-family:Helvetica,Arial,sans-serif;font-size:14px;color:#333333}
+.wrapper{width:600px;margin:0 auto;background:#ffffff}
+.header{background:#1a73e8;color:#ffffff;padding:24px 32px;font-size:22px;font-weight:bold}
+.content{padding:24px 32px}
+.col{display:inline-block;width:260px;vertical-align:top}
+.col h4{margin:0 0 6px;font-size:11px;text-transform:uppercase;color:#888888}
+.col p{margin:0}
+table.items{width:100%;border-collapse:collapse;margin-top:20px}
+table.items td{padding:8px 0;border-bottom:1px solid #e5e5e5}
+table.items td.amount{text-align:right;width:100px}
+.total{text-align:right;font-size:18px;font-weight:bold;padding-top:12px}
+.button{display:inline-block;background:#1a73e8;color:#ffffff;padding:12px 24px;text-decoration:none;margin-top:20px}
+.footer{padding:16px 32px;font-size:11px;color:#999999;text-align:center}
+.mobile-only{display:none}
+@media only screen and (max-width: 600px) {
+  .wrapper{width:100% !important}
+  .header{padding:16px !important;font-size:18px !important;text-align:center}
+  .content{padding:16px !important}
+  .col{display:block !important;width:100% !important;margin-bottom:12px}
+  .button{display:block !important;text-align:center}
+  .desktop-only{display:none !important}
+  .mobile-only{display:block !important}
+}
+@media only screen and (min-width: 601px) {
+  .header{border-bottom:4px solid #0b4fb3}
+}
+</style>
+<style media="screen and (max-width: 600px)">
+.footer{background:#f7f7f7}
+</style>
+</head>
+<body>
+<div class="wrapper">
+  <div class="header">Acme Supplies</div>
+  <div class="content">
+    <p class="desktop-only">Thanks for your order. Your receipt is below; keep it for your records.</p>
+    <p class="mobile-only">Thanks for your order!</p>
+    <div class="col"><h4>Billed to</h4><p>Jane Doe<br>1 Main Street<br>Springfield</p></div><div class="col"><h4>Receipt</h4><p>No. 10042<br>9 March 2024<br>Paid by card</p></div>
+    <table class="items">
+      <tr><td>Widget, blue (x2)</td><td class="amount">$20.00</td></tr>
+      <tr><td>Gadget deluxe</td><td class="amount">$45.50</td></tr>
+      <tr><td>Shipping</td><td class="amount">$5.00</td></tr>
+    </table>
+    <div class="total">Total $70.50</div>
+    <a class="button" href="https://example.com/orders/10042">View your order</a>
+  </div>
+  <div class="footer">Acme Supplies, 2 Market Square, Springfield. You received this email because you placed an order.</div>
+</div>
+</body>
+</html>
