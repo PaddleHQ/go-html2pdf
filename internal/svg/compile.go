@@ -12,6 +12,9 @@ import (
 const (
 	// maxDepth caps element nesting, counting <use> expansion.
 	maxDepth = 256
+	// maxNodes caps the size of the render tree, which bounds the work a
+	// document full of nested <use> references can cause.
+	maxNodes = 200000
 )
 
 // Element names and keywords that are compared in more than one place.
@@ -25,9 +28,16 @@ const (
 	keywordNone       = "none"
 )
 
+// maxWork caps the work of compiling and drawing: elements visited, render
+// nodes, path segments and bytes of text, counting every <use> instance. It
+// bounds what a small document can expand to, while a single path or text of
+// any length is still kept. It is a variable for tests.
+var maxWork = 2 << 20
+
 // clip is a clipping path in the user space of the node that carries it.
 type clip struct {
-	p path
+	p       path
+	evenOdd bool
 }
 
 type lineStyle struct {
@@ -80,6 +90,9 @@ type compiler struct {
 	initial *style
 	grads   map[*dom.Node]*gradDef
 	paths   map[*dom.Node]path
+	active  map[*dom.Node]bool // elements being expanded by use or clip-path
+	nodes   int
+	work    int // see maxWork
 }
 
 // tagOf returns the element name without an svg: namespace prefix.
@@ -145,7 +158,9 @@ func (c *compiler) byID(id string) *dom.Node {
 }
 
 func (c *compiler) newNode() *node {
-	return &node{m: pdf.Identity, opacity: 1}
+	c.nodes++
+	c.work++
+	return &node{m: identity, opacity: 1}
 }
 
 // coord resolves a geometry attribute; ref is what a percentage refers to.
@@ -167,7 +182,8 @@ var skipped = ascii.Words(tagSymbol + " " + tagLinearGradient + " " + tagRadialG
 // element compiles one element (and its subtree) into a render node. It
 // returns nil when there is nothing to draw.
 func (c *compiler) element(n *dom.Node, parent *style, vp viewport, depth int) *node {
-	if n.Type != dom.ElementNode || depth > maxDepth {
+	c.work++ // every element walked costs, even one that draws nothing
+	if n.Type != dom.ElementNode || depth > maxDepth || c.nodes >= maxNodes || c.work >= maxWork {
 		return nil
 	}
 	tag := tagOf(n)
@@ -187,7 +203,7 @@ func (c *compiler) element(n *dom.Node, parent *style, vp viewport, depth int) *
 	if isEmpty(out) {
 		return nil
 	}
-	return c.place(out, p, opacity)
+	return c.place(out, p, opacity, vp, depth)
 }
 
 // elementOpacity returns the opacity property, 1 when unset or invalid.
@@ -215,6 +231,8 @@ func (c *compiler) content(n *dom.Node, tag string, st *style, vp viewport, dept
 		return c.switchElement(n, st, vp, depth)
 	case tagSVG:
 		return c.viewportElement(n, st, vp, depth, nil, nil)
+	case "use":
+		return c.use(n, st, vp, depth)
 	case "path", "rect", "circle", "ellipse", tagLine, "polyline", tagPolygon:
 		return c.shape(n, tag, st, vp)
 	}
@@ -238,10 +256,16 @@ func (c *compiler) switchElement(n *dom.Node, st *style, vp viewport, depth int)
 
 // place applies an element's transform, clip-path and opacity to its
 // compiled content. It returns nil when they leave nothing to draw.
-func (c *compiler) place(out *node, p props, opacity float64) *node {
+func (c *compiler) place(out *node, p props, opacity float64, vp viewport, depth int) *node {
+	clipValue := p.get("clip-path")
 	transform, hasTransform, ok := elementTransform(p)
 	if !ok {
 		return nil // a singular transform disables rendering
+	}
+	if clipValue != "" && !strings.EqualFold(clipValue, keywordNone) {
+		if out, ok = c.clipped(out, clipValue, vp, depth); !ok {
+			return nil
+		}
 	}
 	if hasTransform {
 		out.m = out.m.Mul(transform)
@@ -273,6 +297,24 @@ func elementTransform(p props) (m pdf.Matrix, has, ok bool) {
 		return pdf.Identity, false, false
 	}
 	return m, m != pdf.Identity, true
+}
+
+// clipped applies a clip-path value to out; ok is false when the clip
+// leaves nothing visible.
+func (c *compiler) clipped(out *node, value string, vp viewport, depth int) (*node, bool) {
+	clips, ok := c.clipPaths(value, func() (rect, bool) { return contentBounds(out) }, vp, depth)
+	if !ok {
+		return nil, false
+	}
+	if len(clips) > 0 {
+		// Clips live in the element's user space, which excludes any
+		// matrix the node carries for its own content.
+		if out.m != identity {
+			out = c.wrap(out)
+		}
+		out.clips = append(out.clips, clips...)
+	}
+	return out, true
 }
 
 // wrap returns a new group holding n.
@@ -351,6 +393,60 @@ func viewportBox(n *dom.Node, st *style, vp viewport, width, height *float64) re
 	return box
 }
 
+// isAncestor reports whether a is n or one of its ancestors.
+func isAncestor(a, n *dom.Node) bool {
+	for ; n != nil; n = n.Parent {
+		if n == a {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *compiler) use(n *dom.Node, st *style, vp viewport, depth int) *node {
+	target := c.byID(fragment(href(n)))
+	// A reference to an ancestor would recurse for ever.
+	if target == nil || c.active[target] || isAncestor(target, n.Parent) {
+		return nil
+	}
+	c.active[target] = true
+	defer delete(c.active, target)
+
+	g := c.newNode()
+	g.m = translate(coord(n, "x", vp.w, st, 0), coord(n, "y", vp.h, st, 0))
+	var kid *node
+	switch tagOf(target) {
+	case tagSymbol, tagSVG:
+		kid = c.useViewport(n, target, st, vp, depth)
+	default:
+		kid = c.element(target, st, vp, depth+1)
+	}
+	if kid == nil {
+		return nil
+	}
+	g.kids = []*node{kid}
+	return g
+}
+
+// useViewport instantiates a <symbol> or <svg> referenced by the use
+// element n, whose width and height override the target's.
+func (c *compiler) useViewport(n, target *dom.Node, st *style, vp viewport, depth int) *node {
+	var width, height *float64
+	if n.HasAttr("width") {
+		w := coord(n, "width", vp.w, st, vp.w)
+		width = &w
+	}
+	if n.HasAttr("height") {
+		h := coord(n, "height", vp.h, st, vp.h)
+		height = &h
+	}
+	tp := c.props(target, st)
+	if strings.EqualFold(tp.get("display"), keywordNone) {
+		return nil
+	}
+	return c.viewportElement(target, computeStyle(st, tp, vp), vp, depth+1, width, height)
+}
+
 // cachedPath returns the parsed path data of n, parsing it on first use.
 func (c *compiler) cachedPath(n *dom.Node, parse func() path) path {
 	p, ok := c.paths[n]
@@ -413,6 +509,7 @@ func (c *compiler) shape(n *dom.Node, tag string, st *style, vp viewport) *node 
 	if len(geom) < 2 {
 		return nil
 	}
+	c.work += len(geom)
 	if !st.visible {
 		return nil
 	}
@@ -445,4 +542,177 @@ func (s *style) line() *lineStyle {
 		width: s.strokeWidth, cap: s.lineCap, join: s.lineJoin,
 		miterLimit: s.miterLimit, dash: s.dash, dashOffset: s.dashOffset,
 	}
+}
+
+// contentBounds returns the bounding box of a node's geometry in the user
+// space the node is placed in (strokes are not included).
+func contentBounds(n *node) (rect, bool) {
+	var b bounds
+	addBounds(&b, n, identity, 0)
+	return b.rect(), b.ok
+}
+
+func addBounds(b *bounds, n *node, m matrix, depth int) {
+	if depth > maxDepth {
+		return
+	}
+	m = n.m.mul(m)
+	if s, ok := n.leaf.(*shapeLeaf); ok {
+		b.addPath(s.path, m)
+	}
+	for _, k := range n.kids {
+		addBounds(b, k, m, depth+1)
+	}
+}
+
+// clipPaths resolves a clip-path value for an element whose bounding box is
+// given by bbox. ok is false when the clip leaves nothing visible.
+func (c *compiler) clipPaths(value string, bbox func() (rect, bool), vp viewport, depth int) (clips []clip, ok bool) {
+	id, _, isRef := urlRef(value)
+	if !isRef {
+		return nil, true
+	}
+	cp := c.byID(id)
+	if cp == nil || tagOf(cp) != "clippath" || c.active[cp] || depth > maxDepth {
+		return nil, true // an invalid reference does not clip
+	}
+	c.active[cp] = true
+	defer delete(c.active, cp)
+
+	st := c.styleOf(cp)
+	p := c.props(cp, st)
+	base, ok := clipBase(cp, p, bbox)
+	if !ok {
+		return nil, false
+	}
+	var parts []clipPart
+	for ch := cp.FirstChild; ch != nil; ch = ch.NextSibling {
+		c.clipShapes(ch, st, vp, base, depth+1, &parts)
+	}
+	if len(parts) == 0 {
+		return nil, false
+	}
+	clips = mergeClips(parts)
+	more, ok := c.nestedClips(p, bbox, vp, depth)
+	if !ok {
+		return nil, false
+	}
+	return append(clips, more...), true
+}
+
+// clipBase maps the content of the clipPath element cp to the user space
+// of the clipped element; ok is false for bounding-box units with an
+// empty box.
+func clipBase(cp *dom.Node, p props, bbox func() (rect, bool)) (matrix, bool) {
+	base := identity
+	if strings.EqualFold(cp.Attrs["clippathunits"], "objectBoundingBox") {
+		bb, ok := bbox()
+		if !ok || bb.empty() {
+			return identity, false
+		}
+		base = matrix{bb.w, 0, 0, bb.h, bb.x, bb.y}
+	}
+	if t, ok := parseTransform(p.get("transform")); ok {
+		base = t.mul(base)
+	}
+	return base, true
+}
+
+// clipPart is the outline of one clipPath child. extra holds the clips the
+// child itself carries, which intersect with it.
+type clipPart struct {
+	clip
+	extra []clip
+}
+
+// clipShapes appends the outlines of clipPath content n, mapped through m.
+// Only geometry matters: paint, opacity and text play no part in a clip.
+func (c *compiler) clipShapes(n *dom.Node, st *style, vp viewport, m matrix, depth int, out *[]clipPart) {
+	c.work++
+	if n.Type != dom.ElementNode || depth > maxDepth || c.work >= maxWork {
+		return
+	}
+	p := c.props(n, st)
+	if strings.EqualFold(p.get("display"), keywordNone) {
+		return
+	}
+	t, _, ok := elementTransform(p)
+	if !ok {
+		return
+	}
+	m, st = t.mul(m), computeStyle(st, p, vp)
+	switch tag := tagOf(n); tag {
+	case "use":
+		c.clipUse(n, st, vp, m, depth, out)
+	case "path", "rect", "circle", "ellipse", tagLine, "polyline", tagPolygon:
+		c.clipShape(n, tag, p, st, vp, m, depth, out)
+	}
+}
+
+// clipUse appends the outlines of the element a <use> in a clipPath points at.
+func (c *compiler) clipUse(n *dom.Node, st *style, vp viewport, m matrix, depth int, out *[]clipPart) {
+	target := c.byID(fragment(href(n)))
+	if target == nil || c.active[target] {
+		return
+	}
+	c.active[target] = true
+	defer delete(c.active, target)
+	shift := translate(coord(n, "x", vp.w, st, 0), coord(n, "y", vp.h, st, 0))
+	c.clipShapes(target, st, vp, shift.mul(m), depth+1, out)
+}
+
+// clipShape appends the outline of one shape of a clipPath, with the clips
+// of its own clip-path property.
+func (c *compiler) clipShape(n *dom.Node, tag string, p props, st *style, vp viewport, m matrix, depth int, out *[]clipPart) {
+	geom := c.geometry(n, tag, st, vp)
+	if len(geom) < 2 {
+		return
+	}
+	c.work += len(geom)
+	part := clipPart{clip: clip{p: geom.transform(m), evenOdd: st.clipEvenOdd}}
+	if v := p.get("clip-path"); v != "" && !strings.EqualFold(v, keywordNone) {
+		bbox := func() (rect, bool) {
+			var b bounds
+			b.addPath(geom, identity)
+			return b.rect(), b.ok
+		}
+		extra, ok := c.clipPaths(v, bbox, vp, depth+1)
+		if !ok {
+			return
+		}
+		for _, e := range extra {
+			e.p = e.p.transform(m)
+			part.extra = append(part.extra, e)
+		}
+	}
+	*out = append(*out, part)
+}
+
+// mergeClips combines the outlines of a clipPath's children into clips. A
+// lone child keeps its own clips; several are united into one path.
+func mergeClips(parts []clipPart) []clip {
+	if len(parts) == 1 {
+		return append([]clip{parts[0].clip}, parts[0].extra...)
+	}
+	// PDF can only intersect clips, so the union of the children is
+	// approximated by one path filled non-zero, with every child wound
+	// the same way so that overlaps do not cancel out.
+	var all path
+	for _, part := range parts {
+		if part.p.signedArea() < 0 {
+			part.p = part.p.reversed()
+		}
+		all = append(all, part.p...)
+	}
+	return []clip{{p: all}}
+}
+
+// nestedClips resolves the clip-path of a clipPath element itself, which
+// intersects with the clip it defines.
+func (c *compiler) nestedClips(p props, bbox func() (rect, bool), vp viewport, depth int) ([]clip, bool) {
+	v := p.get("clip-path")
+	if v == "" {
+		return nil, true
+	}
+	return c.clipPaths(v, bbox, vp, depth+1)
 }

@@ -104,7 +104,7 @@ type style struct {
 	color                      css.Color
 	fill, stroke               paintSpec
 	fillOpacity, strokeOpacity float64
-	evenOdd                    bool
+	evenOdd, clipEvenOdd       bool
 	strokeWidth                float64
 	lineCap                    pdf.LineCap
 	lineJoin                   pdf.LineJoin
@@ -150,6 +150,7 @@ func computeStyle(parent *style, p props, vp viewport) *style {
 	r.fraction("fill-opacity", &s.fillOpacity)
 	r.fraction("stroke-opacity", &s.strokeOpacity)
 	r.flag("fill-rule", &s.evenOdd, isEvenOdd)
+	r.flag("clip-rule", &s.clipEvenOdd, isEvenOdd)
 	r.length("stroke-width", vp.diag(), s.lengths(), &s.strokeWidth, false)
 	readKeyword(&r, "stroke-linecap", lineCaps, &s.lineCap)
 	readKeyword(&r, "stroke-linejoin", lineJoins, &s.lineJoin)
