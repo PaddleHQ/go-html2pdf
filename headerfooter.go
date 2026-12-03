@@ -49,7 +49,7 @@ func (r *run) docTitle() string {
 		return r.g.Title
 	}
 	for _, st := range r.objs {
-		if st.title != "" {
+		if st.o.kind != kindTOC && st.title != "" {
 			return st.title
 		}
 	}
