@@ -13,6 +13,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
 func TestFetchDeduplicatesConcurrentLoads(t *testing.T) {
 	var calls atomic.Int32
 	release := make(chan struct{})

@@ -216,7 +216,7 @@ func (r *run) loadHF(st *objState, hs *hfState) (float64, error) {
 	if err != nil {
 		return 0, err
 	}
-	hs.base = inputURL(hf.HTML)
+	hs.base = ld.inputURL(hf.HTML)
 	ld.local = strings.HasPrefix(hs.base, "file:")
 	res := ld.fetch(hs.base, true)
 	if res.err != nil {

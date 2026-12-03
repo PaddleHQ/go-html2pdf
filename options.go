@@ -3,8 +3,10 @@ package html2pdf
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"math"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -137,6 +139,13 @@ type pageOptions struct {
 	ViewportSize            string
 	Zoom                    float64
 	LayoutMediaQueries      bool // no wkhtmltopdf equivalent
+
+	// Fetch controls without a wkhtmltopdf equivalent.
+	Timeout              time.Duration // 0: default; < 0: none
+	Transport            http.RoundTripper
+	FS                   fs.FS
+	BlockPrivateNetworks bool
+	MaxResourceSize      int64
 
 	Header  headerFooter
 	Footer  headerFooter
@@ -713,6 +722,62 @@ func FooterSpacing(mm float64) PageOption {
 // documents written for browsers, whose responsive (max-width: …) rules
 // should not apply to a full-width page.
 func LayoutMediaQueries(v bool) PageOption { return func(p *pageOptions) { p.LayoutMediaQueries = v } }
+
+// The following page options control how documents and resources are
+// fetched. They have no wkhtmltopdf equivalent; see "Converting untrusted
+// HTML" in the README.
+
+// Timeout limits the time taken by each HTTP request, from connecting to
+// reading the whole response body (default 30s). Zero or a negative
+// duration disables the limit, leaving only the context passed to
+// WriteContext. Local files are not affected.
+func Timeout(d time.Duration) PageOption {
+	return func(p *pageOptions) {
+		if d <= 0 {
+			d = -1
+		}
+		p.Timeout = d
+	}
+}
+
+// HTTPTransport sends HTTP requests through rt instead of
+// http.DefaultTransport. Timeout, CustomHeader, Username and Password still
+// apply, as they are handled above the transport. When rt
+// is an *http.Transport it is cloned and Proxy, BypassProxyFor, the SSL
+// client certificate options and BlockPrivateNetworks are applied to the
+// clone; any other RoundTripper is used unchanged and conversion fails if
+// one of those options is also set.
+func HTTPTransport(rt http.RoundTripper) PageOption {
+	return func(p *pageOptions) { p.Transport = rt }
+}
+
+// FileSystem reads local documents and resources from fsys instead of the
+// operating system's file system. Bare paths given to AddPage, AddCover,
+// HeaderHTML, FooterHTML, UserStyleSheet and BaseURL, and the paths of file:
+// URLs, name files relative to the root of fsys; no other file on disk can
+// be reached by a document. The local file access rules still apply:
+// EnableLocalFileAccess lets local documents read any file in fsys and Allow
+// takes folders of fsys. PostFile, the SSL options, DumpOutline and AddFont
+// keep using the operating system's file system.
+func FileSystem(fsys fs.FS) PageOption { return func(p *pageOptions) { p.FS = fsys } }
+
+// BlockPrivateNetworks refuses HTTP connections to loopback, private
+// (RFC 1918, RFC 6598 and IPv6 unique local), link-local (including
+// 169.254.169.254) and unspecified addresses, protecting services that
+// convert untrusted HTML against server-side request forgery. The check is
+// made on the resolved address of every connection, including those made
+// for redirects. When a proxy is in use the proxy resolves and connects to
+// the destination, so only requests whose host is localhost or a blocked IP
+// literal are refused; the proxy must enforce the policy for host names.
+func BlockPrivateNetworks(v bool) PageOption {
+	return func(p *pageOptions) { p.BlockPrivateNetworks = v }
+}
+
+// MaxResourceSize sets the largest document or resource, in bytes, that is
+// read from the network or from a file (default 256 MiB). Loading a larger
+// one fails with an error wrapping ErrResourceTooLarge. Zero or a negative
+// size restores the default.
+func MaxResourceSize(n int64) PageOption { return func(p *pageOptions) { p.MaxResourceSize = n } }
 
 // ---------------------------------------------------------------------------
 // TOC options
