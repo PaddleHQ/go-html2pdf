@@ -3,6 +3,7 @@ package css
 // CSS keywords that the parser, shorthand expansion and presentational
 // hints compare against or produce.
 const (
+	kwAll    = "all"
 	kwAuto   = "auto"
 	kwAvoid  = "avoid"
 	kwBottom = "bottom"
@@ -10,6 +11,7 @@ const (
 	kwLeft   = "left"
 	kwNone   = "none"
 	kwNormal = "normal"
+	kwNot    = "not"
 	kwRight  = "right"
 	kwTop    = "top"
 )
@@ -20,6 +22,7 @@ const (
 	propBreakInside        = "break-inside"
 	propColor              = "color"
 	propFont               = "font"
+	propHeight             = "height"
 	propOverflow           = "overflow"
 	propTextDecoration     = "text-decoration"
 	propTextDecorationLine = "text-decoration-line"
