@@ -1,7 +1,6 @@
 package layout
 
 import (
-	"math"
 	"slices"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/css"
@@ -102,8 +101,8 @@ func (c *ctx) extent(res *Result) {
 		default: // items with an extent
 		}
 		r, b := it.X+it.W, it.Y+it.H
-		res.Overflow = math.Max(res.Overflow, r)
-		res.Height = math.Max(res.Height, b)
+		res.Overflow = max(res.Overflow, r)
+		res.Height = max(res.Height, b)
 	}
 }
 
@@ -117,13 +116,13 @@ func clampWidth(st *Style, cw, hx, w float64) float64 {
 		if st.BorderBox {
 			m -= hx
 		}
-		w = math.Min(w, m)
+		w = min(w, m)
 	}
 	if m := st.MinW.px(cw); m > 0 {
 		if st.BorderBox {
 			m -= hx
 		}
-		w = math.Max(w, m)
+		w = max(w, m)
 	}
 	return w
 }
@@ -131,9 +130,9 @@ func clampWidth(st *Style, cw, hx, w float64) float64 {
 func collapse(a, b float64) float64 {
 	switch {
 	case a >= 0 && b >= 0:
-		return math.Max(a, b)
+		return max(a, b)
 	case a < 0 && b < 0:
-		return math.Min(a, b)
+		return min(a, b)
 	}
 	return a + b
 }
@@ -242,7 +241,7 @@ func (l *blockLayout) width() {
 	if !l.replaced && l.fw < 0 {
 		l.w = clampWidth(l.st, l.cw, l.hx, l.w)
 	}
-	l.w = math.Max(l.w, 0)
+	l.w = max(l.w, 0)
 }
 
 // specifiedWidth sets the content width before min and max widths apply.
@@ -337,14 +336,14 @@ func (l *blockLayout) constrainHeight() {
 		vx = l.pt + l.pb + l.bt + l.bb
 	}
 	if st.H.U == UPx {
-		hh := math.Max(st.H.V-vx, 0)
+		hh := max(st.H.V-vx, 0)
 		l.ch = hh
 	}
 	if st.MaxH.U == UPx && !l.cell {
-		l.ch = math.Min(l.ch, math.Max(st.MaxH.V-vx, 0))
+		l.ch = min(l.ch, max(st.MaxH.V-vx, 0))
 	}
 	if st.MinH.U == UPx {
-		l.ch = math.Max(l.ch, st.MinH.V-vx)
+		l.ch = max(l.ch, st.MinH.V-vx)
 	}
 }
 
