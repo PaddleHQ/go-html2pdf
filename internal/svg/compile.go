@@ -32,7 +32,8 @@ type clip struct {
 
 type lineStyle struct {
 	width      float64
-	cap, join  int
+	cap        pdf.LineCap
+	join       pdf.LineJoin
 	miterLimit float64
 	dash       []float64
 	dashOffset float64
