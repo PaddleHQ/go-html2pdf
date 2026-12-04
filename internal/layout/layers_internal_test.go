@@ -12,7 +12,7 @@ import (
 // kinds summarizes a display list: clip pushes and pops as "[" and "]",
 // rects by color name, texts by content.
 func kinds(items []Item) string {
-	names := map[Color]string{red: "red", blue: "blue", {0, 1, 0, 1}: "green", {1, 1, 0, 1}: "yellow"}
+	names := map[Color]string{red: "red", blue: "blue", {G: 1, A: 1}: "green", {R: 1, G: 1, A: 1}: "yellow"}
 	var out []string
 	for i := range items {
 		it := &items[i]
