@@ -5,6 +5,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 	"github.com/PaddleHQ/go-html2pdf/internal/css"
@@ -609,7 +610,7 @@ func (c *ctx) textInput(b *Box, typ string) controlText {
 	n, st := b.Node, b.St
 	ctl := controlText{text: n.Attr("value")}
 	if typ == "password" {
-		ctl.text = strings.Repeat("•", len([]rune(ctl.text)))
+		ctl.text = strings.Repeat("•", utf8.RuneCountInString(ctl.text))
 	}
 	if ctl.text == "" {
 		ctl.text, ctl.placeholder = n.Attr("placeholder"), true
