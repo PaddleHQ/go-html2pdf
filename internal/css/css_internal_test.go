@@ -70,6 +70,6 @@ func TestDeclarationsAndValues(t *testing.T) {
 		{"background-image: url(/*x*/a.png)", "", `background-image:url("/*x*/a.png")`},
 	}
 	for _, tt := range tests {
-		assert.Equal(t, tt.want, fmtDecls(ParseInline(tt.in, tt.base)), "%s (base %q)", tt.in, tt.base)
+		assert.Equal(t, tt.want, fmtDecls(ParseDeclarations(tt.in, tt.base)), "%s (base %q)", tt.in, tt.base)
 	}
 }
