@@ -79,3 +79,17 @@ func TestSplitDimension(t *testing.T) {
 	_, _, ok = css.SplitDimension(" 1px")
 	assert.False(t, ok, "leading white space is the caller's to trim")
 }
+
+func TestAbsoluteUnitPx(t *testing.T) {
+	for unit, want := range map[string]float64{
+		"px": 1, "pt": 4.0 / 3, "pc": 16, "in": 96, "cm": 96 / 2.54, "mm": 96 / 25.4, "q": 96 / 101.6,
+	} {
+		got, ok := css.AbsoluteUnitPx(unit)
+		assert.True(t, ok, unit)
+		assert.InDelta(t, want, got, 1e-12, unit)
+	}
+	for _, unit := range []string{"", "%", "em", "vw", "PX", "Q"} {
+		_, ok := css.AbsoluteUnitPx(unit)
+		assert.False(t, ok, unit)
+	}
+}

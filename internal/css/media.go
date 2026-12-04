@@ -377,26 +377,16 @@ func evalMediaList(qs []mediaQuery, o Options) bool {
 }
 
 // mediaPx converts a length value to whole CSS px. A number that is not a
-// length compares as minus infinity (measured).
+// length compares as minus infinity (measured). q never gets here: QtWebKit
+// did not know it, so mediaUnits rejects it.
 func mediaPx(v mediaValue) float64 {
-	var f float64
-	switch v.unit {
-	case "px":
-		f = 1
-	case "em":
+	f, ok := AbsoluteUnitPx(v.unit)
+	switch {
+	case ok:
+	case v.unit == "em":
 		f = 16
-	case "ex":
+	case v.unit == "ex":
 		f = 8
-	case "pt":
-		f = 96.0 / 72
-	case "pc":
-		f = 16
-	case "in":
-		f = 96
-	case "cm":
-		f = 96 / 2.54
-	case "mm":
-		f = 96 / 25.4
 	default:
 		return math.Inf(-1)
 	}

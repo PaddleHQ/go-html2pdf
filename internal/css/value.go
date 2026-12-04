@@ -51,6 +51,29 @@ func SplitDimension(s string) (v float64, unit string, ok bool) {
 	return v, s[j:], true
 }
 
+// AbsoluteUnitPx returns the size in CSS px of one unit of the absolute
+// length unit (px, pt, pc, in, cm, mm or q, lower-case); ok is false for
+// any other unit.
+func AbsoluteUnitPx(unit string) (px float64, ok bool) {
+	switch unit {
+	case "px":
+		return 1, true
+	case "pt":
+		return 96.0 / 72, true
+	case "pc":
+		return 16, true
+	case "in":
+		return 96, true
+	case "cm":
+		return 96 / 2.54, true
+	case "mm":
+		return 96 / 25.4, true
+	case "q":
+		return 96 / 101.6, true
+	}
+	return 0, false
+}
+
 // unescape decodes CSS backslash escapes.
 func unescape(s string) string {
 	if strings.IndexByte(s, '\\') < 0 {
