@@ -1,26 +1,26 @@
 # rtl-bidi: width=360 page=0 height=342 overflow=360 background=#00000000
 page 1
   rect x=0 y=14 w=360 h=40 color=#eeeeff
-  text x=36.96 y=14 w=323.04 h=20 base=27.58 size=14 color=#000000 font=Helvetica "המכ ינפ לע תפטעתמש תירבעב הקספ יהוז ,םלוע םולש"
-  text x=247.13 y=34 w=112.87 h=20 base=47.58 size=14 color=#000000 font=Helvetica ".הזה בחורב תורוש"
+  text x=36.96 y=14 w=323.04 h=20 base=28.85 size=14 color=#000000 font=Helvetica "המכ ינפ לע תפטעתמש תירבעב הקספ יהוז ,םלוע םולש"
+  text x=247.13 y=34 w=112.87 h=20 base=48.85 size=14 color=#000000 font=Helvetica ".הזה בחורב תורוש"
   rect x=0 y=68 w=360 h=40 color=#eeffee
-  text x=26.16 y=68 w=66.15 h=20 base=81.58 size=14 color=#000000 font=Helvetica "embedded"
-  text x=92.31 y=68 w=38.92 h=20 base=81.58 size=14 color=#000000 font=Helvetica " םולש "
-  text x=131.23 y=68 w=228.77 h=20 base=81.58 size=14 color=#000000 font=Helvetica "Latin text inside an rtl paragraph with"
-  text x=247.16 y=88 w=3.89 h=20 base=101.58 size=14 color=#000000 font=Helvetica "."
-  text x=251.05 y=88 w=108.95 h=20 base=101.58 size=14 color=#000000 font=Helvetica "and 123 numbers"
+  text x=26.16 y=68 w=66.15 h=20 base=82.85 size=14 color=#000000 font=Helvetica "embedded"
+  text x=92.31 y=68 w=38.92 h=20 base=82.85 size=14 color=#000000 font=Helvetica " םולש "
+  text x=131.23 y=68 w=228.77 h=20 base=82.85 size=14 color=#000000 font=Helvetica "Latin text inside an rtl paragraph with"
+  text x=247.16 y=88 w=3.89 h=20 base=102.85 size=14 color=#000000 font=Helvetica "."
+  text x=251.05 y=88 w=108.95 h=20 base=102.85 size=14 color=#000000 font=Helvetica "and 123 numbers"
   rect x=0 y=122 w=360 h=40 color=#ffeeee
-  text x=0 y=122 w=172.76 h=20 base=135.58 size=14 color=#000000 font=Helvetica "Left to right with embedded "
-  text x=172.76 y=122 w=97.3 h=20 base=135.58 size=14 color=#000000 font=Helvetica "ملاعلاب ابحرم"
-  text x=270.06 y=122 w=84.8 h=20 base=135.58 size=14 color=#000000 font=Helvetica " Arabic words"
-  text x=0 y=142 w=98.84 h=20 base=155.58 size=14 color=#000000 font=Helvetica "and back again."
-  text x=0 y=176 w=231.07 h=20 base=189.58 size=14 color=#000000 font=Helvetica "rtl direction with explicit left alignment"
+  text x=0 y=122 w=172.76 h=20 base=136.85 size=14 color=#000000 font=Helvetica "Left to right with embedded "
+  text x=172.76 y=122 w=97.3 h=20 base=136.85 size=14 color=#000000 font=Helvetica "ملاعلاب ابحرم"
+  text x=270.06 y=122 w=84.8 h=20 base=136.85 size=14 color=#000000 font=Helvetica " Arabic words"
+  text x=0 y=142 w=98.84 h=20 base=156.85 size=14 color=#000000 font=Helvetica "and back again."
+  text x=0 y=176 w=231.07 h=20 base=190.85 size=14 color=#000000 font=Helvetica "rtl direction with explicit left alignment"
   rect x=0 y=210 w=360 h=30 border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
-  text x=263.09 y=215 w=28.01 h=20 base=228.58 size=14 color=#000000 font=Helvetica "after"
+  text x=263.09 y=215 w=28.01 h=20 base=229.85 size=14 color=#000000 font=Helvetica "after"
   rect x=295 y=215 w=60 h=20 color=#cccccc
-  text x=332.43 y=215 w=22.57 h=20 base=228.58 size=14 color=#000000 font=Helvetica "box"
-  text x=246.05 y=254 w=73.95 h=20 base=267.58 size=14 color=#000000 font=Helvetica "ןושאר טירפ"
-  ellipse x=328.4 y=260.93 w=4.9 h=4.9 color=#000000 level=0
-  text x=261.62 y=274 w=58.38 h=20 base=287.58 size=14 color=#000000 font=Helvetica "ינש טירפ"
-  ellipse x=328.4 y=280.93 w=4.9 h=4.9 color=#000000 level=0
-  text x=290.76 y=308 w=69.24 h=20 base=321.58 size=14 color=#000000 font=Helvetica "Overridden"
+  text x=332.43 y=215 w=22.57 h=20 base=229.85 size=14 color=#000000 font=Helvetica "box"
+  text x=246.05 y=254 w=73.95 h=20 base=268.85 size=14 color=#000000 font=Helvetica "ןושאר טירפ"
+  ellipse x=328.4 y=262.2 w=4.9 h=4.9 color=#000000 level=0
+  text x=261.62 y=274 w=58.38 h=20 base=288.85 size=14 color=#000000 font=Helvetica "ינש טירפ"
+  ellipse x=328.4 y=282.2 w=4.9 h=4.9 color=#000000 level=0
+  text x=290.76 y=308 w=69.24 h=20 base=322.85 size=14 color=#000000 font=Helvetica "Overridden"
