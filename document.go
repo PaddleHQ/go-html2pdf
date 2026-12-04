@@ -1084,7 +1084,7 @@ func (r *run) imageSize(ld *loader, o *pageOptions) func(string) (int, int, bool
 			if sizeErr == nil {
 				return w, h, true
 			}
-			err = sizeErr
+			err = innerError{sizeErr, "pdf: image: "}
 		}
 		short := u
 		if len(short) > 80 { // long data: URLs
