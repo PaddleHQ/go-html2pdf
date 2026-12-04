@@ -387,3 +387,21 @@ func TestCanceledLeavesNoFile(t *testing.T) {
 	}
 	assert.ElementsMatch(t, []string{"a.html", "b.html"}, names, "files left in the directory")
 }
+
+// TestLibraryOnlyOptions checks that the flags of options wkhtmltopdf does
+// not have reach the PDF.
+func TestLibraryOnlyOptions(t *testing.T) {
+	workdir(t)
+	r := runArgs(t, "", "-q", "--author", "A. Author", "--subject", "Subj", "--keywords", "k1, k2", "--creator", "Maker",
+		"--lang", "en-GB", "--xmp-metadata", "--css-page-rules", "--date-format", "2006", "--time-format", "15h",
+		"--max-pages", "5", "--max-total-resource-size", "1000000", "a.html", "--layout-media-queries", "out.pdf")
+	require.Equal(t, 0, r.status, "stderr: %s", r.stderr)
+	pdf := readPDF(t, "out.pdf")
+	for _, want := range []string{"/Author (A. Author)", "/Subject (Subj)", "/Keywords (k1, k2)", "/Creator (Maker)", "/Lang (en-GB)", "/Metadata"} {
+		assert.Contains(t, pdf, want, "PDF lacks %s", want)
+	}
+
+	r = runArgs(t, "", "-q", "--max-pages", "1", "--copies", "2", "a.html", "out.pdf")
+	assert.Equal(t, exitError, r.status, "--max-pages 1 with two copies: stderr %s", r.stderr)
+	assert.Contains(t, r.stderr, "limit", "stderr")
+}
