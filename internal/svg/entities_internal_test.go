@@ -13,7 +13,7 @@ func TestEntityGrowthIsBounded(t *testing.T) {
 	// Every 3-byte reference expands to 1023 bytes.
 	src := "<!DOCTYPE svg [<!ENTITY a \"" + strings.Repeat("x", 1023) + "\">]><svg width='1' height='1'><desc>" +
 		strings.Repeat("&a;", 100000) + "</desc></svg>"
-	sh := newShared()
+	sh := newShared(testOptions)
 	out := prepare(src, sh)
 	assert.LessOrEqual(t, len(out), len(src)+maxEntityGrowth, "output size")
 	assert.LessOrEqual(t, sh.entityBytes, maxEntityGrowth, "growth")
@@ -23,7 +23,7 @@ func TestEntityGrowthIsBounded(t *testing.T) {
 func TestEntityGrowthIsSharedWithNestedDocuments(t *testing.T) {
 	doc := "<!DOCTYPE svg [<!ENTITY a \"" + strings.Repeat("x", 1023) + "\">]><svg><desc>" +
 		strings.Repeat("&a;", 1000) + "</desc></svg>"
-	sh := newShared()
+	sh := newShared(testOptions)
 	for range 4 {
 		prepare(doc, sh)
 	}
@@ -32,7 +32,7 @@ func TestEntityGrowthIsSharedWithNestedDocuments(t *testing.T) {
 	// An image nested in a data: URI is prepared with the parent's budget.
 	inner := "data:image/svg+xml," + url.PathEscape(doc)
 	outer := "<svg width='1' height='1'><image width='1' height='1' href=\"" + inner + "\"/></svg>"
-	sh = newShared()
+	sh = newShared(testOptions)
 	sh.entityBytes = maxEntityGrowth
 	im, err := parseBytes([]byte(outer), testOptions, 0, "", sh)
 	require.NoError(t, err)
@@ -43,7 +43,7 @@ func TestEntityGrowthIsSharedWithNestedDocuments(t *testing.T) {
 func TestEntitiesExpandInTextAndAttributesOnly(t *testing.T) {
 	src := `<!DOCTYPE svg [ <!ENTITY c "#00f"> <!ENTITY label 'say "hi"'> ]>
 <svg width="10" height="10" id="&label;"><!-- &c; --><style><![CDATA[ rect { fill: red } /* &c; */ ]]></style><?pi &c; ?><text>&c;&amp;c;</text></svg>`
-	out := prepare(src, newShared())
+	out := prepare(src, newShared(testOptions))
 	assert.Contains(t, out, `id="say &quot;hi&quot;"`, "a quote in the value cannot end the attribute")
 	assert.Contains(t, out, "<!-- &c; -->", "comments are literal")
 	assert.Contains(t, out, "/* &c; */", "CDATA is literal")
@@ -60,14 +60,14 @@ func TestExternalEntitiesAreNotExpanded(t *testing.T) {
 		`<!ENTITY x SYSTEM "http://10.0.0.1/a.png">`,
 		`<!ENTITY x PUBLIC "-//X//Y" "http://10.0.0.1/a.png">`,
 	} {
-		out := prepare(`<!DOCTYPE svg [`+decl+`]><svg><image href="&x;"/></svg>`, newShared())
+		out := prepare(`<!DOCTYPE svg [`+decl+`]><svg><image href="&x;"/></svg>`, newShared(testOptions))
 		assert.Contains(t, out, `href="&x;"`, decl)
 		assert.NotContains(t, out, "10.0.0.1", decl)
 	}
 }
 
 func TestSVGPrefixIsDropped(t *testing.T) {
-	out := prepare(`<svg:svg xmlns:svg="http://www.w3.org/2000/svg"><svg:rect/><svg:g></svg:g></svg:svg>`, newShared())
+	out := prepare(`<svg:svg xmlns:svg="http://www.w3.org/2000/svg"><svg:rect/><svg:g></svg:g></svg:svg>`, newShared(testOptions))
 	assert.NotContains(t, out, "svg:rect", "start tag prefix")
 	assert.NotContains(t, out, "</svg:", "end tag prefix")
 	assert.Contains(t, out, "xmlns:svg=", "attributes are untouched")
