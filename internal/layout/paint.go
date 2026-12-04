@@ -155,54 +155,40 @@ func (p *Painter) ellipse(it *Item) {
 		pg.SetStrokeColor(it.Color.R, it.Color.G, it.Color.B)
 		p.opacity(it.Color.A)
 		pg.SetLineWidth(lw)
-		ellipse(pg, it.X+lw/2, it.Y+lw/2, it.W-lw, it.H-lw)
-		pg.Stroke()
+		if ellipseIn(pg, it.X+lw/2, it.Y+lw/2, it.W-lw, it.H-lw) {
+			pg.Stroke()
+		}
 	} else {
 		p.fill(it.Color)
-		ellipse(pg, it.X, it.Y, it.W, it.H)
-		pg.Fill()
+		if ellipseIn(pg, it.X, it.Y, it.W, it.H) {
+			pg.Fill()
+		}
 	}
 }
 
-const kappa = 0.5522847498
-
-func ellipse(pg *pdf.Page, x, y, w, h float64) {
-	rx, ry := w/2, h/2
-	cx, cy := x+rx, y+ry
-	pg.MoveTo(cx+rx, cy)
-	pg.CurveTo(cx+rx, cy+ry*kappa, cx+rx*kappa, cy+ry, cx, cy+ry)
-	pg.CurveTo(cx-rx*kappa, cy+ry, cx-rx, cy+ry*kappa, cx-rx, cy)
-	pg.CurveTo(cx-rx, cy-ry*kappa, cx-rx*kappa, cy-ry, cx, cy-ry)
-	pg.CurveTo(cx+rx*kappa, cy-ry, cx+rx, cy-ry*kappa, cx+rx, cy)
-	pg.ClosePath()
+// ellipseIn adds the ellipse inscribed in the box (x, y, w, h) to the
+// path and reports whether it did: an empty box adds nothing.
+func ellipseIn(pg *pdf.Page, x, y, w, h float64) bool {
+	if !(w > 0) || !(h > 0) {
+		return false
+	}
+	pdf.Ellipse(pg, x+w/2, y+h/2, w/2, h/2)
+	return true
 }
 
-// roundRect adds a rounded rectangle path; r is top-left, top-right,
-// bottom-right, bottom-left.
-func roundRect(pg *pdf.Page, x, y, w, h float64, r [4]float64) {
-	lim := min(w, h) / 2
-	for i := range r {
-		r[i] = max(0, min(r[i], lim))
+// roundRect adds a rectangle with circular corners of radii r (top-left,
+// top-right, bottom-right, bottom-left) to the path and reports whether it
+// did: an empty rectangle adds nothing.
+func roundRect(pg *pdf.Page, x, y, w, h float64, r [4]float64) bool {
+	if !(w > 0) || !(h > 0) {
+		return false
 	}
-	k := 1 - kappa
-	pg.MoveTo(x+r[0], y)
-	pg.LineTo(x+w-r[1], y)
-	if r[1] > 0 {
-		pg.CurveTo(x+w-r[1]*k, y, x+w, y+r[1]*k, x+w, y+r[1])
+	var cr pdf.CornerRadii
+	for i, v := range r {
+		cr[i] = [2]float64{v, v}
 	}
-	pg.LineTo(x+w, y+h-r[2])
-	if r[2] > 0 {
-		pg.CurveTo(x+w, y+h-r[2]*k, x+w-r[2]*k, y+h, x+w-r[2], y+h)
-	}
-	pg.LineTo(x+r[3], y+h)
-	if r[3] > 0 {
-		pg.CurveTo(x+r[3]*k, y+h, x, y+h-r[3]*k, x, y+h-r[3])
-	}
-	pg.LineTo(x, y+r[0])
-	if r[0] > 0 {
-		pg.CurveTo(x, y+r[0]*k, x+r[0]*k, y, x+r[0], y)
-	}
-	pg.ClosePath()
+	pdf.RoundedRect(pg, x, y, w, h, cr)
+	return true
 }
 
 func (p *Painter) rect(it *Item) {
@@ -270,8 +256,7 @@ func (p *Painter) bgImage(it *Item, d *Deco, rounded bool) {
 func (p *Painter) clipTo(it *Item, rounded bool) {
 	pg := p.Page
 	pg.Save()
-	if rounded {
-		roundRect(pg, it.X, it.Y, it.W, it.H, it.Deco.Radius)
+	if rounded && roundRect(pg, it.X, it.Y, it.W, it.H, it.Deco.Radius) {
 		pg.Clip()
 	} else {
 		pg.ClipRect(it.X, it.Y, it.W, it.H)
@@ -436,8 +421,18 @@ func (p *Painter) roundBorder(it *Item, d *Deco) {
 	for i := range r {
 		r[i] = max(r[i]-bw/2, 0)
 	}
-	roundRect(pg, x+bw/2, y+bw/2, w-bw, h-bw, r)
-	pg.Stroke()
+	if w > bw && h > bw {
+		roundRect(pg, x+bw/2, y+bw/2, w-bw, h-bw, r)
+		pg.Stroke()
+	} else {
+		// the border is wider than half the box and covers all of it
+		col := d.BC[0]
+		col.A *= d.Alpha
+		p.fill(col)
+		if roundRect(pg, x, y, w, h, d.Radius) {
+			pg.Fill()
+		}
+	}
 	pg.SetDash(nil, 0)
 }
 
@@ -518,14 +513,16 @@ func (p *Painter) check(it *Item) {
 	pg.SetStrokeColor(0.46, 0.46, 0.46)
 	pg.SetLineWidth(1)
 	if it.Level == 1 {
-		ellipse(pg, x+0.5, y+0.5, w-1, h-1)
-		pg.Fill()
-		ellipse(pg, x+0.5, y+0.5, w-1, h-1)
-		pg.Stroke()
+		if ellipseIn(pg, x+0.5, y+0.5, w-1, h-1) {
+			pg.Fill()
+			ellipseIn(pg, x+0.5, y+0.5, w-1, h-1)
+			pg.Stroke()
+		}
 		if it.On {
 			pg.SetFillColor(0.15, 0.15, 0.15)
-			ellipse(pg, x+w*0.3, y+h*0.3, w*0.4, h*0.4)
-			pg.Fill()
+			if ellipseIn(pg, x+w*0.3, y+h*0.3, w*0.4, h*0.4) {
+				pg.Fill()
+			}
 		}
 		return
 	}
