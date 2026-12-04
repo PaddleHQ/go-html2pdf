@@ -23,7 +23,8 @@ func (m Matrix) Mul(n Matrix) Matrix {
 	}
 }
 
-func (m matrix) apply(x, y float64) (ax, ay float64) {
+// Apply returns the point (x, y) transformed by m.
+func (m Matrix) Apply(x, y float64) (ax, ay float64) {
 	return m[0]*x + m[2]*y + m[4], m[1]*x + m[3]*y + m[5]
 }
 
@@ -366,7 +367,7 @@ func (p *Page) rect(x, y, w, h float64) [4]float64 {
 	x1, y1 := math.Inf(1), math.Inf(1)
 	x2, y2 := math.Inf(-1), math.Inf(-1)
 	for _, c := range [4][2]float64{{x, y}, {x + w, y}, {x, y + h}, {x + w, y + h}} {
-		px, py := p.gs.ctm.apply(c[0], c[1])
+		px, py := p.gs.ctm.Apply(c[0], c[1])
 		x1, x2 = math.Min(x1, px), math.Max(x2, px)
 		y1, y2 = math.Min(y1, py), math.Max(y2, py)
 	}

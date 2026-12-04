@@ -271,7 +271,7 @@ func showcase(t testing.TB, compress bool) *Document {
 	}
 	helv, helvB := font.Standard("Helvetica"), font.Standard("Helvetica-Bold")
 	timesI, courier := font.Standard("Times-Italic"), font.Standard("Courier")
-	sans := sansFace(false, false)
+	sans := sansFace(400, false)
 	label := func(p *Page, x, y float64, s string) {
 		p.SetFillColor(0.3, 0.3, 0.3)
 		p.DrawText(helv, 8, x, y, s, 0, 0)
@@ -302,12 +302,12 @@ func showcase(t testing.TB, compress bool) *Document {
 		p.Line(40, y+34, 40+textWidth(sans, 12, s, 2, 10), y+34)
 		p.DrawText(sans, 12, 40, y+52, s, 0, 0)
 		p.Line(40, y+56, 40+textWidth(sans, 12, s, 0, 0), y+56)
-		if b := sansFace(true, true); b != nil {
+		if b := sansFace(700, true); b != nil {
 			p.SetFillColor(0, 0.4, 0)
 			p.DrawText(b, 12, 330, y+52, "bold italic face, green", 0, 0)
 		}
 	}
-	if cjk := font.NewCollection().Fallback(0x4E2D, false, false); cjk != nil {
+	if cjk := font.NewCollection().Fallback(0x4E2D, 400, false); cjk != nil {
 		p.SetFillColor(0, 0, 0)
 		p.DrawText(cjk, 12, 475, y, "中文字体 fallback", 0, 0)
 	}
@@ -661,8 +661,8 @@ func TestShowcaseStructure(t *testing.T) {
 			assert.Contains(t, helv.dict, "/Subtype /Type1", "standard font")
 			assert.Contains(t, helv.dict, "/Encoding /WinAnsiEncoding", "standard font")
 			p.one(t, "/BaseFont /Times-Italic ")
-			if sansFace(false, false) != nil {
-				checkEmbeddedFont(t, p, sansFace(false, false), content+content2)
+			if sansFace(400, false) != nil {
+				checkEmbeddedFont(t, p, sansFace(400, false), content+content2)
 			}
 		})
 	}
@@ -691,8 +691,8 @@ func checkEmbeddedFont(t *testing.T, p *parsedPDF, face *font.Face, content stri
 	assert.Contains(t, p.objs[fileID].dict, fmt.Sprintf("/Length1 %d", len(ttf)), "Length1 mismatch (%d bytes)", len(ttf))
 	// The embedded file must be a loadable TrueType font with the same advances.
 	c := font.NewEmptyCollection()
-	require.NoError(t, c.AddData(ttf, "Embedded", false, false), "embedded font does not parse")
-	emb := c.Match([]string{"Embedded"}, false, false)
+	require.NoError(t, c.AddData(ttf, "Embedded", 400, false), "embedded font does not parse")
+	emb := c.Match([]string{"Embedded"}, 400, false)
 	orig, _ := os.ReadFile("/System/Library/Fonts/Supplemental/Arial.ttf")
 	if ps == "ArialMT" && len(orig) > 0 {
 		assert.LessOrEqual(t, len(ttf), len(orig)/3, "font not subset: %d of %d bytes", len(ttf), len(orig))
@@ -1223,7 +1223,7 @@ func TestRasterise(t *testing.T) {
 		return n
 	}
 	assert.GreaterOrEqual(t, ink(40, 400, 148, 162), 300, "standard font text dark samples")
-	if sans := sansFace(false, false); sans != nil {
+	if sans := sansFace(400, false); sans != nil {
 		assert.GreaterOrEqual(t, ink(40, 400, 52, 72), 300, "embedded font text dark samples")
 		s := "char spacing 2pt, word spacing 10pt applied"
 		end := 40 + textWidth(sans, 12, s, 2, 10)
@@ -1288,7 +1288,7 @@ function run(argv) {
 		"outline0: Chapitre «deux» ✓ -> 2 @500\n",
 		"outline0: Nowhere (none)\n",
 	}
-	if sansFace(false, false) != nil {
+	if sansFace(400, false) != nil {
 		wants = append(wants, "Embedded TrueType: Héllo Wörld € — Ж ß", "char spacing 2pt, word spacing 10pt applied", "shared font: Wörld")
 	}
 	for _, want := range wants {
