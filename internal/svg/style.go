@@ -8,6 +8,7 @@ import (
 	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 	"github.com/PaddleHQ/go-html2pdf/internal/css"
 	"github.com/PaddleHQ/go-html2pdf/internal/dom"
+	"github.com/PaddleHQ/go-html2pdf/internal/pdf"
 )
 
 // props gives access to the properties of one element: declarations from
@@ -100,7 +101,8 @@ type style struct {
 	fillOpacity, strokeOpacity float64
 	evenOdd                    bool
 	strokeWidth                float64
-	lineCap, lineJoin          int
+	lineCap                    pdf.LineCap
+	lineJoin                   pdf.LineJoin
 	miterLimit                 float64
 	dash                       []float64
 	dashOffset                 float64
@@ -144,8 +146,8 @@ func computeStyle(parent *style, p props, vp viewport) *style {
 	r.fraction("stroke-opacity", &s.strokeOpacity)
 	r.flag("fill-rule", &s.evenOdd, isEvenOdd)
 	r.length("stroke-width", vp.diag(), s.lengths(), &s.strokeWidth, false)
-	r.keyword("stroke-linecap", lineCaps, &s.lineCap)
-	r.keyword("stroke-linejoin", lineJoins, &s.lineJoin)
+	readKeyword(&r, "stroke-linecap", lineCaps, &s.lineCap)
+	readKeyword(&r, "stroke-linejoin", lineJoins, &s.lineJoin)
 	r.miterLimit(&s.miterLimit)
 	r.dashes(vp.diag(), s.lengths(), &s.dash)
 	r.length("stroke-dashoffset", vp.diag(), s.lengths(), &s.dashOffset, true)
@@ -160,8 +162,10 @@ func computeStyle(parent *style, p props, vp viewport) *style {
 }
 
 var (
-	lineCaps  = map[string]int{"butt": 0, "round": 1, "square": 2}
-	lineJoins = map[string]int{"miter": 0, "miter-clip": 0, "arcs": 0, "round": 1, "bevel": 2}
+	lineCaps  = map[string]pdf.LineCap{"butt": pdf.CapButt, "round": pdf.CapRound, "square": pdf.CapSquare}
+	lineJoins = map[string]pdf.LineJoin{
+		"miter": pdf.JoinMiter, "miter-clip": pdf.JoinMiter, "arcs": pdf.JoinMiter, "round": pdf.JoinRound, "bevel": pdf.JoinBevel,
+	}
 )
 
 func isEvenOdd(v string) bool { return v == "evenodd" }
@@ -251,8 +255,9 @@ func (r *styleReader) flag(name string, dst *bool, test func(string) bool) {
 	}
 }
 
-// keyword sets dst from a keyword property; unknown keywords are ignored.
-func (r *styleReader) keyword(name string, values map[string]int, dst *int) {
+// readKeyword sets dst from a keyword property; unknown keywords are
+// ignored.
+func readKeyword[T any](r *styleReader, name string, values map[string]T, dst *T) {
 	if v, ok := r.get(name); ok {
 		if k, known := values[v]; known {
 			*dst = k
