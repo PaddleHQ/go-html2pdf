@@ -35,11 +35,12 @@ type ctx struct {
 	remSize float64
 	styles  map[styleKey]cachedStyle // see (*ctx).style
 	envs    map[envKey]*varEnv       // interned custom property environments
+	strict  bool                     // a standards-mode document; see lenCtx
 }
 
 // Layout builds and lays out the box tree of a parsed document.
 func Layout(doc *dom.Node, cfg Config) *Result {
-	c := &ctx{cfg: cfg, remSize: 16}
+	c := &ctx{cfg: cfg, remSize: 16, strict: standardsMode(doc)}
 	res := &Result{}
 	root := c.buildRoot(doc)
 	if root == nil {
@@ -52,6 +53,15 @@ func Layout(doc *dom.Node, cfg Config) *Result {
 	c.extent(res)
 	res.Items = c.items
 	return res
+}
+
+// standardsMode reports whether n belongs to a document parsed in
+// standards mode. A detached element is taken to be in quirks mode.
+func standardsMode(n *dom.Node) bool {
+	for n.Parent != nil {
+		n = n.Parent
+	}
+	return n.Type == dom.DocumentNode && !n.Quirks()
 }
 
 // buildRoot builds the box tree of a document, rooted at a block box for
