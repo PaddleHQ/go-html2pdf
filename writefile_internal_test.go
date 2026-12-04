@@ -156,3 +156,22 @@ func TestWriteFileFailsCleanly(t *testing.T) {
 	require.NoError(t, newTestDoc().WriteFile(path))
 	check(path, string(want), "file written in place")
 }
+
+// Writing through a dangling symbolic link creates its target and keeps the
+// link, as os.WriteFile does; so does a chain of links.
+func TestWriteFileDanglingLink(t *testing.T) {
+	dir := t.TempDir()
+	link, mid := filepath.Join(dir, "out.pdf"), filepath.Join(dir, "mid.pdf")
+	if err := os.Symlink("mid.pdf", link); err != nil {
+		t.Skip("cannot create symbolic links:", err)
+	}
+	require.NoError(t, os.Symlink(filepath.Join(dir, "sub", "..", "target.pdf"), mid))
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "sub"), 0o755))
+	require.NoError(t, newTestDoc().WriteFile(link))
+	fi, err := os.Lstat(link)
+	require.NoError(t, err)
+	assert.Equal(t, fs.ModeSymlink, fi.Mode().Type(), "the link stays a link")
+	data, err := os.ReadFile(filepath.Join(dir, "target.pdf"))
+	require.NoError(t, err)
+	assert.Equal(t, "%PDF-", string(data[:5]))
+}
