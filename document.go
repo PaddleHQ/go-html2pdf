@@ -473,6 +473,7 @@ func (r *run) styles(doc *dom.Node, base *string, ld *loader, o *pageOptions, vw
 
 // addUserAgentSheets adds the user-agent style sheets that apply to doc.
 func addUserAgentSheets(cas *css.Cascade, doc *dom.Node) {
+	cas.SetQuirks(doc.Quirks())
 	cas.Add(css.DefaultUA(), css.OriginUA)
 	if doc.Quirks() {
 		cas.Add(css.QuirksUA(), css.OriginUA)
