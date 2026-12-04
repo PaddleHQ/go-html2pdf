@@ -100,7 +100,7 @@ type Style struct {
 	Opacity float64 // the element's own opacity, which opacity: inherit takes
 	Content string
 
-	// Fixed marks position: fixed (Position is then "absolute"): the box is
+	// Fixed marks position: fixed (Position is then posAbsolute): the box is
 	// positioned against the initial containing block instead of its
 	// nearest positioned ancestor.
 	Fixed bool
@@ -186,7 +186,6 @@ func (c *ctx) computeStyleEnv(decl *css.Computed, p *Style, pv *varEnv) (*Style,
 	sc.paging()
 	sc.misc()
 	blockify(s)
-	normalizeDisplay(s)
 	if s.Display == displayTableCell {
 		s.Margin = [4]Length{}
 	}
@@ -378,7 +377,10 @@ func (sc *styleComputer) fontSizeValue(v string) (float64, bool) {
 // keywords computes the keyword properties, direction and flexbox.
 func (sc *styleComputer) keywords() {
 	s, p := sc.s, sc.p
-	keyword(sc, "display", displayKeywords, &s.Display)
+	display, _ := sc.val("display")
+	if d, ok := displayKeywords[display]; ok {
+		s.Display = d
+	}
 	keyword(sc, "position", positionKeywords, &s.Position)
 	keyword(sc, "float", floatKeywords, &s.Float)
 	keyword(sc, "clear", clearKeywords, &s.Clear)
@@ -402,7 +404,7 @@ func (sc *styleComputer) keywords() {
 	}
 	// wkhtmltopdf's WebKit ignores the modern flex keywords, so a box
 	// declared "display: -webkit-box; display: flex" is a 2009 box there.
-	s.Legacy = legacyBox[s.Display] || (strings.Contains(s.Display, displayFlex) && legacyBox[sc.decl[css.LegacyDisplay]])
+	s.Legacy = legacyBox[display] || (strings.Contains(display, "flex") && legacyBox[sc.decl.LegacyDisplay])
 	sc.flexStyle(s.Legacy, p.Legacy && (p.Display == displayFlex || p.Display == displayInlineFlex))
 }
 
@@ -556,16 +558,14 @@ func (sc *styleComputer) side(i int, side string) {
 	}
 	s.BorderC[i] = s.Color
 	if v, ok := sc.val("border-" + side + "-color"); ok {
-		if col, ok := ParseColor(v); ok {
+		if col, ok := css.ParseColor(v); ok {
 			s.BorderC[i] = col
 			s.borderCSet[i] = true
 		}
 	}
-	if v, ok := sc.val("border-" + side + "-style"); ok {
-		s.BorderS[i] = v
-	}
+	keyword(sc, "border-"+side+"-style", borderStyleKeywords, &s.BorderS[i])
 	w := sc.borderWidth(side)
-	if s.BorderS[i] != kwNone && s.BorderS[i] != kwHidden {
+	if s.BorderS[i] != borderNone && s.BorderS[i] != borderHidden {
 		s.BorderW[i] = w
 	}
 }
@@ -665,41 +665,25 @@ func (sc *styleComputer) misc() {
 
 // blockify makes out-of-flow boxes block-level.
 func blockify(s *Style) {
-	if s.Position == "fixed" {
-		s.Position = kwAbsolute
+	if s.Position == posFixed {
+		s.Position = posAbsolute
 		s.Fixed = true
 	}
-	if s.Position == kwAbsolute {
-		s.Float = kwNone
+	if s.Position == posAbsolute {
+		s.Float = floatNone
 	}
-	if s.Float == kwNone && s.Position != kwAbsolute {
+	if s.Float == floatNone && s.Position != posAbsolute {
 		return
 	}
 	switch s.Display {
 	case displayInlineFlex:
 		s.Display = displayFlex
 	case displayInline, displayInlineBlock, displayTableCell, displayTableRow, displayTableRowGroup,
-		displayTableHeaderGroup, displayTableFooterGroup, displayTableCaption, "inline-grid":
+		displayTableHeaderGroup, displayTableFooterGroup, displayTableCaption:
 		s.Display = displayBlock
 	case displayInlineTable:
 		s.Display = displayTable
-	}
-}
-
-// normalizeDisplay maps the display values laid out like another to that
-// one.
-func normalizeDisplay(s *Style) {
-	switch s.Display {
-	case displayFlex, "-webkit-box", "-moz-box", "-ms-flexbox", "-webkit-flex", "box":
-		s.Display = displayFlex
-	case displayInlineFlex, "-webkit-inline-box", "-moz-inline-box", "-ms-inline-flexbox", "-webkit-inline-flex":
-		s.Display = displayInlineFlex
-	case "grid", "flow-root", "run-in":
-		s.Display = displayBlock
-	case "inline-grid":
-		s.Display = displayInlineBlock
-	case "table-column", "table-column-group":
-		s.Display = kwNone
+	case displayBlock, displayListItem, displayFlex, displayTable, displayNone:
 	}
 }
 
@@ -798,7 +782,7 @@ func (r *flexReader) first(names ...string) (string, bool) {
 // num reads a non-negative number from the first of names that is set.
 func (r *flexReader) num(dst *float64, names ...string) {
 	if v, ok := r.first(names...); ok {
-		if f, ok := parseNumber(v); ok && f >= 0 {
+		if f, ok := numberValue(v); ok && f >= 0 {
 			*dst = f
 		}
 	}
@@ -971,7 +955,7 @@ func nestDepth(depth int, c byte) int {
 
 // flexNumber parses a unitless number in the flex shorthand.
 func flexNumber(part string) (float64, bool) {
-	if f, unit, ok := splitNum(part); ok {
+	if f, unit, ok := css.SplitDimension(part); ok {
 		return f, unit == ""
 	}
 	return mathNumber(part)
