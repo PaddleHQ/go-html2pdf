@@ -221,10 +221,10 @@ func TestValues(t *testing.T) {
 		_, ok := parseLength(in, lc)
 		assert.False(t, ok, "parseLength(%q)", in)
 	}
-	m, k := listMarker("upper-roman", 14)
+	m, k := listMarker(listUpperRoman, 14)
 	assert.Equal(t, "XIV.", m, "roman marker")
 	assert.EqualValues(t, 1, k, "roman marker kind")
-	m, _ = listMarker("lower-alpha", 28)
+	m, _ = listMarker(listLowerAlpha, 28)
 	assert.Equal(t, "ab.", m, "alpha marker")
 }
 
