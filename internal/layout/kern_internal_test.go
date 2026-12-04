@@ -32,11 +32,11 @@ func TestKerningStyle(t *testing.T) {
 		{map[string]string{"font-kerning": "normal"}, map[string]string{"text-rendering": "optimizeSpeed"}, true},
 		{map[string]string{"font-kerning": "none"}, map[string]string{"font-kerning": "inherit"}, false},
 	} {
-		p := c.computeStyle(tc.parent, root)
-		assert.Equal(t, tc.want, c.computeStyle(tc.decl, p).Kerning(), "parent %v, element %v", tc.parent, tc.decl)
+		p := c.computeStyle(cascaded(tc.parent), root)
+		assert.Equal(t, tc.want, c.computeStyle(cascaded(tc.decl), p).Kerning(), "parent %v, element %v", tc.parent, tc.decl)
 	}
 	// -webkit-font-kerning is an alias
-	d := css.ParseInline("-webkit-font-kerning: normal", "")
+	d := css.ParseDeclarations("-webkit-font-kerning: normal", "")
 	require.Len(t, d, 1, "-webkit-font-kerning parsed as %+v", d)
 	assert.Equal(t, "font-kerning", d[0].Name)
 }
@@ -54,10 +54,19 @@ func TestWebkitTextAlign(t *testing.T) {
 		{"-webkit-right", kwRight, true},
 		{"center", kwCenter, false},
 	} {
-		p := c.computeStyle(map[string]string{"text-align": tc.decl}, root)
+		p := c.computeStyle(cascaded(map[string]string{"text-align": tc.decl}), root)
 		assert.Equal(t, tc.align, p.TextAlign, "text-align: %s", tc.decl)
 		assert.Equal(t, tc.blockWide, p.WebkitAlign, "text-align: %s", tc.decl)
 		child := c.computeStyle(nil, p)
 		assert.Equal(t, tc.blockWide, child.WebkitAlign, "inherited text-align: %s", tc.decl)
 	}
+}
+
+// cascaded returns the cascade result with the declarations m, or nil for
+// a nil m.
+func cascaded(m map[string]string) *css.Computed {
+	if m == nil {
+		return nil
+	}
+	return &css.Computed{Decls: m}
 }
