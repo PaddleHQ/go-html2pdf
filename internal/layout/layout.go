@@ -1,6 +1,7 @@
 package layout
 
 import (
+	"math"
 	"slices"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/css"
@@ -199,7 +200,7 @@ func (c *ctx) truncateMargin(y, top float64) float64 {
 	if !c.atPageTop(y) {
 		y = c.nextPage(y)
 	}
-	return math.Min(top, y)
+	return min(top, y)
 }
 
 type snapshot struct {
@@ -570,7 +571,7 @@ func (c *ctx) flowKid(l *kidsLayout, k *Box) {
 	l.cursor = cy + h
 	l.pend = c.marginBottom(k, l.w)
 	if st.BreakAfter && c.paginating() {
-		l.cursor = c.nextPage(l.cursor + math.Max(l.pend, 0) - eps*2)
+		l.cursor = c.nextPage(l.cursor + max(l.pend, 0) - eps*2)
 		l.pend = 0
 	}
 	l.first = false
