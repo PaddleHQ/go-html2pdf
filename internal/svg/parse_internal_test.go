@@ -133,7 +133,11 @@ func TestShapePaths(t *testing.T) {
 	assert.InDelta(t, 20, got.w, 1e-6, "rounded rect width")
 	assert.InDelta(t, 10, got.h, 1e-6, "rounded rect height")
 	assert.Len(t, r, 10, "rounded rect segments")
-	for _, p := range []path{rectPath(0, 0, -1, 5, 0, 0), rectPath(0, 0, 5, 0, 0, 0), ellipsePath(0, 0, 0, 5), ellipsePath(0, 0, 5, -1), polyPath("1", true), polyPath("", false)} {
+	degenerate := []path{
+		rectPath(0, 0, -1, 5, 0, 0), rectPath(0, 0, 5, 0, 0, 0), ellipsePath(0, 0, 0, 5), ellipsePath(0, 0, 5, -1),
+		polyPath("1", true), polyPath("", false), rectPath(1e308, 0, 1e308, 1, 0, 0), ellipsePath(1e308, 0, 1e308, 1),
+	}
+	for _, p := range degenerate {
 		assert.Nil(t, p, "degenerate shape")
 	}
 	// The exact bounds of a circle come from the curve extrema, not the
