@@ -145,8 +145,8 @@ func newLoader(ctx context.Context, g *globalOptions, opts *pageOptions, sh *net
 		l.client.Timeout = opts.Timeout
 	}
 	if opts.Cache != nil {
-		if part, ok := cachePartitionOf(opts); ok {
-			l.shared, l.part, l.creds = opts.Cache, part, hasCredentials(opts)
+		if part, ok := cachePartitionOf(g, opts); ok {
+			l.shared, l.part, l.creds = opts.Cache, part, hasCredentials(g, opts)
 		}
 	}
 	return l, nil

@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -109,7 +110,7 @@ func convertCached(html string, opts ...Option) ([]byte, error) {
 }
 
 func convertCachedContext(ctx context.Context, html string, opts ...Option) ([]byte, error) {
-	d := New(append([]Option{Now(cacheNow), Quiet(true)}, opts...)...)
+	d := New(append([]Option{Now(cacheNow)}, opts...)...)
 	d.AddHTML(html)
 	var buf bytes.Buffer
 	err := d.WriteContext(ctx, &buf)
@@ -183,7 +184,7 @@ func TestCacheKinds(t *testing.T) {
 		s.mu.Unlock()
 		cache := NewCache(1<<20, tc.opts...)
 		for range 2 {
-			d := New(Now(cacheNow), Quiet(true), ResourceCache(cache))
+			d := New(Now(cacheNow), ResourceCache(cache))
 			d.AddPage(s.URL + "/page.png.html")
 			_, _ = d.Bytes() // the page is a 404: only checks that it is fetched each time
 			mustConvert(t, page, ResourceCache(cache))
@@ -208,8 +209,8 @@ func TestCachePartitions(t *testing.T) {
 	}{
 		{"none", nil, false},
 		{"none again", nil, true},
-		{"basic auth", []Option{Username("alice"), Password("a")}, false},
-		{"other password", []Option{Username("alice"), Password("b")}, false},
+		{"basic auth", []Option{HTTPUsername("alice"), HTTPPassword("a")}, false},
+		{"other password", []Option{HTTPUsername("alice"), HTTPPassword("b")}, false},
 		{"header not propagated", []Option{CustomHeader("X-Token", "1")}, true}, // not sent: as "none"
 		{"header not propagated, other value", []Option{CustomHeader("X-Token", "2")}, true},
 		{"header propagated", []Option{CustomHeader("X-Token", "1"), CustomHeaderPropagation(true)}, false},
@@ -253,19 +254,17 @@ func TestCacheBlockPrivateNetworks(t *testing.T) {
 	}))
 	defer front.Close()
 	frontPort := netip.MustParseAddrPort(front.Listener.Addr().String()).Port()
-	saved := blockedAddr
-	blockedAddr = func(ap netip.AddrPort) bool { return ap.Port() != frontPort && isPrivateAddr(ap.Addr()) }
-	defer func() { blockedAddr = saved }()
+	seam := blockedAddr(func(ap netip.AddrPort) bool { return ap.Port() != frontPort && isPrivateAddr(ap.Addr()) })
 
 	cache := NewCache(1 << 20)
-	guarded := []Option{ResourceCache(cache), BlockPrivateNetworks(true), LoadMediaErrorHandling("abort")}
+	guarded := []Option{ResourceCache(cache), BlockPrivateNetworks(true), seam, LoadMediaErrorHandling(LoadAbort)}
 	for _, u := range []string{target.URL + "/img.png", front.URL + "/r.png"} {
 		page := `<img src="` + u + `">`
 		_, err := convertCached(page, guarded...)
 		require.ErrorIs(t, err, ErrBlockedAddress, "%s guarded, before", u)
 		// Without the guard the image loads and is cached ...
-		mustConvert(t, page, ResourceCache(cache), LoadMediaErrorHandling("abort"))
-		mustConvert(t, page, ResourceCache(cache), LoadMediaErrorHandling("abort"))
+		mustConvert(t, page, ResourceCache(cache), LoadMediaErrorHandling(LoadAbort))
+		mustConvert(t, page, ResourceCache(cache), LoadMediaErrorHandling(LoadAbort))
 		// ... but is not handed to a guarded conversion.
 		_, err = convertCached(page, guarded...)
 		require.ErrorIs(t, err, ErrBlockedAddress, "%s guarded, after", u)
@@ -320,7 +319,7 @@ func TestCacheFreshness(t *testing.T) {
 	}
 	fetches := func(path string, opts ...Option) int {
 		t.Helper()
-		mustConvert(t, `<img src="`+s.URL+path+`">`, append(opts, ResourceCache(cache), LoadMediaErrorHandling("abort"))...)
+		mustConvert(t, `<img src="`+s.URL+path+`">`, append(opts, ResourceCache(cache), LoadMediaErrorHandling(LoadAbort))...)
 		return s.count(path)
 	}
 	check := func(what, path string, want int, opts ...Option) {
@@ -335,8 +334,8 @@ func TestCacheFreshness(t *testing.T) {
 	check("invalid Expires", "/bad-expires.png", 2)
 	check("Vary: *", "/vary.png", 1)
 	check("Vary: *", "/vary.png", 2)
-	check("private with credentials", "/private.png", 1, Username("a"))
-	check("private with credentials", "/private.png", 2, Username("a"))
+	check("private with credentials", "/private.png", 1, HTTPUsername("a"))
+	check("private with credentials", "/private.png", 2, HTTPUsername("a"))
 	check("private without credentials", "/private.png", 3)
 	check("private without credentials", "/private.png", 3)
 
@@ -447,7 +446,7 @@ func TestCacheFailures(t *testing.T) {
 	// request.
 	logs := func(opts ...Option) (string, error) {
 		var log bytes.Buffer
-		_, err := convertCached(page, append(opts, Quiet(false), Logger(&log), LogLevel("warn"))...)
+		_, err := convertCached(page, append(opts, Logger(textLogger(&log, slog.LevelWarn)))...)
 		return log.String(), err
 	}
 	fresh, _ := logs()
@@ -456,7 +455,7 @@ func TestCacheFailures(t *testing.T) {
 		got, err := logs(ResourceCache(cache))
 		assert.NoError(t, err, "conversion %d", i)
 		assert.Equal(t, fresh, got, "conversion %d: warnings as without the cache", i)
-		_, err = convertCached(page, ResourceCache(cache), LoadMediaErrorHandling("abort"))
+		_, err = convertCached(page, ResourceCache(cache), LoadMediaErrorHandling(LoadAbort))
 		require.Error(t, err, "abort: want a 404")
 		require.Contains(t, err.Error(), "404", "abort")
 	}
@@ -485,7 +484,7 @@ func TestCacheFailures(t *testing.T) {
 	dead.Close()
 	before := cache.Stats()
 	for range 2 {
-		_, err := convertCached(`<img src="`+deadURL+`">`, ResourceCache(cache), LoadMediaErrorHandling("abort"))
+		_, err := convertCached(`<img src="`+deadURL+`">`, ResourceCache(cache), LoadMediaErrorHandling(LoadAbort))
 		require.Error(t, err, "dead server")
 	}
 	st := cache.Stats()
@@ -512,9 +511,9 @@ func TestCacheMaxResourceSize(t *testing.T) {
 	cache := NewCache(1 << 20)
 	page := `<img src="` + s.URL + `/img.png">`
 	mustConvert(t, page, ResourceCache(cache))
-	_, err := convertCached(page, ResourceCache(cache), MaxResourceSize(10), LoadMediaErrorHandling("abort"))
+	_, err := convertCached(page, ResourceCache(cache), MaxResourceSize(10), LoadMediaErrorHandling(LoadAbort))
 	require.ErrorIs(t, err, ErrResourceTooLarge, "cached image over MaxResourceSize")
-	_, want := convertCached(page, MaxResourceSize(10), LoadMediaErrorHandling("abort"))
+	_, want := convertCached(page, MaxResourceSize(10), LoadMediaErrorHandling(LoadAbort))
 	if assert.Error(t, want) {
 		assert.EqualError(t, err, want.Error(), "error, want the one as without the cache")
 	}
@@ -569,7 +568,7 @@ func TestCacheCancelledLeader(t *testing.T) {
 	<-started
 	follower := make(chan []byte, 1)
 	go func() {
-		out, err := convertCached(page, ResourceCache(cache), LoadMediaErrorHandling("abort"))
+		out, err := convertCached(page, ResourceCache(cache), LoadMediaErrorHandling(LoadAbort))
 		assert.NoError(t, err)
 		follower <- out
 	}()
@@ -607,7 +606,7 @@ func TestCacheFollowerTimeout(t *testing.T) {
 	defer func() { close(release); <-leader }() // no conversion outlives the test
 	<-started
 	start := time.Now()
-	_, err := convertCached(page, ResourceCache(cache), Timeout(100*time.Millisecond), LoadMediaErrorHandling("abort"))
+	_, err := convertCached(page, ResourceCache(cache), Timeout(100*time.Millisecond), LoadMediaErrorHandling(LoadAbort))
 	assert.ErrorIs(t, err, context.DeadlineExceeded, "want a deadline error")
 	assert.LessOrEqual(t, time.Since(start), 3*time.Second, "follower wait, beyond its own timeout")
 }
@@ -676,7 +675,7 @@ func BenchmarkCacheImages(b *testing.B) {
 	run := func(b *testing.B, html string, opts ...Option) {
 		b.ReportAllocs()
 		for range b.N {
-			d := New(append([]Option{Now(cacheNow), Quiet(true)}, opts...)...)
+			d := New(append([]Option{Now(cacheNow)}, opts...)...)
 			d.AddHTML(html)
 			_, err := d.Bytes()
 			require.NoError(b, err)
