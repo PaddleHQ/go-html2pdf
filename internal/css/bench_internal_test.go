@@ -75,3 +75,31 @@ func BenchmarkCompute(b *testing.B) {
 	}
 	b.ReportMetric(float64(len(els)), "elements")
 }
+
+func benchSiblings(b *testing.B, sheet string, n int) {
+	var sb strings.Builder
+	sb.WriteString("<body>")
+	for range n {
+		sb.WriteString("<p>x</p>\n")
+	}
+	doc := dom.Parse(sb.String())
+	var els []*dom.Node
+	doc.Walk(func(x *dom.Node) bool {
+		if x.Type == dom.ElementNode {
+			els = append(els, x)
+		}
+		return true
+	})
+	c := NewCascade()
+	c.Add(Parse(sheet, Options{}), OriginAuthor)
+	for b.Loop() {
+		for _, e := range els {
+			c.Compute(e)
+		}
+	}
+}
+
+func BenchmarkNthChild10k(b *testing.B) { benchSiblings(b, "p:nth-child(odd){color:red}", 10000) }
+func BenchmarkNthLastOfType10k(b *testing.B) {
+	benchSiblings(b, "p:nth-last-of-type(3n){color:red} p:last-child{color:red}", 10000)
+}
