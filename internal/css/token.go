@@ -58,6 +58,18 @@ var punctuation = [256]tokKind{
 	'[': tkOpenSquare, ']': tkCloseSquare, '{': tkOpenCurly, '}': tkCloseCurly,
 }
 
+// newlines maps the newline forms CSS Syntax §3.3 preprocesses away to LF.
+var newlines = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\f", "\n")
+
+// normalizeNewlines turns CR LF, CR and FF into LF, so that the tokenizer,
+// which sees one byte per newline, never splits a CR LF.
+func normalizeNewlines(s string) string {
+	if !strings.ContainsAny(s, "\r\f") {
+		return s
+	}
+	return newlines.Replace(s)
+}
+
 // nextToken returns the token starting at s[i], after any comments, and the
 // index just past it. At the end of s it returns a tkEOF token.
 func nextToken(s string, i int) (t token, next int) {
