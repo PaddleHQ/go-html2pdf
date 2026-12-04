@@ -53,7 +53,8 @@ func TestKeywordProperties(t *testing.T) {
 		"vertical-align": "1em", "list-style-type": "lower-latin",
 	}), root)
 	assert.Equal(t, Style{
-		Display: displayTableCell, Position: posRelative, Float: floatLeft, Clear: clearBoth, Visibility: visHidden,
+		// A floated table cell is blockified.
+		Display: displayBlock, Position: posRelative, Float: floatLeft, Clear: clearBoth, Visibility: visHidden,
 		TextAlign: alignCenter, WebkitAlign: true, WhiteSpace: wsPreWrap, TextTransform: transformUppercase,
 		VAlign: valignLength, VAlignLen: 16, ListType: listLowerAlpha,
 	}, Style{

@@ -121,7 +121,7 @@ func TestCalcInComputedStyle(t *testing.T) {
 	c := &ctx{cfg: Config{Width: 800, ViewportHeight: 600}, remSize: 16}
 	p := rootStyle()
 	p.FontSize = 20
-	s := c.computeStyle(map[string]string{
+	s := c.computeStyle(cascaded(map[string]string{
 		"font-size":           "calc(1em + 2px)", // em of the parent
 		"margin-left":         "calc(1em + 10%)", // em of the element
 		"padding-top":         "max(1px, 2px)",
@@ -136,7 +136,7 @@ func TestCalcInComputedStyle(t *testing.T) {
 		"background-size":     "calc(2em) min(10%, 5px)",
 		"top":                 "clamp(10px, 50%, 100px)",
 		"width":               "calc(100% - 2 * 1rem)",
-	}, p)
+	}), p)
 	checks := []struct {
 		name      string
 		got, want float64
