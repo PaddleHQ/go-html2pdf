@@ -189,16 +189,14 @@ func TestFontFaceUnicodeRangeFetches(t *testing.T) {
 		workers int
 		want    []string
 	}{
-		{"Tax invoice 12345", 0, []string{"/synth-latin.woff2"}},
-		{"Tax invoice 12345", prefetchWorkers, []string{"/synth-latin.woff2"}},
-		{issueText, 0, []string{"/synth-latin.woff2", "/synth-latinext.woff2"}},
-		{issueText, prefetchWorkers, []string{"/synth-latin.woff2", "/synth-latinext.woff2"}},
-		{"Łódź", prefetchWorkers, []string{"/synth-latin.woff2", "/synth-latinext.woff2"}},
+		{"Tax invoice 12345", sequential, []string{"/synth-latin.woff2"}},
+		{"Tax invoice 12345", defaultPrefetchWorkers, []string{"/synth-latin.woff2"}},
+		{issueText, sequential, []string{"/synth-latin.woff2", "/synth-latinext.woff2"}},
+		{issueText, defaultPrefetchWorkers, []string{"/synth-latin.woff2", "/synth-latinext.woff2"}},
+		{"Łódź", defaultPrefetchWorkers, []string{"/synth-latin.woff2", "/synth-latinext.woff2"}},
 	} {
 		func() {
-			defer func(old int) { prefetchWorkers = old }(prefetchWorkers)
-			prefetchWorkers = tc.workers
-			d := New()
+			d := New(prefetchWorkers(tc.workers))
 			d.newFonts = font.NewEmptyCollection
 			d.AddHTML(`<style>` + subsetRules(t, srv.URL+"/") + `
 				@font-face { font-family: Unused; src: url(` + srv.URL + `/unused.woff2) }
