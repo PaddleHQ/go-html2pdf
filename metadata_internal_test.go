@@ -155,6 +155,10 @@ func TestPDFAErrors(t *testing.T) {
 		_, err = d.Bytes()
 		assert.ErrorIs(t, err, ErrPDFA, "%s with standard fonts", c.name)
 		assert.ErrorContains(t, err, "standard font", "%s with standard fonts", c.name)
+		var wrapped interface{ Unwrap() []error }
+		if assert.ErrorAs(t, err, &wrapped, "%s: wraps both errors", c.name) {
+			assert.Len(t, wrapped.Unwrap(), 2, "%s: wraps ErrPDFA and pdf's error", c.name)
+		}
 	}
 	d = New(PDFA(PDFA2b), FooterCenter("[page]"))
 	d.newFonts = font.NewEmptyCollection
