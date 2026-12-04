@@ -1,0 +1,69 @@
+package html2pdf
+
+import (
+	"context"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// recorder is a slog.Handler that keeps the records it handles.
+type recorder struct {
+	mu      sync.Mutex
+	records []slog.Record
+}
+
+func (h *recorder) Enabled(context.Context, slog.Level) bool { return true }
+
+func (h *recorder) Handle(_ context.Context, r slog.Record) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.records = append(h.records, r)
+	return nil
+}
+
+func (h *recorder) WithAttrs([]slog.Attr) slog.Handler { return h }
+func (h *recorder) WithGroup(string) slog.Handler      { return h }
+
+// find returns the attributes of the first record with message msg.
+func (h *recorder) find(msg string) (slog.Level, map[string]string, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for i := range h.records {
+		if r := &h.records[i]; r.Message == msg {
+			attrs := map[string]string{}
+			r.Attrs(func(a slog.Attr) bool {
+				attrs[a.Key] = a.Value.String()
+				return true
+			})
+			return r.Level, attrs, true
+		}
+	}
+	return 0, nil, false
+}
+
+// A resource that fails to load is logged at warning level with its URL and
+// error as attributes; progress is logged at info level.
+func TestLogger(t *testing.T) {
+	dir := t.TempDir()
+	page := filepath.Join(dir, "page.html")
+	require.NoError(t, os.WriteFile(page, []byte(`<link rel="stylesheet" href="missing.css"><p>x</p>`), 0o600))
+	var h recorder
+	d := New(Logger(slog.New(&h)), EnableLocalFileAccess(true))
+	d.AddPage(page)
+	render(t, d)
+
+	level, attrs, ok := h.find("failed to load style sheet")
+	require.True(t, ok, "no warning")
+	assert.Equal(t, slog.LevelWarn, level)
+	assert.Equal(t, fileURL(filepath.Join(dir, "missing.css")), attrs[logURL])
+	assert.Contains(t, attrs[logError], "no such file")
+	level, _, ok = h.find("Loading pages (1/3)")
+	require.True(t, ok, "no progress")
+	assert.Equal(t, slog.LevelInfo, level)
+}
