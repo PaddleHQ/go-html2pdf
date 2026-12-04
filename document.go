@@ -19,11 +19,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"math"
 	"os"
 	"strconv"
 	"strings"
 
+	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 	"github.com/PaddleHQ/go-html2pdf/internal/css"
 	"github.com/PaddleHQ/go-html2pdf/internal/dom"
 	"github.com/PaddleHQ/go-html2pdf/internal/font"
@@ -337,7 +337,7 @@ func (r *run) fetchDocument(st *objState, handling ErrorHandling) (src string, o
 		st.url = res.url
 	}
 	src = decodeText(res.data, res.contentType, o.opts.Encoding, true)
-	if ct := strings.ToLower(res.contentType); strings.HasPrefix(ct, "text/plain") {
+	if ct := ascii.ToLower(res.contentType); strings.HasPrefix(ct, "text/plain") {
 		src = "<pre>" + strings.NewReplacer("&", "&amp;", "<", "&lt;").Replace(src) + "</pre>"
 	}
 	return src, true, nil
@@ -384,13 +384,13 @@ func pageScale(o *pageOptions, cw, overflow float64) (scale, vw float64) {
 	w := cw * 96 / 72
 	l := w // layout width in zoomed px
 	if !o.DisableSmartShrinking {
-		l = math.Max(w*minShrink, math.Min(overflow*zoom, w*maxShrink))
+		l = max(w*minShrink, min(overflow*zoom, w*maxShrink))
 	}
 	return cw / l * zoom, l / zoom
 }
 
 func viewport(o *pageOptions, defW, defH float64) (w, h float64) {
-	if _, err := fmt.Sscanf(strings.ToLower(o.ViewportSize), "%fx%f", &w, &h); err == nil && w > 0 && h > 0 {
+	if _, err := fmt.Sscanf(ascii.ToLower(o.ViewportSize), "%fx%f", &w, &h); err == nil && w > 0 && h > 0 {
 		return w, h
 	}
 	return defW, defH
@@ -562,7 +562,7 @@ func walkSheets(doc *dom.Node, mo css.Options, base string, fn func(n *dom.Node,
 // that is not an alternate one.
 func isStyleSheetLink(n *dom.Node) bool {
 	isSheet := false
-	for v := range strings.FieldsSeq(strings.ToLower(n.Attr("rel"))) {
+	for v := range ascii.Fields(ascii.ToLower(n.Attr("rel"))) {
 		if v == "stylesheet" {
 			isSheet = true
 		}
