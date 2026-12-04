@@ -54,6 +54,7 @@ type Document struct {
 	shadings  registry[string, Shading]
 	patterns  registry[patternKey, pattern]
 	softMasks []*softMask
+	groups    []*transparencyGroup
 
 	outlines []*OutlineItem
 	fields   []*field
@@ -266,8 +267,8 @@ func (d *Document) WriteTo(dst io.Writer) (int64, error) {
 	return w.n, w.err
 }
 
-// writeBody writes the fonts, images, graphics states, shadings, form
-// fields and pages, in that order.
+// writeBody writes the fonts, images, graphics states, shadings, transparency
+// groups, form fields and pages, in that order.
 func (d *Document) writeBody(w *pdfWriter) error {
 	for _, f := range d.fonts.list {
 		if err := f.write(w); err != nil {
@@ -282,6 +283,7 @@ func (d *Document) writeBody(w *pdfWriter) error {
 		w.object(g.id, fmt.Sprintf("<< /Type /ExtGState /ca %s /CA %s >>", num(g.fill), num(g.stroke)))
 	}
 	d.writeShadings(w)
+	d.writeGroups(w)
 	for _, f := range d.fields {
 		f.write(w, d)
 	}
