@@ -66,6 +66,9 @@ var (
 	errNoObjects     = errors.New("html2pdf: document has no objects")
 	errNothingLoaded = errors.New("html2pdf: no document could be loaded")
 	errNoContentArea = fmt.Errorf("%w: margins leave no room for content", ErrInvalidOption)
+	// errHeadersNoRoom is not an invalid option: the document's headers and
+	// footers grew the margins.
+	errHeadersNoRoom = errors.New("html2pdf: headers and footers leave no room for content")
 )
 
 type objectKind uint8
@@ -379,8 +382,8 @@ func (r *run) convert() error {
 	if err := r.prepareHeaders(); err != nil {
 		return err
 	}
-	if r.pw-r.ml-r.mr <= 1 || r.ph-r.mt-r.mb <= 1 {
-		return errNoContentArea
+	if r.noContentArea() {
+		return errHeadersNoRoom
 	}
 	if err := r.layoutAll(); err != nil {
 		return err
@@ -400,9 +403,16 @@ func (r *run) setup() error {
 	if err := r.setMargins(); err != nil {
 		return err
 	}
+	if r.noContentArea() {
+		return errNoContentArea
+	}
 	r.fonts = font.NewCollection()
 	return nil
 }
+
+// noContentArea reports whether the margins leave less than a point of the
+// page for content.
+func (r *run) noContentArea() bool { return r.pw-r.ml-r.mr <= 1 || r.ph-r.mt-r.mb <= 1 }
 
 // setMargins sets the page margins from the Margin* options, 10mm where
 // they are not set.
