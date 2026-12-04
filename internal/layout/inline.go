@@ -373,11 +373,7 @@ func (lb *lineBuilder) addText(tb *Box) {
 		case isBidiControl(r):
 			// directional formatting characters are not rendered
 		default:
-			var next rune
-			if i+1 < len(runes) {
-				next = runes[i+1]
-			}
-			t.char(r, next, level)
+			t.char(r, runeAt(runes, i+1), level)
 		}
 	}
 	t.flush()
