@@ -179,6 +179,17 @@ func TestGeometry(t *testing.T) {
 	assert.Error(t, err, "unknown size")
 }
 
+// In a quirks-mode document class selectors match case-insensitively, as in
+// QtWebKit; in standards mode they do not.
+func TestQuirksClassSelectors(t *testing.T) {
+	const body = "<style>.Big { page-break-before: always }</style><p>a</p><p class=big>b</p>"
+	for doctype, want := range map[string]int{"": 2, "<!DOCTYPE html>": 1} {
+		d := New()
+		d.AddHTML(doctype + body)
+		assert.Equal(t, want, render(t, d).objs[0].pages, doctype)
+	}
+}
+
 // Qt keeps the paper rectangle in whole points, so wkhtmltopdf writes A4 as
 // 595 x 842 and lays it out at that size.
 func TestPageGeometryWholePoints(t *testing.T) {
