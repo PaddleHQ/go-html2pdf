@@ -30,7 +30,7 @@ func inlineSVG(t testing.TB) *dom.Node {
 	t.Helper()
 	doc := dom.Parse(strings.Replace(inlineHTML, "CHECKER", checkerURI, 1))
 	for _, n := range doc.FindAll("svg") {
-		if n.ID() == "inline" {
+		if n.Attr("id") == "inline" {
 			return n
 		}
 	}
