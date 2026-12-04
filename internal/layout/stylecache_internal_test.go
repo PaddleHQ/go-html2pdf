@@ -105,12 +105,15 @@ func TestStyleCacheParentsThatDiffer(t *testing.T) {
 	flex := c.computeStyle(cascaded(map[string]string{"display": "flex"}), root)
 	box := c.computeStyle(cascaded(map[string]string{"display": "-webkit-box"}), root)
 	box.Display = displayFlex // as the 2009 box is laid out
+	wide := c.computeStyle(cascaded(map[string]string{"width": "50%"}), root)
+	narrow := c.computeStyle(cascaded(map[string]string{"width": "10px"}), root)
 	for _, tc := range []struct {
 		name    string
 		decl    map[string]string
 		parents []*Style
 	}{
 		{"2009 box items", map[string]string{"flex-grow": "1"}, []*Style{flex, box, flex}},
+		{"width: inherit", map[string]string{"width": "inherit"}, []*Style{wide, narrow, wide}},
 	} {
 		decl := cascaded(tc.decl)
 		for i, p := range tc.parents {

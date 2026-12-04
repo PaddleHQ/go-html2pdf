@@ -20,7 +20,9 @@ const maxCachedStyles = 1 << 13
 //
 // When computeStyle starts reading another field of the parent style — a new
 // inherited property, say — that field must be added to inheritedKey;
-// TestStyleCacheKeyCoversParent fails until it is.
+// TestStyleCacheKeyCoversParent fails until it is. A style that inherits a
+// property that is not inherited reads a field outside the key and is not
+// cached.
 type styleKey struct {
 	decl *css.Computed
 	rem  float64
@@ -119,7 +121,10 @@ func (c *ctx) sharedStyleEnv(decl *css.Computed, p *Style, pv *varEnv) (*Style, 
 	if e, ok := c.styles[k]; ok {
 		return e.st, e.vars
 	}
-	s, vars := c.computeStyleEnv(decl, p, pv)
+	s, vars, keyed := c.computeStyleKeyed(decl, p, pv)
+	if !keyed {
+		return s, vars
+	}
 	if c.styles == nil {
 		c.styles = map[styleKey]cachedStyle{}
 	}
