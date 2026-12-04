@@ -368,8 +368,8 @@ func (p *Page) rect(x, y, w, h float64) [4]float64 {
 	x2, y2 := math.Inf(-1), math.Inf(-1)
 	for _, c := range [4][2]float64{{x, y}, {x + w, y}, {x, y + h}, {x + w, y + h}} {
 		px, py := p.gs.ctm.Apply(c[0], c[1])
-		x1, x2 = math.Min(x1, px), math.Max(x2, px)
-		y1, y2 = math.Min(y1, py), math.Max(y2, py)
+		x1, x2 = min(x1, px), max(x2, px)
+		y1, y2 = min(y1, py), max(y2, py)
 	}
 	return [4]float64{x1, p.height - y2, x2, p.height - y1}
 }
@@ -447,6 +447,6 @@ func (p *Page) resources() string {
 // dest returns an XYZ destination for a top-left y on the given page.
 func (d *Document) dest(page int, y float64) string {
 	p := d.pages[page]
-	top := math.Max(0, math.Min(p.height, p.height-y))
+	top := max(0, min(p.height, p.height-y))
 	return fmt.Sprintf("[%s /XYZ 0 %s null]", ref(p.id), num(top))
 }

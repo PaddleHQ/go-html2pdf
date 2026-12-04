@@ -152,7 +152,7 @@ func (d *Document) uniqueFieldName(name string) string {
 func (p *Page) TextField(name, value string, x, y, w, h, fontSize float64, multiline bool) {
 	m := p.gs.ctm
 	scale := math.Sqrt(math.Abs(m[0]*m[3] - m[1]*m[2]))
-	p.addField(&field{name: name, value: value, fontSize: math.Max(0, fontSize*scale), multiline: multiline}, x, y, w, h)
+	p.addField(&field{name: name, value: value, fontSize: max(0, fontSize*scale), multiline: multiline}, x, y, w, h)
 }
 
 // Checkbox adds an AcroForm checkbox with on and off appearance streams.
@@ -192,7 +192,7 @@ func (f *field) write(w *pdfWriter, d *Document) {
 func (f *field) writeCheckbox(w *pdfWriter, common, bbox string, width, height float64) {
 	// Both appearances draw the box; the on state adds a check mark.
 	box := fmt.Sprintf("q 1 g 0 0 %s re f 0 G 1 w 0.5 0.5 %s re S", nums(width, height), nums(width-1, height-1))
-	tick := fmt.Sprintf(" %s w 1 J 1 j %s m %s l %s l S", num(math.Max(1, 0.12*math.Min(width, height))),
+	tick := fmt.Sprintf(" %s w 1 J 1 j %s m %s l %s l S", num(max(1, 0.12*min(width, height))),
 		nums(0.2*width, 0.5*height), nums(0.42*width, 0.26*height), nums(0.8*width, 0.76*height))
 	onID, offID := w.alloc(), w.alloc()
 	w.stream(onID, bbox, []byte(box+tick+" Q"), true)
@@ -212,7 +212,7 @@ func (f *field) textAppearance(helv *font.Face, width, height float64) string {
 	if size == 0 {
 		size = 12
 		if !f.multiline {
-			size = math.Max(4, math.Min(12, height-4))
+			size = max(4, min(12, height-4))
 		}
 	}
 	var ap strings.Builder
