@@ -30,6 +30,7 @@ import (
 
 	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 	"github.com/PaddleHQ/go-html2pdf/internal/css"
+	"github.com/PaddleHQ/go-html2pdf/internal/datauri"
 	"github.com/PaddleHQ/go-html2pdf/internal/dom"
 	"github.com/PaddleHQ/go-html2pdf/internal/font"
 	"github.com/PaddleHQ/go-html2pdf/internal/layout"
@@ -858,14 +859,24 @@ func (r *run) slice(st *objState) {
 // svgOptions returns the options for parsing SVG whose own references
 // resolve against base.
 func (r *run) svgOptions(ld *loader, base string) svg.Options {
-	return svg.Options{Fonts: r.fonts, LoadImage: func(ref svg.ImageRef) ([]byte, error) {
-		from := ref.Base
-		if from == "" {
-			from = base
-		}
-		res := ld.fetch(css.ResolveURL(from, ref.Href), false)
-		return res.data, res.err
-	}}
+	return svg.Options{
+		Fonts: r.fonts,
+		LoadImage: func(ref svg.ImageRef) ([]byte, error) {
+			from := ref.Base
+			if from == "" {
+				from = base
+			}
+			res := ld.fetch(css.ResolveURL(from, ref.Href), false)
+			return res.data, res.err
+		},
+		Warn: func(err error) {
+			if ie, ok := errors.AsType[*svg.ImageError](err); ok {
+				r.log.WarnContext(r.ctx, "failed to load SVG image", failure(ie.Ref.Href, ie.Err)...)
+				return
+			}
+			r.log.WarnContext(r.ctx, "problem in SVG", slog.Any(logError, err))
+		},
+	}
 }
 
 // svgImage returns the parsed SVG behind a URL, or nil if the resource is
@@ -883,7 +894,7 @@ func (r *run) svgImage(ld *loader, u string) *svg.Image {
 			im = parsed
 		}
 	}
-	if !strings.HasPrefix(u, "data:") || len(u) < 4096 {
+	if !datauri.Is(u) || len(u) < 4096 {
 		r.svgs[u] = im
 	}
 	return im
@@ -913,7 +924,7 @@ func (r *run) pdfImage(ld *loader, u string, wPt, hPt float64) *pdf.Image {
 	}
 	dpi, quality := float64(or(r.g.ImageDPI, 600)), or(r.g.ImageQuality, 94)
 	if r.g.LowQuality {
-		dpi, quality = math.Min(dpi, 150), min(quality, 60)
+		dpi, quality = min(dpi, 150), min(quality, 60)
 	}
 	opts := pdf.ImageOptions{
 		Gray: r.g.Grayscale, JPEGQuality: quality,
@@ -1050,7 +1061,7 @@ func (a *annotPainter) paint(items []layout.Item, first bool) {
 		switch it.Kind {
 		case layout.IClipPush:
 			x, y, w, h, _ := a.rect(it, clip)
-			clips = append(clips, [4]float64{x, y, math.Max(x+w, x), math.Max(y+h, y)})
+			clips = append(clips, [4]float64{x, y, max(x+w, x), max(y+h, y)})
 		case layout.IClipPop:
 			if len(clips) > 1 {
 				clips = clips[:len(clips)-1]
@@ -1070,10 +1081,10 @@ func (a *annotPainter) paint(items []layout.Item, first bool) {
 // area and the overflow clips enclosing the item.
 func (a *annotPainter) rect(it *layout.Item, c [4]float64) (x, y, w, h float64, ok bool) {
 	r, st := a.r, a.st
-	x0 := math.Max(r.ml+it.X*st.scale, c[0])
-	y0 := math.Max(r.mt+(it.Y-a.yOff)*st.scale, c[1])
-	x1 := math.Min(r.ml+(it.X+it.W)*st.scale, c[2])
-	y1 := math.Min(r.mt+(it.Y+it.H-a.yOff)*st.scale, c[3])
+	x0 := max(r.ml+it.X*st.scale, c[0])
+	y0 := max(r.mt+(it.Y-a.yOff)*st.scale, c[1])
+	x1 := min(r.ml+(it.X+it.W)*st.scale, c[2])
+	y1 := min(r.mt+(it.Y+it.H-a.yOff)*st.scale, c[3])
 	return x0, y0, x1 - x0, y1 - y0, x1 > x0 && y1 > y0
 }
 
