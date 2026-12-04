@@ -1,9 +1,8 @@
-package css_test
+package css
 
 import (
 	"testing"
 
-	"github.com/PaddleHQ/go-html2pdf/internal/css"
 	"github.com/PaddleHQ/go-html2pdf/internal/dom"
 
 	"github.com/stretchr/testify/assert"
@@ -61,16 +60,16 @@ func TestPageRules(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			c := css.NewCascade()
-			c.Add(css.Parse(tt.css+` p { color: red }`, css.Options{Media: tt.media}), css.OriginAuthor)
+			c := NewCascade()
+			c.Add(Parse(tt.css+` p { color: red }`, Options{Media: tt.media}), OriginAuthor)
 			assert.Equal(t, tt.want, c.Page(tt.pseudos...), "Page(%q)", tt.pseudos)
 			assert.Equal(t, "red", c.Compute(findID(t, dom.Parse(`<p id=t>`), "t")).Decls["color"], "rule after @page")
 		})
 	}
 	// a user sheet's normal declarations lose to the author's
-	c := css.NewCascade()
-	c.Add(css.Parse(`@page { size: A3; margin: 1cm }`, css.Options{}), css.OriginUser)
-	c.Add(css.Parse(`@page { size: A5 }`, css.Options{}), css.OriginAuthor)
+	c := NewCascade()
+	c.Add(Parse(`@page { size: A3; margin: 1cm }`, Options{}), OriginUser)
+	c.Add(Parse(`@page { size: A5 }`, Options{}), OriginAuthor)
 	got := c.Page()
 	assert.Equal(t, "a5", got["size"], "user and author @page size")
 	assert.Equal(t, "1cm", got["margin-top"], "user and author @page margin-top")
