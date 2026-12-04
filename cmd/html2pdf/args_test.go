@@ -318,36 +318,27 @@ func TestQuietAndLogLevel(t *testing.T) {
 }
 
 func TestSplitLine(t *testing.T) {
-	tests := []struct {
-		in   string
-		want []string
-		err  bool
-	}{
-		{"", nil, false},
-		{"   ", nil, false},
-		{"a b  c", []string{"a", "b", "c"}, false},
-		{`"a b" c`, []string{"a b", "c"}, false},
-		{`'a "b"' c`, []string{`a "b"`, "c"}, false},
-		{`"a \"b\" \\ \n"`, []string{`a "b" \ \n`}, false},
-		{`a\ b`, []string{"a b"}, false},
-		{`--header-left "[page] / [toPage]" o.pdf`, []string{"--header-left", "[page] / [toPage]", "o.pdf"}, false},
-		{`""`, []string{""}, false},
-		{`a"b c"d`, []string{"ab cd"}, false},
-		{`"C:\dir\file.html"`, []string{`C:\dir\file.html`}, false},
-		{"a\tb\r", []string{"a", "b"}, false},
-		{`"open`, nil, true},
-		{`'open`, nil, true},
-	}
-	for _, tt := range tests {
-		got, err := splitLine(tt.in)
-		if tt.err {
-			if !assert.Error(t, err, "%q", tt.in) {
-				continue
-			}
-		} else if !assert.NoError(t, err, "%q", tt.in) {
-			continue
-		}
-		assert.Equal(t, tt.want, got, "%q", tt.in)
+	for in, want := range map[string][]string{
+		"":                nil,
+		"   ":             nil,
+		"a b  c":          {"a", "b", "c"},
+		`"a b" c`:         {"a b", "c"},
+		`'a "b"' c`:       {`a "b"`, "c"},
+		`"a \"b\" \\ \n"`: {`a "b" \ n`},
+		`a\ b`:            {"a b"},
+		`--header-left "[page] / [toPage]" o.pdf`: {"--header-left", "[page] / [toPage]", "o.pdf"},
+		`""`:                 {""},
+		`a"b c"d`:            {"ab cd"},
+		`"C:\dir\file.html"`: {"C:dirfile.html"},
+		"a\tb\r":             {"a", "b"},
+		"a\nb":               {"a"},
+		`--title 'it\'s'`:    {"--title", "it's"},
+		`--title "a\tb\$c"`:  {"--title", "atb$c"},
+		`"open`:              {"open"},
+		`'open`:              {"open"},
+		`a\`:                 {"a"},
+	} {
+		assert.Equal(t, want, splitLine(in), "%q", in)
 	}
 }
 

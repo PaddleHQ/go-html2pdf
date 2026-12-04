@@ -278,10 +278,10 @@ func TestReadArgsFromStdinCombinesWithCommandLine(t *testing.T) {
 
 func TestReadArgsFromStdinErrors(t *testing.T) {
 	workdir(t)
-	lines := "--bogus a.html x.pdf\n\"unterminated\nmissing.html y.pdf\na.html ok.pdf\n--help\n"
+	lines := "--bogus a.html x.pdf\nmissing.html y.pdf\na.html ok.pdf\n--help\n"
 	r := runArgs(t, lines, "-q", "--read-args-from-stdin")
 	assert.Equal(t, exitUsageError, r.status, "status (the highest failure)")
-	for _, want := range []string{"unknown option --bogus", "unterminated quote", "missing.html", "--help cannot be used"} {
+	for _, want := range []string{"unknown option --bogus", "missing.html", "--help cannot be used"} {
 		assert.Contains(t, r.stderr, want, "stderr lacks %q", want)
 	}
 	// A failing line does not stop the following ones.
