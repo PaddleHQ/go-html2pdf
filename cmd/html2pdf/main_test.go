@@ -175,7 +175,7 @@ func TestIgnoredFlagsWarnOnStderr(t *testing.T) {
 	r := runArgs(t, "", "--log-level", "warn", "--use-xserver", "--javascript-delay", "500", "--run-script", "x()", "a.html", "--enable-plugins", "out.pdf")
 	require.Equal(t, 0, r.status, "stderr: %s", r.stderr)
 	for _, f := range []string{"--use-xserver", "--javascript-delay", "--run-script", "--enable-plugins"} {
-		assert.Contains(t, r.stderr, "warning: "+f+" is accepted and ignored", "no warning for %s", f)
+		assert.Contains(t, r.stderr, "Warning: "+f+" is accepted and ignored", "no warning for %s", f)
 	}
 	readPDF(t, "out.pdf")
 
