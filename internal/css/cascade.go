@@ -5,6 +5,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 	"github.com/PaddleHQ/go-html2pdf/internal/dom"
 )
 
@@ -138,11 +139,11 @@ func (ix *ruleIndex) appendClassMatches(out []*entry, class string, m *matchCtx,
 		tested = map[string]bool{}
 	}
 	for i := 0; i < len(class); {
-		for i < len(class) && isSpace(class[i]) {
+		for i < len(class) && ascii.IsSpace(class[i]) {
 			i++
 		}
 		start := i
-		for i < len(class) && !isSpace(class[i]) {
+		for i < len(class) && !ascii.IsSpace(class[i]) {
 			i++
 		}
 		name := class[start:i]
@@ -165,13 +166,13 @@ func repeatedClass(tested map[string]bool, before, name string) bool {
 	}
 	for before != "" {
 		j := 0
-		for j < len(before) && !isSpace(before[j]) {
+		for j < len(before) && !ascii.IsSpace(before[j]) {
 			j++
 		}
 		if before[:j] == name {
 			return true
 		}
-		for j < len(before) && isSpace(before[j]) {
+		for j < len(before) && ascii.IsSpace(before[j]) {
 			j++
 		}
 		before = before[j:]
@@ -251,11 +252,11 @@ func NewCascade() *Cascade {
 // HTML white space as dom.Node.HasClass does.
 func eachClass(class string, f func(string)) {
 	for i := 0; i < len(class); {
-		for i < len(class) && isSpace(class[i]) {
+		for i < len(class) && ascii.IsSpace(class[i]) {
 			i++
 		}
 		start := i
-		for i < len(class) && !isSpace(class[i]) {
+		for i < len(class) && !ascii.IsSpace(class[i]) {
 			i++
 		}
 		if i > start {
@@ -382,7 +383,7 @@ func (c *Cascade) Compute(n *dom.Node) map[string]string {
 	}
 	var inline []Declaration
 	if style != "" {
-		inline = ParseInline(style, c.base)
+		inline = ParseDeclarations(style, c.base)
 	}
 	out := make(map[string]string, declCount(ms)+len(hints)+len(inline))
 	apply(out, ms, hints, inline)

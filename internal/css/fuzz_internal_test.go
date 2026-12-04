@@ -64,17 +64,17 @@ func FuzzParseInline(f *testing.F) {
 		f.Add(s)
 	}
 	f.Fuzz(func(_ *testing.T, src string) {
-		ParseInline(src, "")
-		ParseInline(src, "http://x/y/")
+		ParseDeclarations(src, "")
+		ParseDeclarations(src, "http://x/y/")
 		parseSelectorList(src)
 		matchMedia(src, Options{Media: "print", ViewportWidth: 600})
 		MatchMediaAttr(src, Options{ViewportHeight: 600, DeviceWidth: 1366, DeviceHeight: 768})
 		n := dom.NewElement("td")
-		n.SetAttr("style", src)
-		n.SetAttr("width", src)
-		n.SetAttr("bgcolor", src)
-		n.SetAttr("align", src)
-		n.SetAttr("border", src)
+		n.Attrs["style"] = src
+		n.Attrs["width"] = src
+		n.Attrs["bgcolor"] = src
+		n.Attrs["align"] = src
+		n.Attrs["border"] = src
 		NewCascade().Compute(n)
 	})
 }
