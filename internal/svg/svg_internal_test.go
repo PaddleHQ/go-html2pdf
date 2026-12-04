@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/dom"
+	"github.com/PaddleHQ/go-html2pdf/internal/pdf"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -23,7 +24,7 @@ func mustParse(t testing.TB, src string) *Image {
 // the root of the render tree.
 type placed struct {
 	*shapeLeaf
-	ctm     matrix
+	ctm     pdf.Matrix
 	opacity float64
 }
 
@@ -35,9 +36,9 @@ func (l placed) bounds() rect {
 
 func leaves(im *Image) []placed {
 	var out []placed
-	var walk func(n *node, m matrix, op float64)
-	walk = func(n *node, m matrix, op float64) {
-		m = n.m.mul(m)
+	var walk func(n *node, m pdf.Matrix, op float64)
+	walk = func(n *node, m pdf.Matrix, op float64) {
+		m = n.m.Mul(m)
 		op *= n.opacity
 		if s, ok := n.leaf.(*shapeLeaf); ok {
 			out = append(out, placed{s, m, op})
@@ -47,7 +48,7 @@ func leaves(im *Image) []placed {
 		}
 	}
 	if im.root != nil {
-		walk(im.root, identity, 1)
+		walk(im.root, pdf.Identity, 1)
 	}
 	return out
 }
@@ -164,4 +165,19 @@ func TestUnitsAndViewports(t *testing.T) {
 		b := got[i].bounds()
 		assert.True(t, rectNear(b, w), "shape %d: bounds %v, want %v", i, b, w)
 	}
+}
+
+func TestRootRelativeUnits(t *testing.T) {
+	im := mustParse(t, `<svg width="200" height="100" viewBox="0 0 400 200" font-size="20">
+		<g font-size="10"><rect width="2rem" height="1em"/></g>
+		<rect y="50" width="50vw" height="10vh"/></svg>`)
+	ls := leaves(im)
+	require.Len(t, ls, 2)
+	assert.True(t, rectNear(rect{0, 0, 40, 10}, ls[0].bounds()), "rem and em: %+v", ls[0].bounds())
+	// vw and vh are of the 200x100 viewport, taken as user units.
+	assert.True(t, rectNear(rect{0, 50, 100, 10}, ls[1].bounds()), "vw and vh: %+v", ls[1].bounds())
+
+	// rem in the root's own font-size is the initial 16px.
+	im = mustParse(t, `<svg font-size="2rem"><rect width="1rem" height="0.5em"/></svg>`)
+	assert.True(t, rectNear(rect{0, 0, 32, 16}, leaves(im)[0].bounds()), "%+v", leaves(im)[0].bounds())
 }

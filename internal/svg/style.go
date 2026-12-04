@@ -55,6 +55,14 @@ type style struct {
 	strokeWidth                float64
 	visible                    bool
 	fontSize                   float64
+	rootFontSize               float64  // the root element's font size, for rem
+	outer                      viewport // the outermost viewport, for vw and vh
+}
+
+// lengths returns what relative lengths resolve against in an element with
+// style s.
+func (s *style) lengths() lengthBase {
+	return lengthBase{em: s.fontSize, rem: s.rootFontSize, vw: s.outer.w, vh: s.outer.h}
 }
 
 // viewport is the size percentages resolve against.
@@ -74,7 +82,7 @@ func computeStyle(parent *style, p props) *style {
 	s := *parent
 	r := styleReader{p: p}
 
-	r.fontSize(&s.fontSize, parent.fontSize)
+	r.fontSize(&s.fontSize, parent)
 	r.color("color", &s.color)
 	r.paint("fill", &s.fill)
 	r.paint("stroke", &s.stroke)
@@ -111,7 +119,9 @@ func (r *styleReader) get(name string) (string, bool) {
 	return strings.ToLower(v), true
 }
 
-func (r *styleReader) fontSize(dst *float64, parentSize float64) {
+// fontSize sets dst from font-size, where em is the parent's font size.
+func (r *styleReader) fontSize(dst *float64, parent *style) {
+	parentSize := parent.fontSize
 	v, ok := r.get("font-size")
 	if !ok {
 		return
@@ -125,7 +135,7 @@ func (r *styleReader) fontSize(dst *float64, parentSize float64) {
 		*dst = fontSizeKeywords[v]
 	default:
 		if l, ok := parseLength(v); ok && l.v >= 0 {
-			*dst = l.resolve(parentSize, parentSize)
+			*dst = l.resolve(parentSize, parent.lengths())
 		}
 	}
 }

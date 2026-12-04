@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/dom"
+	"github.com/PaddleHQ/go-html2pdf/internal/pdf"
 )
 
 const (
@@ -31,7 +32,7 @@ type clip struct {
 // so drawing is a plain walk. A group has a nil leaf; any other node
 // carries exactly one leaf.
 type node struct {
-	m       matrix // local transform, applied before the parent's
+	m       pdf.Matrix // local transform, applied before the parent's
 	opacity float64
 	clips   []clip
 	kids    []*node
@@ -74,7 +75,7 @@ func (c *compiler) props(n *dom.Node) props {
 }
 
 func (c *compiler) newNode() *node {
-	return &node{m: identity, opacity: 1}
+	return &node{m: pdf.Identity, opacity: 1}
 }
 
 // coord resolves a geometry attribute; ref is what a percentage refers to.
@@ -87,7 +88,7 @@ func coord(n *dom.Node, name string, ref float64, st *style, def float64) float6
 	if !ok {
 		return def
 	}
-	return l.resolve(ref, st.fontSize)
+	return l.resolve(ref, st.lengths())
 }
 
 // skipped lists elements that never render by themselves.
@@ -177,7 +178,7 @@ func (c *compiler) place(out *node, p props, opacity float64) *node {
 		return nil // a singular transform disables rendering
 	}
 	if hasTransform {
-		out.m = out.m.mul(transform)
+		out.m = out.m.Mul(transform)
 	}
 	if opacity != 1 {
 		if out.opacity != 1 {
@@ -190,19 +191,19 @@ func (c *compiler) place(out *node, p props, opacity float64) *node {
 
 // elementTransform parses the transform property. has is false when it is
 // absent, invalid or the identity; ok is false when it is singular.
-func elementTransform(p props) (m matrix, has, ok bool) {
+func elementTransform(p props) (m pdf.Matrix, has, ok bool) {
 	v := p.get("transform")
 	if v == "" {
-		return identity, false, true
+		return pdf.Identity, false, true
 	}
 	m, parsed := parseTransform(v)
 	if !parsed {
-		return identity, false, true
+		return pdf.Identity, false, true
 	}
-	if m.det() == 0 {
-		return identity, false, false
+	if singular(m) {
+		return pdf.Identity, false, false
 	}
-	return m, m != identity, true
+	return m, m != pdf.Identity, true
 }
 
 // wrap returns a new group holding n.
@@ -304,8 +305,8 @@ func (c *compiler) geometry(n *dom.Node, tag string, st *style, vp viewport) pat
 			coord(n, "rx", vp.w, st, 0), coord(n, "ry", vp.h, st, 0))
 	case tagLine:
 		var p path
-		p.moveTo(coord(n, "x1", vp.w, st, 0), coord(n, "y1", vp.h, st, 0))
-		p.lineTo(coord(n, "x2", vp.w, st, 0), coord(n, "y2", vp.h, st, 0))
+		p.MoveTo(coord(n, "x1", vp.w, st, 0), coord(n, "y1", vp.h, st, 0))
+		p.LineTo(coord(n, "x2", vp.w, st, 0), coord(n, "y2", vp.h, st, 0))
 		return p
 	}
 	return nil
@@ -314,8 +315,8 @@ func (c *compiler) geometry(n *dom.Node, tag string, st *style, vp viewport) pat
 // rectGeometry builds a <rect>; a missing or invalid corner radius takes
 // the value of the other one.
 func rectGeometry(n *dom.Node, st *style, vp viewport) path {
-	radX, hasRX := rectRadius(n, "rx", vp.w, st.fontSize)
-	radY, hasRY := rectRadius(n, "ry", vp.h, st.fontSize)
+	radX, hasRX := rectRadius(n, "rx", vp.w, st.lengths())
+	radY, hasRY := rectRadius(n, "ry", vp.h, st.lengths())
 	switch {
 	case hasRX && !hasRY:
 		radY = radX
@@ -327,13 +328,13 @@ func rectGeometry(n *dom.Node, st *style, vp viewport) path {
 }
 
 // rectRadius resolves a non-negative rx or ry attribute.
-func rectRadius(n *dom.Node, name string, ref, em float64) (float64, bool) {
+func rectRadius(n *dom.Node, name string, ref float64, b lengthBase) (float64, bool) {
 	v, has := n.Attrs[name]
 	l, ok := parseLength(v)
 	if !has || !ok || !(l.v >= 0) {
 		return 0, false
 	}
-	return l.resolve(ref, em), true
+	return l.resolve(ref, b), true
 }
 
 func (c *compiler) shape(n *dom.Node, tag string, st *style, vp viewport) *node {
