@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func near(a, b float64) bool { return math.Abs(a-b) <= 1e-6*math.Max(1, math.Abs(b)) }
+func near(a, b float64) bool { return math.Abs(a-b) <= 1e-6*max(1, math.Abs(b)) }
 
 func TestParseNumbers(t *testing.T) {
 	for _, tc := range []struct {
@@ -45,9 +45,10 @@ func TestParseNumbers(t *testing.T) {
 }
 
 func TestParseLength(t *testing.T) {
+	base := lengthBase{em: 10, rem: 16, vw: 300, vh: 400}
 	for _, tc := range []struct {
 		in   string
-		want float64 // resolved with 100% = 200 and 1em = 10
+		want float64 // resolved with 100% = 200 and base
 		ok   bool
 	}{
 		{"10", 10, true},
@@ -60,6 +61,14 @@ func TestParseLength(t *testing.T) {
 		{"50%", 100, true},
 		{"2em", 20, true},
 		{"2ex", 10, true},
+		{"2ch", 10, true},
+		{"2rem", 32, true},
+		{"2REM", 32, true},
+		{"10vw", 30, true},
+		{"10vh", 40, true},
+		{"10vmin", 30, true},
+		{"10vmax", 40, true},
+		{"1q", 96 / 101.6, true},
 		{"1e1", 10, true},
 		{"1E1PX", 10, true},
 		{"-5", -5, true},
@@ -73,7 +82,8 @@ func TestParseLength(t *testing.T) {
 		l, ok := parseLength(tc.in)
 		assert.Equal(t, tc.ok, ok, "parseLength(%q) ok", tc.in)
 		if ok {
-			assert.True(t, near(l.resolve(200, 10), tc.want), "parseLength(%q) = %v, want %v", tc.in, l.resolve(200, 10), tc.want)
+			got := l.resolve(200, base)
+			assert.True(t, near(got, tc.want), "parseLength(%q) = %v, want %v", tc.in, got, tc.want)
 		}
 	}
 }
