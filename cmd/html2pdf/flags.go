@@ -336,7 +336,7 @@ var sections = []section{
 			gOpt(boolF(html2pdf.LowQuality, true)),
 		},
 		{"--manpage", "", "", helpNotSupported, action("manpage")},
-		{"--margin-bottom", "-B", argUnitReal, "Set the page bottom margin", gOpt(strF(html2pdf.MarginBottom))},
+		{"--margin-bottom", "-B", argUnitReal, "Set the page bottom margin (default 10mm)", gOpt(strF(html2pdf.MarginBottom))},
 		{"--margin-left", "-L", argUnitReal, "Set the page left margin (default 10mm)", gOpt(strF(html2pdf.MarginLeft))},
 		{"--margin-right", "-R", argUnitReal, "Set the page right margin (default 10mm)", gOpt(strF(html2pdf.MarginRight))},
 		{"--margin-top", "-T", argUnitReal, "Set the page top margin (default 10mm)", gOpt(strF(html2pdf.MarginTop))},
