@@ -328,6 +328,10 @@ func parseSpread(v string) spread {
 // to.
 const maxSpreadStops = 4096
 
+// maxPeriod bounds the period index a shape may reach, so that it converts
+// to int exactly; beyond it the gradient pads.
+const maxPeriod = 1 << 40
+
 // strokeMargin is how far a stroke in style st reaches beyond the outline,
 // with room for joins and caps.
 func strokeMargin(st *style) float64 {
@@ -384,17 +388,20 @@ func (g *gradient) spread(stops []gradStop, sp spread, area rect) []gradStop {
 // that range.
 func (a *axis) periods(corners [4][2]float64, limit int) (first, last int, ok bool) {
 	dx, dy := a.x2-a.x1, a.y2-a.y1
-	lo, hi := 0.0, 1.0
+	lo, hi := math.Inf(1), math.Inf(-1)
 	for _, p := range corners {
 		t := ((p[0]-a.x1)*dx + (p[1]-a.y1)*dy) / (dx*dx + dy*dy)
 		lo, hi = min(lo, t), max(hi, t)
 	}
-	if !allFinite(lo, hi) {
+	if !allFinite(lo, hi) || max(-lo, hi) > maxPeriod {
 		return 0, 1, false
 	}
-	first, last = int(max(math.Floor(lo), -float64(limit))), int(min(math.Ceil(hi), float64(limit)))
-	for last-first > limit {
-		first, last = min(first+1, 0), max(last-1, 1)
+	// The window covers the shape's own periods, which need not include
+	// period 0; when there are too many, keep the middle ones.
+	first, last = int(math.Floor(lo)), max(int(math.Ceil(hi)), int(math.Floor(lo))+1)
+	if extra := last - first - limit; extra > 0 {
+		first += extra / 2
+		last = first + limit
 	}
 	x1, y1 := a.x1, a.y1
 	*a = axis{x1 + float64(first)*dx, y1 + float64(first)*dy, x1 + float64(last)*dx, y1 + float64(last)*dy}
