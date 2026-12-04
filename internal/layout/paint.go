@@ -30,7 +30,7 @@ const (
 // Deco holds the less common decoration of a rectangle.
 type Deco struct {
 	BW     [4]float64
-	BS     [4]string
+	BS     [4]BorderStyle
 	BC     [4]Color
 	Radius [4]float64
 	Alpha  float64
