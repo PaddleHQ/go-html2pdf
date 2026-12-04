@@ -517,6 +517,13 @@ func (b *bounds) add(x, y float64) {
 
 func (b *bounds) rect() rect { return rect{b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0} }
 
+// bbox returns the bounding box of p; ok is false when p has no points.
+func (p path) bbox() (r rect, ok bool) {
+	var b bounds
+	b.addPath(p, pdf.Identity)
+	return b.rect(), b.ok
+}
+
 // addPath extends b by the exact extent of p mapped through m, including
 // the extrema of curves.
 func (b *bounds) addPath(p path, m pdf.Matrix) {
