@@ -256,7 +256,7 @@ func strokeExtent(l *lineStyle) float64 {
 	if l == nil {
 		return 0
 	}
-	return l.width / 2 * math.Max(l.miterLimit, 1.5)
+	return l.width / 2 * max(l.miterLimit, 1.5)
 }
 
 func (d *drawer) shape(n *shapeLeaf, m pdf.Matrix, opacity float64) {
@@ -266,7 +266,7 @@ func (d *drawer) shape(n *shapeLeaf, m pdf.Matrix, opacity float64) {
 	extent := func() rect {
 		var b bounds
 		b.addPath(n.path, m)
-		pad := strokeExtent(n.line) * math.Max(math.Hypot(m[0], m[1]), math.Hypot(m[2], m[3]))
+		pad := strokeExtent(n.line) * max(math.Hypot(m[0], m[1]), math.Hypot(m[2], m[3]))
 		return rect{b.x0 - pad, b.y0 - pad, b.x1 - b.x0 + 2*pad, b.y1 - b.y0 + 2*pad}
 	}
 	if n.strokeFirst {
