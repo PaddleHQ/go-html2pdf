@@ -181,10 +181,10 @@ func TestSyntheticFont(t *testing.T) {
 func TestSyntheticStyles(t *testing.T) {
 	c := NewEmptyCollection()
 	for _, st := range [][2]bool{{false, false}, {true, false}, {false, true}, {true, true}} {
-		require.NoError(t, c.AddData(testFont(4, "Testy", st[0], st[1]), "", false, false))
+		require.NoError(t, c.AddData(testFont(4, "Testy", st[0], st[1]), "", 400, false))
 	}
 	for _, st := range [][2]bool{{false, false}, {true, false}, {false, true}, {true, true}} {
-		f := c.Match([]string{"nope", "testy"}, st[0], st[1])
+		f := c.Match([]string{"nope", "testy"}, boldWeight(st[0]), st[1])
 		assert.Equal(t, st[0], f.Bold(), "Match(%v) = %s", st, f.PostScriptName())
 		assert.Equal(t, st[1], f.Italic(), "Match(%v) = %s", st, f.PostScriptName())
 		assert.Equal(t, "Testy", f.Family(), "Match(%v) = %s", st, f.PostScriptName())
@@ -194,16 +194,16 @@ func TestSyntheticStyles(t *testing.T) {
 		assert.Same(t, f, c.Fallback('A', st[0], st[1]), "Fallback(%v)", st)
 	}
 	// Explicit family and style override the font's own.
-	require.NoError(t, c.AddData(testFont(4, "Other", false, false), "Custom", true, false))
-	f := c.Match([]string{"custom"}, false, false)
+	require.NoError(t, c.AddData(testFont(4, "Other", false, false), "Custom", 700, false))
+	f := c.Match([]string{"custom"}, 400, false)
 	assert.Equal(t, "Custom", f.Family(), "override")
 	assert.True(t, f.Bold(), "override")
 	// Nothing in the list matches: default to whatever sans-serif exists,
 	// which in an empty collection is the standard Helvetica.
-	assert.Same(t, Standard("Helvetica"), c.Match([]string{"missing"}, false, false))
+	assert.Same(t, Standard("Helvetica"), c.Match([]string{"missing"}, 400, false))
 	assert.Nil(t, c.Fallback(0x4E2D, false, false), "Fallback found a CJK glyph in an empty collection")
 	assert.Same(t, Standard("Helvetica-Bold"), c.Fallback(0x20AC, true, false), "Fallback(€)")
-	assert.Error(t, c.AddData([]byte("not a font at all"), "", false, false), "AddData accepted garbage")
+	assert.Error(t, c.AddData([]byte("not a font at all"), "", 400, false), "AddData accepted garbage")
 }
 
 func TestStandard(t *testing.T) {
@@ -379,7 +379,7 @@ func TestArial(t *testing.T) {
 	needFile(t, arialPath)
 	c := NewEmptyCollection()
 	require.NoError(t, c.AddFile(arialPath))
-	f := c.Match([]string{"arial"}, false, false)
+	f := c.Match([]string{"arial"}, 400, false)
 	require.False(t, f.IsStandard(), "got %q / %q", f.Family(), f.PostScriptName())
 	require.Equal(t, "Arial", f.Family(), "got %q / %q", f.Family(), f.PostScriptName())
 	require.Equal(t, "ArialMT", f.PostScriptName(), "got %q / %q", f.Family(), f.PostScriptName())
@@ -415,36 +415,36 @@ func TestArial(t *testing.T) {
 
 	// Aliases: Helvetica and Liberation Sans resolve to Arial when absent.
 	for _, name := range []string{"Helvetica", "Liberation Sans", "Arimo", "sans-serif", "system-ui", "fantasy", "No Such Font"} {
-		assert.Same(t, f, c.Match([]string{name}, false, false), "Match(%q)", name)
+		assert.Same(t, f, c.Match([]string{name}, 400, false), "Match(%q)", name)
 	}
 	// Only a regular face is present: other styles still resolve to it.
-	assert.Same(t, f, c.Match([]string{"Arial"}, true, true), "Match bold italic")
+	assert.Same(t, f, c.Match([]string{"Arial"}, 700, true), "Match bold italic")
 	assert.Same(t, f, c.Fallback(0x20AC, true, false), "Fallback")
 
 	needFile(t, arialBoldPath)
 	require.NoError(t, c.AddFile(arialBoldPath))
-	b := c.Match([]string{"Arial"}, true, false)
+	b := c.Match([]string{"Arial"}, 700, false)
 	assert.True(t, b.Bold(), "bold match = %s", b.PostScriptName())
 	assert.False(t, b.Italic(), "bold match = %s", b.PostScriptName())
 	assert.Equal(t, "Arial", b.Family(), "bold match = %s", b.PostScriptName())
 	assert.InDelta(t, 556, b.Advance('a'), 0.6, "Arial Bold advance of a")
 	assert.InDelta(t, 611, b.Advance('b'), 0.6, "Arial Bold advance of b")
-	assert.Same(t, f, c.Match([]string{"Arial"}, false, true), "italic request should prefer the regular face over bold")
+	assert.Same(t, f, c.Match([]string{"Arial"}, 400, true), "italic request should prefer the regular face over bold")
 }
 
 func TestTimesNewRoman(t *testing.T) {
 	needFile(t, timesPath)
 	c := NewEmptyCollection()
 	require.NoError(t, c.AddFile(timesPath))
-	f := c.Match([]string{"Times"}, false, false) // alias
+	f := c.Match([]string{"Times"}, 400, false) // alias
 	require.Equal(t, "Times New Roman", f.Family())
 	tr := Standard("Times-Roman")
 	for _, r := range "AaM é€" {
 		assert.True(t, f.Has(r), "Advance(%q)", r)
 		assert.InDelta(t, tr.Advance(r), f.Advance(r), 0.6, "Advance(%q)", r)
 	}
-	assert.Same(t, f, c.Match([]string{"serif"}, false, false), "serif")
-	assert.Same(t, f, c.Match([]string{"Liberation Serif"}, false, false), "alias")
+	assert.Same(t, f, c.Match([]string{"serif"}, 400, false), "serif")
+	assert.Same(t, f, c.Match([]string{"Liberation Serif"}, 400, false), "alias")
 }
 
 func TestSystemCollection(t *testing.T) {
@@ -457,7 +457,7 @@ func TestSystemCollection(t *testing.T) {
 	c := NewCollection()
 	// Whatever is installed, generic families resolve to an embeddable font.
 	for _, g := range []string{"sans-serif", "serif", "monospace", "system-ui", "cursive"} {
-		f := c.Match([]string{g}, false, false)
+		f := c.Match([]string{g}, 400, false)
 		require.NotNil(t, f, "Match(%s)", g)
 		t.Logf("%-10s => %s (%s)", g, f.PostScriptName(), f.Family())
 		if !f.IsStandard() {
@@ -467,30 +467,30 @@ func TestSystemCollection(t *testing.T) {
 	}
 	if _, ok := sys.byFamily["arial"]; ok {
 		for _, st := range [][2]bool{{false, false}, {true, false}, {false, true}, {true, true}} {
-			f := c.Match([]string{"Nonexistent Font", "ARIAL", "serif"}, st[0], st[1])
+			f := c.Match([]string{"Nonexistent Font", "ARIAL", "serif"}, boldWeight(st[0]), st[1])
 			assert.Equal(t, "Arial", f.Family(), "Match(Arial, %v) = %s", st, f.PostScriptName())
 			assert.Equal(t, st[0], f.Bold(), "Match(Arial, %v) = %s", st, f.PostScriptName())
 			assert.Equal(t, st[1], f.Italic(), "Match(Arial, %v) = %s", st, f.PostScriptName())
 		}
-		assert.Equal(t, "Arial-BoldItalicMT", c.Match([]string{"Arial"}, true, true).PostScriptName(), "bold italic")
-		assert.Equal(t, "ArialMT", c.Match([]string{"sans-serif"}, false, false).PostScriptName(), "sans-serif")
-		alias := c.Match([]string{"Liberation Sans"}, true, false)
+		assert.Equal(t, "Arial-BoldItalicMT", c.Match([]string{"Arial"}, 700, true).PostScriptName(), "bold italic")
+		assert.Equal(t, "ArialMT", c.Match([]string{"sans-serif"}, 400, false).PostScriptName(), "sans-serif")
+		alias := c.Match([]string{"Liberation Sans"}, 700, false)
 		assert.Contains(t, []string{"Arial", "Helvetica"}, alias.Family(), "alias = %s", alias.PostScriptName())
 	}
 	if _, ok := sys.byFamily["times new roman"]; ok {
-		f := c.Match([]string{"serif"}, false, true)
+		f := c.Match([]string{"serif"}, 400, true)
 		assert.Equal(t, "Times New Roman", f.Family(), "serif italic = %s", f.PostScriptName())
 		assert.True(t, f.Italic(), "serif italic = %s", f.PostScriptName())
 		assert.False(t, f.Bold(), "serif italic = %s", f.PostScriptName())
 	}
 	if _, ok := sys.byFamily["courier new"]; ok {
-		f := c.Match([]string{"monospace"}, true, false)
+		f := c.Match([]string{"monospace"}, 700, false)
 		assert.Equal(t, "Courier New", f.Family(), "monospace bold = %s", f.PostScriptName())
 		assert.True(t, f.Bold(), "monospace bold = %s", f.PostScriptName())
 	}
 	// Added fonts shadow system fonts of the same family.
-	require.NoError(t, c.AddData(testFont(4, "Arial", false, false), "", false, false))
-	assert.Equal(t, "Arial-Regular", c.Match([]string{"Arial"}, false, false).PostScriptName(), "added font did not shadow the system one")
+	require.NoError(t, c.AddData(testFont(4, "Arial", false, false), "", 400, false))
+	assert.Equal(t, "Arial-Regular", c.Match([]string{"Arial"}, 400, false).PostScriptName(), "added font did not shadow the system one")
 
 	for _, r := range []rune{0x4E2D, 0x3042, 0x416, 0x2603} {
 		start := time.Now()
@@ -604,22 +604,22 @@ func buildSFNT(tables map[string][]byte) []byte {
 
 func TestConcurrentUse(t *testing.T) {
 	c := NewCollection()
-	require.NoError(t, c.AddData(testFont(12, "Testy", false, false), "", false, false))
+	require.NoError(t, c.AddData(testFont(12, "Testy", false, false), "", 400, false))
 	done := make(chan bool)
 	for i := range 8 {
 		go func(i int) {
 			defer func() { done <- true }()
 			for j := range 50 {
-				f := c.Match([]string{"Testy", "sans-serif"}, j%2 == 0, i%2 == 0)
+				f := c.Match([]string{"Testy", "sans-serif"}, boldWeight(j%2 == 0), i%2 == 0)
 				assert.InDelta(t, 600, f.Advance('A'), 1e-9, "Advance")
-				c.Match([]string{"serif"}, false, false).Advance('x')
+				c.Match([]string{"serif"}, 400, false).Advance('x')
 				fb := c.Fallback(0x1F600, false, false)
 				if assert.NotNil(t, fb, "fallback failed") {
 					assert.True(t, fb.Has(0x1F600), "fallback failed")
 				}
 				c.Fallback(rune(0x4E00+j), false, false)
 				if i == 0 && j == 10 {
-					assert.NoError(t, c.AddData(testFont(4, "Late", true, false), "", false, false))
+					assert.NoError(t, c.AddData(testFont(4, "Late", true, false), "", 400, false))
 				}
 			}
 		}(i)
@@ -627,4 +627,12 @@ func TestConcurrentUse(t *testing.T) {
 	for range 8 {
 		<-done
 	}
+}
+
+// boldWeight returns the CSS weight of bold or normal text.
+func boldWeight(bold bool) int {
+	if bold {
+		return 700
+	}
+	return 400
 }
