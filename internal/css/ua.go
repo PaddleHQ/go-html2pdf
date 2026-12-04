@@ -1,9 +1,6 @@
 package css
 
-import (
-	"strings"
-	"sync"
-)
+import "sync"
 
 // uaCSS is the built-in user-agent stylesheet, modeled on WebKit's
 // html.css. Scripting is unavailable, so noscript content is displayed.
@@ -40,7 +37,9 @@ li { display: list-item }
 ul ul, ul ol, ul menu, ul dir, ol ul, ol ol, ol menu, ol dir, menu ul, menu ol, menu menu,
 menu dir, dir ul, dir ol, dir menu, dir dir { margin-top: 0; margin-bottom: 0 }
 ol ul, ul ul, menu ul, dir ul { list-style-type: circle }
-%s { list-style-type: square }
+/* third-level unordered lists use square markers */
+ol ol ul, ol ul ul, ol menu ul, ol dir ul, ul ol ul, ul ul ul, ul menu ul, ul dir ul,
+menu ol ul, menu ul ul, menu menu ul, menu dir ul, dir ol ul, dir ul ul, dir menu ul, dir dir ul { list-style-type: square }
 dd { margin-left: 40px }
 
 cite, em, i, var, dfn { font-style: italic }
@@ -76,41 +75,14 @@ fieldset { margin: 0 2px; padding: 0.35em 0.75em 0.625em; border: 2px solid #c0c
 legend { padding: 0 2px }
 `
 
-var (
-	uaOnce  sync.Once
-	uaSheet *Sheet
-)
-
 // DefaultUA returns the built-in user-agent stylesheet. The sheet is parsed
 // once and shared; it must not be modified.
-func DefaultUA() *Sheet {
-	uaOnce.Do(func() {
-		// Third-level unordered lists use square markers.
-		lists := []string{"ol", "ul", "menu", "dir"}
-		square := make([]string, 0, len(lists)*len(lists))
-		for _, a := range lists {
-			for _, b := range lists {
-				square = append(square, a+" "+b+" ul")
-			}
-		}
-		src := strings.Replace(uaCSS, "%s", strings.Join(square, ", "), 1)
-		uaSheet = Parse(src, Options{Media: mediaScreen})
-	})
-	return uaSheet
-}
-
-var (
-	quirksOnce  sync.Once
-	quirksSheet *Sheet
-)
+var DefaultUA = sync.OnceValue(func() *Sheet { return Parse(uaCSS, Options{Media: mediaScreen}) })
 
 // QuirksUA returns the user-agent rules WebKit adds in quirks mode (see
 // dom.Node.Quirks), from its quirks.css: tables do not inherit font
 // settings. Add it after DefaultUA, as OriginUA, for a quirks document.
-func QuirksUA() *Sheet {
-	quirksOnce.Do(func() {
-		quirksSheet = Parse(`table { white-space: normal; line-height: normal; font-weight: normal;
-			font-size: medium; font-variant: normal; font-style: normal }`, Options{Media: mediaScreen})
-	})
-	return quirksSheet
-}
+var QuirksUA = sync.OnceValue(func() *Sheet {
+	return Parse(`table { white-space: normal; line-height: normal; font-weight: normal;
+		font-size: medium; font-variant: normal; font-style: normal }`, Options{Media: mediaScreen})
+})
