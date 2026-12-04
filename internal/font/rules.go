@@ -75,8 +75,10 @@ type ruleFace struct {
 	ascii  [2]uint64 // which of U+0000 to U+007F the ranges cover
 	url    string    // of the first source
 
-	once    sync.Once
-	loaded  atomic.Bool // once has run
+	once sync.Once
+	// loaded is set when once has run, so that Pending and peeking finds
+	// can ask without blocking on a load in progress.
+	loaded  atomic.Bool
 	sources []Source
 	face    *Face
 }
