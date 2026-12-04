@@ -317,7 +317,17 @@ func (ss *siblingScans) put(keys []siblingScanKey, r matchResult) {
 // attributes are resolved.
 func (c *Cascade) SetBaseURL(base string) {
 	c.base = base
+	c.reset()
+}
+
+// reset drops everything memoized: the results, and the per-element
+// ancestor filters, class sets and sibling scans, which would otherwise pin
+// every element ever computed for the life of the cascade.
+func (c *Cascade) reset() {
 	c.results.reset()
+	c.bits = nil
+	c.main.sets.m = nil
+	c.main.sibs.m = nil
 }
 
 // Add appends a sheet with the given origin. The order of Add calls is the
@@ -345,7 +355,7 @@ func (c *Cascade) Add(s *Sheet, o Origin) {
 		}
 		c.order++
 	}
-	c.results.reset()
+	c.reset()
 }
 
 // Compute returns the cascaded value of every longhand property declared
