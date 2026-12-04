@@ -2,6 +2,7 @@ package html2pdf
 
 import (
 	"fmt"
+	"net/url"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/css"
 	"github.com/PaddleHQ/go-html2pdf/internal/font"
@@ -79,4 +80,15 @@ func (r *run) ownFonts(ld *loader) *font.Collection {
 	c := r.newFonts()
 	r.objFonts[ld] = c
 	return c
+}
+
+// checkPreload checks the arguments of PreloadFont.
+func checkPreload(rawURL string, data []byte) error {
+	if u, err := url.Parse(rawURL); err != nil || !u.IsAbs() {
+		return fmt.Errorf("%w %q", errRelativeURL, rawURL)
+	}
+	if !font.IsFont(data) {
+		return fmt.Errorf("%w for %s", errNotFont, rawURL)
+	}
+	return nil
 }

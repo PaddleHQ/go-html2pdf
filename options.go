@@ -827,8 +827,14 @@ func FileSystem(fsys fs.FS) PageOption { return func(p *pageOptions) { p.FS = fs
 // AddFont, which makes a font available under its own family name to any
 // font-family, PreloadFont only answers a document's own @font-face rules.
 // It can be given more than once; data must not be modified afterwards.
+// A url that is not absolute, or data that does not start like a font file,
+// is an invalid option; the font is decoded only when a document uses it.
 func PreloadFont(url string, data []byte) PageOption {
-	return func(p *pageOptions) { p.Preload = append(p.Preload, preloadedFont{url, data}) }
+	err := checkPreload(url, data)
+	return func(p *pageOptions) {
+		p.Preload = append(p.Preload, preloadedFont{url, data})
+		p.fail("PreloadFont", err)
+	}
 }
 
 type preloadedFont struct {

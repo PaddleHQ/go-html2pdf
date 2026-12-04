@@ -31,6 +31,8 @@ var (
 	errUnknownErrorHandler = errors.New("unknown error handling")
 	errOutOfRange          = errors.New("out of range")
 	errUnknownEncoding     = errors.New("unknown encoding")
+	errRelativeURL         = errors.New("not an absolute URL")
+	errNotFont             = errors.New("data is not a TrueType, OpenType, WOFF or WOFF2 font")
 )
 
 // optionError reports the invalid value of the option name.
