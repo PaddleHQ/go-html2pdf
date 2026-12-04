@@ -99,14 +99,20 @@ func parsePlainPaint(s string) (paintSpec, bool) {
 	return paintSpec{}, false
 }
 
+// textAnchor is a text-anchor value.
+type textAnchor uint8
+
 const (
-	anchorStart = iota
+	anchorStart textAnchor = iota
 	anchorMiddle
 	anchorEnd
 )
 
+// baseline is a dominant-baseline or alignment-baseline value.
+type baseline uint8
+
 const (
-	baselineAlphabetic = iota
+	baselineAlphabetic baseline = iota
 	baselineMiddle
 	baselineCentral
 	baselineHanging
@@ -137,8 +143,8 @@ type style struct {
 	rootNext      bool     // the element computed next is the root
 	weight        int
 	italic        bool
-	anchor        int
-	baseline      int
+	anchor        textAnchor
+	baseline      baseline
 	letterSpacing float64
 	preserveSpace bool
 	rtl           bool // the direction property is rtl
@@ -208,9 +214,9 @@ var (
 		"miter": pdf.JoinMiter, "miter-clip": pdf.JoinMiter, "arcs": pdf.JoinMiter, "round": pdf.JoinRound, "bevel": pdf.JoinBevel,
 	}
 
-	textAnchors = map[string]int{"start": anchorStart, "middle": anchorMiddle, "end": anchorEnd}
+	textAnchors = map[string]textAnchor{"start": anchorStart, "middle": anchorMiddle, "end": anchorEnd}
 
-	baselines = map[string]int{
+	baselines = map[string]baseline{
 		"auto": baselineAlphabetic, "alphabetic": baselineAlphabetic, "baseline": baselineAlphabetic,
 		"middle":  baselineMiddle,
 		"central": baselineCentral,
