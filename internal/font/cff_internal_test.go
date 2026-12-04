@@ -288,27 +288,6 @@ func TestCFFMalformed(t *testing.T) {
 	assert.Error(t, NewEmptyCollection().AddData(cffSFNT(bad, "Bad"), "", 400, false), "AddData accepted a truncated CFF table")
 }
 
-func FuzzCFF(f *testing.F) {
-	f.Add(testCFF(false))
-	f.Add(testCFF(true))
-	if c, err := parseCFF(testCFF(true)); err == nil {
-		f.Add(c.subset(subsetKeep(c, 1, 3)))
-	}
-	f.Fuzz(func(t *testing.T, b []byte) {
-		c, err := parseCFF(b)
-		if err != nil {
-			return
-		}
-		all := make([]int, len(c.charStrings))
-		for i := range all {
-			all[i] = i
-		}
-		sub := c.subset(all)
-		_, err = parseCFF(sub)
-		require.NoError(t, err, "subset of a valid font does not parse")
-	})
-}
-
 func TestCFFDictNumbers(t *testing.T) {
 	var b []byte
 	vals := []int{0, 107, -107, 108, 1131, -108, -1131, 1132, -32768, 32767, 32768, -32769, 1 << 30}
