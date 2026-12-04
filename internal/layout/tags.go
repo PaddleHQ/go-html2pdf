@@ -165,7 +165,7 @@ func tagAttr(n *dom.Node, k string) string { return strings.TrimSpace(n.Attr(k))
 // it sets fl.artifact for a decorative image.
 func (w *tagWalker) roleType(b, pb *Box, ptype pdf.StructType, fl *tagFlags, t *Tag) {
 	n := b.Node
-	role := strings.ToLower(tagAttr(n, "role"))
+	role := ascii.ToLower(tagAttr(n, "role"))
 	presentation := role == "presentation" || role == "none"
 	tag := n.Tag
 	switch {
@@ -331,7 +331,7 @@ func (w *tagWalker) cellType(b, pb *Box, t *Tag) pdf.StructType {
 	if tag == "td" {
 		return pdf.StructTD
 	}
-	switch strings.ToLower(tagAttr(b.Node, "scope")) {
+	switch ascii.ToLower(tagAttr(b.Node, "scope")) {
 	case "col", "colgroup":
 		t.Scope = pdf.ScopeColumn
 	case "row", "rowgroup":
