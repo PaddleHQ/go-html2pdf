@@ -903,7 +903,7 @@ func (c *compiler) image(n *dom.Node, st *style, vp viewport) *node {
 	if box.empty() {
 		return nil
 	}
-	a := parseAspect(n.Attrs["preserveaspectratio"])
+	a := parseAspect(n.Attr("preserveaspectratio"))
 	m := viewBoxMatrix(src.natural, a, box)
 
 	out := c.newNode()
@@ -991,11 +991,11 @@ func (c *compiler) imageSource(data []byte, ref string) (natural rect, sub *Imag
 // follows from the other one and the image's aspect ratio.
 func imageBox(n *dom.Node, st *style, vp viewport, natural rect) rect {
 	box := rect{x: coord(n, "x", vp.w, st, 0), y: coord(n, "y", vp.h, st, 0), w: -1, h: -1}
-	if l, ok := parseLength(n.Attrs["width"]); ok {
-		box.w = l.resolve(vp.w, st.fontSize)
+	if l, ok := parseLength(n.Attr("width")); ok {
+		box.w = l.resolve(vp.w, st.lengths())
 	}
-	if l, ok := parseLength(n.Attrs["height"]); ok {
-		box.h = l.resolve(vp.h, st.fontSize)
+	if l, ok := parseLength(n.Attr("height")); ok {
+		box.h = l.resolve(vp.h, st.lengths())
 	}
 	switch {
 	case box.w < 0 && box.h < 0:
@@ -1011,9 +1011,9 @@ func imageBox(n *dom.Node, st *style, vp viewport, natural rect) rect {
 // svgImage places the render tree of an SVG image, whose natural size is
 // mapped through m, into out. The tree is shared by every instance, which
 // each draw it, so an instance after the first is charged its cost again.
-func (c *compiler) svgImage(out *node, sub *Image, natural rect, m matrix, fresh bool) {
+func (c *compiler) svgImage(out *node, sub *Image, natural rect, m pdf.Matrix, fresh bool) {
 	inner := c.newNode()
-	inner.m = viewBoxMatrix(sub.viewBox, sub.aspect, natural).mul(m)
+	inner.m = viewBoxMatrix(sub.viewBox, sub.aspect, natural).Mul(m)
 	if sub.clip {
 		out.clips = append(out.clips, clip{p: rectPath(0, 0, natural.w, natural.h, 0, 0).transform(m)})
 	}

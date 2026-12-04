@@ -49,7 +49,7 @@ func TestImageRegisteredOncePerDraw(t *testing.T) {
 	doc.SetCompression(false)
 	pg := doc.AddPage(100, 100)
 	d := &drawer{doc: doc, pg: pg}
-	d.node(im.root, identity, 1, 0)
+	d.node(im.root, pdf.Identity, 1, 0)
 	assert.Len(t, d.images, 1, "images registered by one draw of 1024 instances")
 	assert.Greater(t, len(allLeaves(im)), 1000, "instances")
 }
@@ -73,9 +73,7 @@ func TestImageRegisteredOncePerDocument(t *testing.T) {
 }
 
 func TestNestedImagesShareTheBudget(t *testing.T) {
-	old := maxWork
-	maxWork = 8000
-	t.Cleanup(func() { maxWork = old })
+	const maxWork = 8000
 	long := "<path d='M0 0" + strings.Repeat(" L1 1", 5000) + "'/>"
 	doc := func(next string) string {
 		img := ""
@@ -85,6 +83,7 @@ func TestNestedImagesShareTheBudget(t *testing.T) {
 		return "<svg width='10' height='10'>" + long + img + "</svg>"
 	}
 	o := testOptions
+	o.maxWork = maxWork
 	o.LoadImage = func(ref ImageRef) ([]byte, error) {
 		switch ref.Href {
 		case "l1.svg":
