@@ -14,7 +14,7 @@ func findID(t *testing.T, doc *dom.Node, id string) *dom.Node {
 	t.Helper()
 	var found *dom.Node
 	doc.Walk(func(n *dom.Node) bool {
-		if found == nil && n.Type == dom.ElementNode && n.ID() == id {
+		if found == nil && n.Type == dom.ElementNode && n.Attr("id") == id {
 			found = n
 		}
 		return found == nil
