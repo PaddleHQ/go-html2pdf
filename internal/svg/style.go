@@ -179,15 +179,22 @@ type styleReader struct {
 	changed bool
 }
 
-// get returns a property's value, lower-cased, unless it is unset or
+// raw returns a property's value as written, unless it is unset or
 // inherit.
-func (r *styleReader) get(name string) (string, bool) {
+func (r *styleReader) raw(name string) (string, bool) {
 	v := r.p.get(name)
-	if v == "" || v == "inherit" {
+	if v == "" || ascii.ToLower(v) == "inherit" {
 		return "", false
 	}
 	r.changed = true
-	return ascii.ToLower(v), true
+	return v, true
+}
+
+// get returns a property's value, lower-cased, unless it is unset or
+// inherit.
+func (r *styleReader) get(name string) (string, bool) {
+	v, ok := r.raw(name)
+	return ascii.ToLower(v), ok
 }
 
 // fontSize sets dst from font-size, where em is the parent's font size.
@@ -233,8 +240,8 @@ func (r *styleReader) color(name string, dst *css.Color) {
 // paint sets dst from a fill or stroke property, parsed with its case
 // preserved because it can hold a url(#id) reference.
 func (r *styleReader) paint(name string, dst *paintSpec) {
-	if _, ok := r.get(name); ok {
-		if ps, ok := parsePaint(r.p.get(name)); ok {
+	if v, ok := r.raw(name); ok {
+		if ps, ok := parsePaint(v); ok {
 			*dst = ps
 		}
 	}
