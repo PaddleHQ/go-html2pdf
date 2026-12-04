@@ -50,7 +50,7 @@ func TestTimeout(t *testing.T) {
 	}{
 		{nil, 30 * time.Second},
 		{[]PageOption{Timeout(time.Minute)}, time.Minute},
-		{[]PageOption{Timeout(0)}, 0},
+		{[]PageOption{Timeout(time.Minute), Timeout(0)}, 30 * time.Second},
 		{[]PageOption{Timeout(-time.Second)}, 0},
 	} {
 		var o pageOptions
