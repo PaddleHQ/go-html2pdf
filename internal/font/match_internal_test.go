@@ -58,9 +58,9 @@ func TestInstalledNamedWeights(t *testing.T) {
 func TestSystemFontsAreInjected(t *testing.T) {
 	c := &Collection{system: systemWith(fakeFace("Times New Roman", "Regular", 400))}
 	for _, generic := range []string{"serif", "ui-serif"} {
-		assert.Equal(t, "Times New Roman", c.Match([]string{generic}, false, false).Family(), generic)
+		assert.Equal(t, "Times New Roman", c.Match([]string{generic}, 400, false).Family(), generic)
 	}
-	assert.Equal(t, "Times-Roman", NewEmptyCollection().Match([]string{"ui-serif"}, false, false).PostScriptName())
+	assert.Equal(t, "Times-Roman", NewEmptyCollection().Match([]string{"ui-serif"}, 400, false).PostScriptName())
 }
 
 // requireReadable fails unless the face's font data still parses.
@@ -76,16 +76,16 @@ func requireReadable(t *testing.T, f *Face) {
 func TestAddDataKeepsACopy(t *testing.T) {
 	buf := testFont(4, "Owned", false, false)
 	c := NewEmptyCollection()
-	require.NoError(t, c.AddData(buf, "", false, false))
+	require.NoError(t, c.AddData(buf, "", 400, false))
 	other := testFont(4, "Inner", false, false)
-	require.NoError(t, c.AddData(other, "Declared", false, false))
+	require.NoError(t, c.AddData(other, "Declared", 400, false))
 	clear(buf)
 	clear(other)
 
-	owned := c.Match([]string{"Owned"}, false, false)
+	owned := c.Match([]string{"Owned"}, 400, false)
 	require.Equal(t, "Owned", owned.Family())
 	requireReadable(t, owned)
-	declared := c.Match([]string{"Declared"}, false, false)
+	declared := c.Match([]string{"Declared"}, 400, false)
 	require.Equal(t, "Declared", declared.Family())
 	requireReadable(t, declared)
 }
@@ -109,14 +109,14 @@ func TestStaleDecisionIsNotCached(t *testing.T) {
 	gen := c.gen
 	c.mu.RUnlock()
 
-	require.NoError(t, c.AddData(testFont(4, "Late", false, false), "", false, false))
+	require.NoError(t, c.AddData(testFont(4, "Late", false, false), "", 400, false))
 	k := candKey{name: "late", weight: 400}
 	c.storeCands(k, nil, gen)
 	c.mu.RLock()
 	_, ok := c.cands[k]
 	c.mu.RUnlock()
 	assert.False(t, ok, "a decision computed before the add must not be cached")
-	assert.Equal(t, "Late", c.Match([]string{"Late"}, false, false).Family())
+	assert.Equal(t, "Late", c.Match([]string{"Late"}, 400, false).Family())
 
 	c.mu.RLock()
 	gen = c.gen
