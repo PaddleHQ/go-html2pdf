@@ -2,6 +2,8 @@
 // a simple Arabic contextual shaper for renderers without OpenType shaping.
 package bidi
 
+//go:generate go run gen.go -o tables.go
+
 import (
 	"slices"
 	"unicode/utf8"
