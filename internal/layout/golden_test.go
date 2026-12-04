@@ -2,6 +2,7 @@ package layout_test
 
 import (
 	"encoding/base64"
+	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -33,10 +34,12 @@ import (
 //
 // After an intended layout change, regenerate the files with
 //
-//	go test . ./internal/layout -run Golden -update
+//	go test ./internal/layout -run Golden -update
 //
 // and review the diff of testdata/golden.
 var goldenCfgRE = regexp.MustCompile(`^\s*<!--\s*golden:([^>]*)-->`)
+
+var update = flag.Bool("update", false, "rewrite the golden files under testdata/golden (also enabled by UPDATE_GOLDEN=1)")
 
 func TestGoldenLayout(t *testing.T) {
 	root := golden.Root(t)
@@ -67,7 +70,7 @@ func TestGoldenLayout(t *testing.T) {
 			res := goldenLayout(src, width, pageH)
 			header := fmt.Sprintf("# %s: width=%s page=%s height=%s overflow=%s background=%s\n",
 				name, golden.Num(width), golden.Num(pageH), golden.Num(res.Height), golden.Num(res.Overflow), golden.Hex(res.Background))
-			golden.Compare(t, name, golden.Dump(header, golden.Paginate(res, pageH)))
+			golden.Compare(t, name, golden.Dump(header, golden.Paginate(res, pageH)), *update)
 		})
 	}
 }
