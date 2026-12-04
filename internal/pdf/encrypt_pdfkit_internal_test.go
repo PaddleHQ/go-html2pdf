@@ -93,7 +93,7 @@ func TestPDFKitEncryption(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			d := secureDoc(t)
-			d.SetEncryption(&c.enc)
+			require.NoError(t, d.SetEncryption(&c.enc))
 			out := runPDFKit(t, pdfKitUnlockScript, render(t, d), "wrong", c.enc.UserPassword, c.enc.OwnerPassword)
 			sections := strings.Split(out, "[")
 			require.Len(t, sections, 4, "unexpected output:\n%s", out)

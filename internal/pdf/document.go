@@ -61,7 +61,7 @@ type Document struct {
 	fieldNames map[string]bool
 	meta       metaState
 
-	encryption *Encryption // see SetEncryption
+	encryption *encryption // see SetEncryption
 
 	written bool
 }
@@ -228,19 +228,12 @@ func (d *Document) WriteTo(out io.Writer) (int64, error) {
 	if err := d.PDFAProblem(); err != nil {
 		return 0, err // self-contained: "pdf: PDF/A …"
 	}
-	if d.encryption != nil {
-		if err := CheckEncryption(d.encryption); err != nil {
-			return 0, fmt.Errorf("pdf: %w", err)
-		}
-	}
 	d.written = true
 
 	sum := md5.New() //nolint:gosec // trailer /ID digest, ISO 32000-1 14.4; changing it would change the output
 	w := &pdfWriter{w: bufio.NewWriterSize(out, 64<<10), sum: sum, compress: d.compress}
 	w.xref = make([]xrefEntry, pagesObj+1)
-	if err := w.setup(d); err != nil {
-		return 0, err
-	}
+	w.setup(d)
 	w.printf("%%PDF-%s\n%%\xE2\xE3\xCF\xD3\n", d.headerVersion())
 
 	catalogID, pagesID := catalogObj, pagesObj
