@@ -159,3 +159,16 @@ func TestFooterStylesLoadOnce(t *testing.T) {
 	}
 	assert.Equal(t, 1, n, "warnings")
 }
+
+// An image that does not decode is logged with the decoder's error alone,
+// without internal/pdf's "pdf: image: " prefix.
+func TestUndecodableImageWarning(t *testing.T) {
+	var h recorder
+	d := New(Logger(slog.New(&h)))
+	d.AddHTML(`<img src="data:image/png;base64,bm90IGFuIGltYWdl">`)
+	render(t, d)
+
+	_, attrs, ok := h.find("failed to load resource")
+	require.True(t, ok, "no warning")
+	assert.Equal(t, "image: unknown format", attrs[logError])
+}
