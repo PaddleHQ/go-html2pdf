@@ -36,7 +36,7 @@ var quirksPublicPrefixes = []string{
 func doctypeQuirks(d string) bool {
 	d = trimSpace(ascii.ToLower(d))
 	name, rest := d, ""
-	if i := strings.IndexFunc(d, isSpaceRune); i >= 0 {
+	if i := strings.IndexFunc(d, ascii.IsSpaceRune); i >= 0 {
 		name, rest = d[:i], d[i:]
 	}
 	if name != "html" {
@@ -104,4 +104,4 @@ func quotedID(s string) (id, rest string, ok bool) {
 }
 
 // trimSpace removes leading ASCII white space.
-func trimSpace(s string) string { return strings.TrimLeftFunc(s, isSpaceRune) }
+func trimSpace(s string) string { return strings.TrimLeftFunc(s, ascii.IsSpaceRune) }
