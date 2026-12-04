@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -307,6 +308,22 @@ func TestQuirksClassSelectors(t *testing.T) {
 		d.AddHTML(doctype + body)
 		assert.Equal(t, want, render(t, d).objs[0].pages, doctype)
 	}
+}
+
+// Writing one Document from several goroutines leaves its options as they
+// were; run with -race.
+func TestConcurrentWrites(t *testing.T) {
+	d := New()
+	d.AddHTML("<p>x</p>", DefaultHeader(true))
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			_, err := d.Bytes()
+			assert.NoError(t, err)
+		})
+	}
+	wg.Wait()
+	assert.Equal(t, headerFooter{}, d.objects[0].opts.Header, "DefaultHeader changed the options")
 }
 
 // Qt keeps the paper rectangle in whole points, so wkhtmltopdf writes A4 as
