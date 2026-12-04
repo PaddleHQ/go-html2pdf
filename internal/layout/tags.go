@@ -495,7 +495,7 @@ func (p *Painter) mark(it *Item) {
 // actualText returns the /ActualText of a tagged item: the logical order
 // of right-to-left text, which is stored in visual order.
 func actualText(it *Item, e *pdf.StructElem) string {
-	if e != nil && it.Kind == IText && it.Level == 1 {
+	if e != nil && it.Kind == IText && it.RTL {
 		return logicalText(it.Text)
 	}
 	return ""
@@ -540,7 +540,7 @@ func artifactDrawn(it *Item) bool {
 // e is nil.
 func (p *Painter) beginMark(it *Item, e *pdf.StructElem, actual string) {
 	if e == nil {
-		p.Page.BeginArtifact("")
+		p.Page.BeginArtifact(pdf.ArtifactPlain)
 	} else {
 		p.Page.BeginTagged(e, actual)
 		if it.Kind == IImage {
