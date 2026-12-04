@@ -21,7 +21,7 @@ func cffFixture(t *testing.T, name, family string) *font.Face {
 	t.Helper()
 	c := font.NewEmptyCollection()
 	require.NoError(t, c.AddFile(filepath.Join("..", "font", "testdata", name)))
-	f := c.Match([]string{family}, false, false)
+	f := c.Match([]string{family}, 400, false)
 	require.False(t, f.IsStandard(), "%s did not load as a CFF face", name)
 	require.Equal(t, font.OutlineCFF, f.Outlines(), "%s did not load as a CFF face", name)
 	return f
@@ -100,7 +100,7 @@ func TestCFFPDFKit(t *testing.T) {
 		{[]string{"Apple SD Gothic Neo", "Noto Sans CJK KR", "Source Han Sans KR"}, "한국어 텍스트"},
 	} {
 		for _, fam := range c.families {
-			f := sys.Match([]string{fam}, false, false)
+			f := sys.Match([]string{fam}, 400, false)
 			if strings.EqualFold(f.Family(), fam) && f.Outlines() == font.OutlineCFF && allIn(f, c.text) {
 				draw(f, c.text)
 				break

@@ -227,8 +227,8 @@ func transparentGIF(t testing.TB) []byte {
 
 // sansFace returns an embeddable sans-serif face, or nil when the machine
 // has no usable fonts.
-func sansFace(bold, italic bool) *font.Face {
-	f := font.NewCollection().Match([]string{"Arial", "sans-serif"}, bold, italic)
+func sansFace(weight int, italic bool) *font.Face {
+	f := font.NewCollection().Match([]string{"Arial", "sans-serif"}, weight, italic)
 	if f.IsStandard() {
 		return nil
 	}
@@ -239,7 +239,7 @@ func TestAstralToUnicode(t *testing.T) {
 	var face *font.Face
 	var r rune
 	for _, c := range []rune{0x1D11E, 0x1F600, 0x10330, 0x20000, 0x1F0A1} {
-		if f := font.NewCollection().Fallback(c, false, false); f != nil && !f.IsStandard() {
+		if f := font.NewCollection().Fallback(c, 400, false); f != nil && !f.IsStandard() {
 			face, r = f, c
 			break
 		}
