@@ -316,15 +316,16 @@ func (f *fontRes) toUnicode(gids []int) []byte {
 		"/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n" +
 		"/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n" +
 		"1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n")
+	var line []byte
 	for i := 0; i < len(gids); i += 100 {
 		chunk := gids[i:min(i+100, len(gids))]
 		fmt.Fprintf(&b, "%d beginbfchar\n", len(chunk))
 		for _, g := range chunk {
-			fmt.Fprintf(&b, "<%04X> <", g)
+			line := append(appendHex4(append(line[:0], '<'), uint16(g)), "> <"...)
 			for _, u := range utf16.Encode([]rune{f.used[uint16(g)]}) {
-				fmt.Fprintf(&b, "%04X", u)
+				line = appendHex4(line, u)
 			}
-			b.WriteString(">\n")
+			b.Write(append(line, ">\n"...))
 		}
 		b.WriteString("endbfchar\n")
 	}
