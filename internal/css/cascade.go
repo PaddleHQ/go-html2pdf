@@ -231,12 +231,12 @@ func NewCascade() *Cascade {
 }
 
 // manyClassBytes is the length of class attribute above which class
-// selectors are tested against a memoised set of the names rather than by
+// selectors are tested against a memoized set of the names rather than by
 // scanning the attribute, which would make an element with K classes
 // tested by R class rules cost K×R.
 const manyClassBytes = 256
 
-// classSets memoises the class names of elements with long class lists.
+// classSets memoizes the class names of elements with long class lists.
 type classSets struct {
 	m map[*dom.Node]map[string]struct{}
 }
@@ -257,7 +257,7 @@ func (cs *classSets) of(n *dom.Node) map[string]struct{} {
 	return set
 }
 
-// siblingScans memoises the result of matching the compounds left of a "~"
+// siblingScans memoizes the result of matching the compounds left of a "~"
 // combinator against an element and its earlier siblings (see
 // matchCtx.siblingScan). The result does not depend on the subject, so
 // each sibling is scanned once per rule instead of once per later sibling.
