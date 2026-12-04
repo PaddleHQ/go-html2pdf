@@ -70,7 +70,7 @@ func TestOverflowClip(t *testing.T) {
 	assert.InDelta(t, 110, c.W, 1e-9, "clip w, want the padding box")
 	assert.InDelta(t, 50, c.H, 1e-9, "clip h, want the padding box")
 	require.NotNil(t, c.Deco, "clip deco")
-	assert.Equal(t, [4]float64{8, 8, 8, 8}, c.Deco.Radius, "clip deco, want inner radii 8")
+	assert.Equal(t, circular(8), c.Deco.Radius, "clip deco, want inner radii 8")
 	// clipped content neither widens nor lengthens the document
 	assert.LessOrEqual(t, r.Overflow, 400.0, "overflow: clipped content counted")
 	assert.LessOrEqual(t, r.Height, 74.0, "height: clipped content counted")
@@ -184,4 +184,19 @@ func TestPagerPlace(t *testing.T) {
 		assert.Equal(t, want[p], got, "page %d", p)
 	}
 	assert.Equal(t, 0, NewPager(1, 0).PageOf(5000), "pageH 0 puts everything on one page")
+}
+
+func TestOverflowClipInnerRadiiPerAxis(t *testing.T) {
+	clip := func(radius string) [4][2]float64 {
+		r := run(t, reset+`<div style="overflow:hidden;width:100px;height:40px;border:solid;border-width:2px 6px;border-radius:`+
+			radius+`"><div style="height:100px;background:red">x</div></div>`, 400, 0)
+		c := clipItems(r)
+		require.Len(t, c, 1, radius)
+		require.NotNil(t, c[0].Deco, radius)
+		return c[0].Deco.Radius
+	}
+	// horizontal radii lose the left and right borders, vertical ones the top and bottom
+	assert.Equal(t, [2]float64{4, 8}, clip("10px")[0], "10px")
+	// percentages resolve against the 112 × 44 border box
+	assert.Equal(t, [2]float64{50, 20}, clip("50%")[2], "50%")
 }

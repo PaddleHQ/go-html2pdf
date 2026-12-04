@@ -23,18 +23,19 @@ func (c *ctx) clips(b *Box) bool {
 }
 
 // clip completes the clip of a box: the IClipPush placeholder at idx gets
-// the padding box (x, y, w, h), rounded by the inner border radii, and an
-// IClipPop ends it.
+// the padding box (x, y, w, h), rounded by the inner border radii (each
+// outer radius less the border width on its axis), and an IClipPop ends it.
 func (c *ctx) clip(idx int, b *Box, x, y, w, h float64) {
 	st := b.St
 	it := Item{Kind: IClipPush, X: x, Y: y, W: w, H: h}
-	if st.Radius != [4]float64{} {
-		r, bw := st.Radius, st.BorderW
-		adj := [4][2]int{{top, left}, {top, right}, {bottom, right}, {bottom, left}}
+	if st.rounded() {
+		bw := st.BorderW
+		r := st.radii(w+bw[left]+bw[right], h+bw[top]+bw[bottom])
+		adj := [4][2]int{{left, top}, {right, top}, {right, bottom}, {left, bottom}}
 		for i := range r {
-			r[i] = max(r[i]-max(bw[adj[i][0]], bw[adj[i][1]]), 0)
+			r[i] = [2]float64{max(r[i][0]-bw[adj[i][0]], 0), max(r[i][1]-bw[adj[i][1]], 0)}
 		}
-		if r != [4]float64{} {
+		if r != [4][2]float64{} {
 			it.Deco = &Deco{Radius: r}
 		}
 	}
