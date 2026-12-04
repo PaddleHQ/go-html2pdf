@@ -250,7 +250,7 @@ func (c *ctx) buildTag(b *Box, ps *Style, env *buildEnv) (*Box, bool) {
 func (c *ctx) buildEmbedded(b *Box, ps *Style, vars *varEnv) *Box {
 	n, st := b.Node, b.St
 	if n.Tag == elemSVG && c.cfg.InlineSVG != nil {
-		if key, w, h, ok := c.cfg.InlineSVG(n, svgInherited(ps, vars)); ok && w > 0 && h > 0 {
+		if key, w, h, ok := c.cfg.InlineSVG(n, svgInherited(ps, vars), c.remSize); ok && w > 0 && h > 0 {
 			b.Kind, b.Src, b.IW, b.IH = KImage, key, w, h
 			return b
 		}
