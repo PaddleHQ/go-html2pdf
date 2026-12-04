@@ -9,6 +9,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -76,7 +77,7 @@ func emit(w io.Writer, format string, args ...any) {
 }
 
 func (e *env) usageFailure(err error) int {
-	emit(e.stderr, "html2pdf: %v\nTry 'html2pdf --help' for more information.\n", err)
+	emit(e.stderr, "html2pdf: %s\nTry 'html2pdf --help' for more information.\n", errorText(err))
 	return exitUsageError
 }
 
@@ -153,8 +154,7 @@ func (e *env) convert(ctx context.Context, j *job) int {
 	}
 	d, err := e.document(j, log)
 	if err != nil {
-		emit(e.stderr, "html2pdf: %v\n", err)
-		return exitError
+		return e.failure(err)
 	}
 	if j.output == "-" {
 		err = d.WriteContext(ctx, e.stdout)
@@ -162,11 +162,24 @@ func (e *env) convert(ctx context.Context, j *job) int {
 		err = d.WriteFileContext(ctx, j.output)
 	}
 	if err != nil {
-		emit(e.stderr, "html2pdf: %v\n", err)
-		return exitError
+		return e.failure(err)
 	}
 	return exitOK
 }
+
+// failure reports a conversion that failed. An option value only the
+// library can check, such as a page size, is a mistake in the command line.
+func (e *env) failure(err error) int {
+	if errors.Is(err, html2pdf.ErrInvalidOption) {
+		return e.usageFailure(err)
+	}
+	emit(e.stderr, "html2pdf: %s\n", errorText(err))
+	return exitError
+}
+
+// errorText is the message of err without the library's "html2pdf: "
+// prefix, which the command prints itself.
+func errorText(err error) string { return strings.TrimPrefix(err.Error(), "html2pdf: ") }
 
 // document turns a job into a library document that logs through log.
 func (e *env) document(j *job, log *logHandler) (*html2pdf.Document, error) {
