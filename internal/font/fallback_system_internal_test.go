@@ -18,17 +18,17 @@ func TestSystemFallbackOrder(t *testing.T) {
 	s := systemSet(fakeFace("zzz", "Regular", 400), bitmap, fakeFace("arial", "Regular", 400))
 
 	// A family from the preferred list wins over the alphabetical sweep.
-	assert.Equal(t, "arial", s.fallback('A', false, false).family)
+	assert.Equal(t, "arial", s.fallback('A', 400, false).family)
 
 	// The sweep is alphabetical and skips color bitmap faces.
 	s = systemSet(fakeFace("zzz", "Regular", 400), bitmap, fakeFace("mmm", "Regular", 400))
-	assert.Equal(t, "mmm", s.fallback('A', false, false).family)
+	assert.Equal(t, "mmm", s.fallback('A', 400, false).family)
 }
 
 func TestSystemFallbackCachesMisses(t *testing.T) {
 	s := systemSet(fakeFace("arial", "Regular", 400))
-	assert.Nil(t, s.fallback(0x4E2D, false, false))
-	f, ok := s.fallbacks[fallbackKey{0x4E2D, false, false}]
+	assert.Nil(t, s.fallback(0x4E2D, 400, false))
+	f, ok := s.fallbacks[fallbackKey{0x4E2D, 400, false}]
 	assert.True(t, ok, "a miss is cached")
 	assert.Nil(t, f)
 }
@@ -40,8 +40,8 @@ func TestSweepFamiliesUsesItsArgument(t *testing.T) {
 
 func TestStyledFacesAreSortedOnce(t *testing.T) {
 	s := systemSet(fakeFace("arial", "Regular", 400), fakeFace("arial", "Bold", 700))
-	st := s.styled(true, false)
-	assert.Same(t, st, s.styled(true, false), "styled faces are rebuilt")
+	st := s.styled(700, false)
+	assert.Same(t, st, s.styled(700, false), "styled faces are rebuilt")
 	require.Len(t, st.byFamily["arial"], 2)
 	assert.Equal(t, "Bold", st.byFamily["arial"][0].subfamily)
 	assert.Len(t, st.sweep, 2)
@@ -49,10 +49,10 @@ func TestStyledFacesAreSortedOnce(t *testing.T) {
 
 func TestCollectionFallbackUsesInjectedSystem(t *testing.T) {
 	c := &Collection{system: systemWith(fakeFace("arial", "Regular", 400))}
-	f := c.Fallback('A', false, false)
+	f := c.Fallback('A', 400, false)
 	require.NotNil(t, f)
 	assert.Equal(t, "arial", f.family)
-	assert.Nil(t, NewEmptyCollection().Fallback(0x4E2D, false, false))
+	assert.Nil(t, NewEmptyCollection().Fallback(0x4E2D, 400, false))
 }
 
 func TestStaleFallbackIsNotCached(t *testing.T) {
@@ -68,5 +68,26 @@ func TestStaleFallbackIsNotCached(t *testing.T) {
 	_, ok := c.fallbacks[key]
 	c.mu.RUnlock()
 	assert.False(t, ok, "a result computed before the add must not be cached")
-	assert.Equal(t, "Late", c.Fallback('A', false, false).Family())
+	assert.Equal(t, "Late", c.Fallback('A', 400, false).Family())
+}
+
+// TestFallbackWeights checks that a weight between the bold and normal
+// ones finds its own face: 300 and 500 used to fall back as 400.
+func TestFallbackWeights(t *testing.T) {
+	faces := []*Face{
+		fakeFace("arial", "Light", 300), fakeFace("arial", "Regular", 400),
+		fakeFace("arial", "Medium", 500), fakeFace("arial", "Bold", 700),
+	}
+	c := &Collection{system: systemWith(faces...)}
+	for weight, want := range map[int]string{300: "Light", 400: "Regular", 500: "Medium", 600: "Bold", 700: "Bold", 900: "Bold"} {
+		assert.Equal(t, want, c.Fallback('A', weight, false).subfamily, "Fallback('A', %d)", weight)
+	}
+}
+
+func TestStyledSetsAreBounded(t *testing.T) {
+	s := systemSet(fakeFace("arial", "Regular", 400))
+	for w := 1; w <= 1000; w++ {
+		require.NotNil(t, s.styled(w, false))
+	}
+	assert.Len(t, s.styleSets, maxStyledSets)
 }

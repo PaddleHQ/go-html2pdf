@@ -3,6 +3,7 @@ package font
 import (
 	"sort"
 	"strings"
+	"sync"
 	"unicode"
 )
 
@@ -54,64 +55,85 @@ func isHanOrCJKSymbol(r rune) bool {
 		r >= 0x3200 && r <= 0x33FF // enclosed CJK, CJK compatibility
 }
 
-// styleIndex numbers the four bold and italic combinations.
-func styleIndex(bold, italic bool) int {
-	i := 0
-	if bold {
-		i |= 1
-	}
-	if italic {
-		i |= 2
-	}
-	return i
-}
-
-// styledFaces are the system faces for one bold and italic combination, in
-// style order and without color bitmap faces.
+// styledFaces are the system faces for one weight and slant, in style order
+// and without color bitmap faces.
 type styledFaces struct {
 	byFamily map[string][]*Face
 	sweep    []*Face // the faces of every family, in sweep order
 }
 
-// styled returns the faces for a style, sorted once.
-func (s *systemFonts) styled(bold, italic bool) *styledFaces {
-	i := styleIndex(bold, italic)
-	s.styledOnce[i].Do(func() {
-		st := &styledFaces{byFamily: make(map[string][]*Face, len(s.sweep))}
-		for _, fam := range s.sweep {
-			var faces []*Face
-			for _, f := range byStyle(s.byFamily[fam], weightFor(bold), italic) {
-				if !f.colorBitmaps {
-					faces = append(faces, f)
-				}
-			}
-			st.byFamily[fam] = faces
-			st.sweep = append(st.sweep, faces...)
+// styleKey is a requested weight and slant.
+type styleKey struct {
+	weight int
+	italic bool
+}
+
+// lazyStyled is the styledFaces of one style, built on first use.
+type lazyStyled struct {
+	once sync.Once
+	st   *styledFaces
+}
+
+// maxStyledSets bounds the styles whose sorted faces are kept; past it, a
+// style's faces are sorted for each fallback decision instead.
+const maxStyledSets = 64
+
+// styled returns the faces for a style, sorted once per style.
+func (s *systemFonts) styled(weight int, italic bool) *styledFaces {
+	k := styleKey{weight, italic}
+	s.mu.Lock()
+	l := s.styleSets[k]
+	if l == nil && len(s.styleSets) < maxStyledSets {
+		if s.styleSets == nil {
+			s.styleSets = map[styleKey]*lazyStyled{}
 		}
-		s.styledSet[i] = st
-	})
-	return s.styledSet[i]
+		l = &lazyStyled{}
+		s.styleSets[k] = l
+	}
+	s.mu.Unlock()
+	if l == nil {
+		return s.sortStyled(weight, italic)
+	}
+	l.once.Do(func() { l.st = s.sortStyled(weight, italic) })
+	return l.st
+}
+
+// sortStyled returns the faces of every family in style order, without
+// color bitmap faces.
+func (s *systemFonts) sortStyled(weight int, italic bool) *styledFaces {
+	st := &styledFaces{byFamily: make(map[string][]*Face, len(s.sweep))}
+	for _, fam := range s.sweep {
+		var faces []*Face
+		for _, f := range byStyle(s.byFamily[fam], weight, italic) {
+			if !f.colorBitmaps {
+				faces = append(faces, f)
+			}
+		}
+		st.byFamily[fam] = faces
+		st.sweep = append(st.sweep, faces...)
+	}
+	return st
 }
 
 // fallback finds a system face with a glyph for r, caching the result (nil
 // included).
-func (s *systemFonts) fallback(r rune, bold, italic bool) *Face {
-	key := fallbackKey{r, bold, italic}
+func (s *systemFonts) fallback(r rune, weight int, italic bool) *Face {
+	key := fallbackKey{r, weight, italic}
 	s.mu.RLock()
 	f, ok := s.fallbacks[key]
 	s.mu.RUnlock()
 	if ok {
 		return f
 	}
-	f = s.findFallback(r, bold, italic)
+	f = s.findFallback(r, weight, italic)
 	s.mu.Lock()
 	s.fallbacks[key] = f
 	s.mu.Unlock()
 	return f
 }
 
-func (s *systemFonts) findFallback(r rune, bold, italic bool) *Face {
-	st := s.styled(bold, italic)
+func (s *systemFonts) findFallback(r rune, weight int, italic bool) *Face {
+	st := s.styled(weight, italic)
 	for _, list := range scriptFamilies(r) {
 		if f := firstWithGlyph(st, list, r); f != nil {
 			return f

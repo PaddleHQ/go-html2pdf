@@ -62,9 +62,9 @@ func TestSystemFontDiscovery(t *testing.T) {
 			}
 		}
 	}
-	fb := c.Fallback('A', false, false)
+	fb := c.Fallback('A', 400, false)
 	require.NotNil(t, fb, "no fallback face for 'A'")
 	assert.True(t, fb.Has('A'), "no fallback face for 'A'")
 	// A rune no font has may have no fallback; asking must not panic.
-	c.Fallback(0x10FFFD, false, false)
+	c.Fallback(0x10FFFD, 400, false)
 }
