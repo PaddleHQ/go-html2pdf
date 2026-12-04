@@ -80,9 +80,15 @@ legend { padding: 0 2px }
 var DefaultUA = sync.OnceValue(func() *Sheet { return Parse(uaCSS, Options{Media: mediaScreen}) })
 
 // QuirksUA returns the user-agent rules WebKit adds in quirks mode (see
-// dom.Node.Quirks), from its quirks.css: tables do not inherit font
-// settings. Add it after DefaultUA, as OriginUA, for a quirks document.
+// dom.Node.Quirks): all of QtWebKit's quirks.css. Tables inherit neither
+// font settings nor color and alignment; its -webkit-text and -webkit-auto
+// are the initial color and start. Add it after DefaultUA, as OriginUA,
+// for a quirks document.
 var QuirksUA = sync.OnceValue(func() *Sheet {
-	return Parse(`table { white-space: normal; line-height: normal; font-weight: normal;
-		font-size: medium; font-variant: normal; font-style: normal }`, Options{Media: mediaScreen})
+	return Parse(`img[align=left] { margin-right: 3px }
+		img[align=right] { margin-left: 3px }
+		table { white-space: normal; line-height: normal; font-weight: normal; font-size: medium;
+			font-variant: normal; font-style: normal; color: initial; text-align: start }
+		input:not([type=image]), textarea { box-sizing: border-box }
+		form { margin-bottom: 1em }`, Options{Media: mediaScreen})
 })
