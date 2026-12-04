@@ -68,7 +68,7 @@ var (
 // (cid) CID-keyed with two font dicts, the second for glyphs 3 and 4.
 func testCFF(cid bool) []byte {
 	private := func(subrs [][]byte) (dict, idx []byte) {
-		dict = append(appendCFFInt(appendCFFInt(nil, 0), 500), 20, 21)                // defaultWidthX nominalWidthX
+		dict = append(appendCFFInt(append(appendCFFInt(nil, 500), 20), 0), 21)        // defaultWidthX nominalWidthX
 		dict = append(appendCFFInt(appendCFFInt(appendCFFInt(dict, -10), 0), 500), 6) // BlueValues
 		dict = append(appendCFFInt5(dict, len(dict)+6), opSubrs)
 		return dict, cffIndex(subrs)
