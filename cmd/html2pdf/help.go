@@ -24,8 +24,10 @@ Examples:
   html2pdf -s Letter -T 20mm cover cover.html toc a.html b.html out.pdf
   echo '<h1>Hi</h1>' | html2pdf - - > out.pdf
 
-Exit status: 0 on success, 1 if the conversion fails, 2 for a command line
-error.
+Exit status, as in wkhtmltopdf: 0 on success, 1 for a command line error or
+a failed conversion, 2 when the server of a page answers 404 Not Found and 3
+when it answers 401 Unauthorized (even if --load-error-handling lets the
+conversion go on), 1 for any other HTTP error status.
 `
 
 // helpText lists every flag of the table, section by section.
