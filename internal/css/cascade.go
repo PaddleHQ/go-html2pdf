@@ -104,10 +104,10 @@ func cascadeOrder(a, b *entry) int {
 // anc is n's ancestor filter (see Cascade.ancestorBits).
 func (ix *ruleIndex) matches(n *dom.Node, anc uint64, out []*entry) []*entry {
 	m := matchCtx{sets: ix.sets, sibs: ix.sibs}
-	if id := n.Attrs["id"]; id != "" && len(ix.byID) > 0 {
+	if id := n.Attr("id"); id != "" && len(ix.byID) > 0 {
 		out = appendMatches(out, ix.byID[id], &m, n, anc)
 	}
-	if class := n.Attrs["class"]; class != "" && len(ix.byClass) > 0 {
+	if class := n.Attr("class"); class != "" && len(ix.byClass) > 0 {
 		out = ix.appendClassMatches(out, class, &m, n, anc)
 	}
 	out = appendMatches(out, ix.byTag[n.Tag], &m, n, anc)
@@ -212,7 +212,7 @@ func (c *Cascade) ancestorBits(n *dom.Node) uint64 {
 	for k := range len(chain) {
 		p := chain[len(chain)-1-k]
 		bits |= keyBit('t', p.Tag)
-		if id := p.Attrs["id"]; id != "" {
+		if id := p.Attr("id"); id != "" {
 			bits |= keyBit('#', id)
 		}
 		for cl := range ascii.Fields(p.Attr("class")) {

@@ -647,7 +647,7 @@ func (c *compound) match(m *matchCtx, n *dom.Node) bool {
 	if c.never || c.tag != "" && c.tag != n.Tag {
 		return false
 	}
-	if c.id != "" && n.Attrs["id"] != c.id {
+	if c.id != "" && n.Attr("id") != c.id {
 		return false
 	}
 	return c.matchClasses(m, n) && c.matchAttrs(n) && c.matchPseudos(m, n)
@@ -681,10 +681,10 @@ func (c *compound) matchPseudos(m *matchCtx, n *dom.Node) bool {
 }
 
 func (a *attrSel) match(n *dom.Node) bool {
-	v, ok := n.Attrs[a.name]
-	if !ok {
+	if !n.HasAttr(a.name) {
 		return false
 	}
+	v := n.Attr(a.name)
 	if a.op == 0 {
 		return true
 	}
@@ -735,7 +735,7 @@ func (a *attrSel) matchValue(v string) bool {
 
 // hasClass reports whether n has the class cl.
 func (m *matchCtx) hasClass(n *dom.Node, cl string) bool {
-	if m != nil && m.sets != nil && len(n.Attrs["class"]) > manyClassBytes {
+	if m != nil && m.sets != nil && len(n.Attr("class")) > manyClassBytes {
 		_, ok := m.sets.of(n)[cl]
 		return ok
 	}
@@ -841,7 +841,7 @@ func isLink(n *dom.Node) bool {
 func isChecked(n *dom.Node) bool {
 	switch n.Tag {
 	case "input":
-		t := strings.ToLower(n.Attrs["type"])
+		t := ascii.ToLower(n.Attr("type"))
 		return (t == "checkbox" || t == "radio") && n.HasAttr("checked")
 	case "option":
 		return n.HasAttr("selected")
