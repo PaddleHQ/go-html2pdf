@@ -211,9 +211,12 @@ func TestConversionErrors(t *testing.T) {
 	r := runArgs(t, "", "-q", "missing.html", "out.pdf")
 	assert.Equal(t, exitError, r.status, "status")
 	assert.Contains(t, r.stderr, "missing.html", "stderr does not name the file")
+	assert.NotContains(t, r.stderr, "html2pdf: html2pdf:", "stderr repeats the prefix")
 	// An invalid value that only the library can check.
 	r = runArgs(t, "", "-q", "-s", "Gigantic", "a.html", "out.pdf")
-	assert.Equal(t, exitError, r.status, "bad page size: stderr %s", r.stderr)
+	assert.Equal(t, exitUsageError, r.status, "bad page size: stderr %s", r.stderr)
+	assert.Equal(t, "html2pdf: invalid option PageSize: unknown page size \"Gigantic\"\n"+
+		"Try 'html2pdf --help' for more information.\n", r.stderr, "bad page size")
 	// An unwritable output.
 	r = runArgs(t, "", "-q", "a.html", filepath.Join("no", "such", "dir", "out.pdf"))
 	assert.Equal(t, exitError, r.status, "bad output")
