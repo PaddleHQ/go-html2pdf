@@ -27,11 +27,11 @@ type Style struct {
 	Color, BgColor                   Color
 	BgImage, BgRepeat, BgPos, BgSize string
 
-	Family       []string
-	FontSize     float64
-	Bold, Italic bool
-	// Weight is the font-weight from 1 to 1000; 0 means 400, or 700 when
-	// Bold (see Style.FontWeight).
+	Family   []string
+	FontSize float64
+	Italic   bool
+	// Weight is the font-weight from 1 to 1000; 0, in a zero Style, means
+	// 400 (see Style.FontWeight).
 	Weight int16
 	LH     LineHeight
 
@@ -68,13 +68,10 @@ type Style struct {
 
 // FontWeight returns the font-weight, from 1 to 1000.
 func (s *Style) FontWeight() int {
-	switch {
-	case s.Weight != 0:
-		return int(s.Weight)
-	case s.Bold:
-		return 700
+	if s.Weight == 0 {
+		return 400
 	}
-	return 400
+	return int(s.Weight)
 }
 
 // Kerning reports whether text in the style is kerned. wkhtmltopdf's
@@ -89,7 +86,7 @@ func (s *Style) Kerning() bool {
 func rootStyle() *Style {
 	return &Style{
 		Display: displayBlock, Position: kwStatic, Float: kwNone, Clear: kwNone, Visibility: "visible",
-		Color: Color{A: 1}, Family: []string{"serif"}, FontSize: 16,
+		Color: Color{A: 1}, Family: []string{"serif"}, FontSize: 16, Weight: 400,
 		TextAlign: kwStart, WhiteSpace: kwNormal, TextTransform: kwNone, VAlign: kwBaseline,
 		ListType: "disc", Spacing: [2]float64{0, 0}, Alpha: 1,
 	}
@@ -140,7 +137,7 @@ func initialStyle(p *Style) *Style {
 		RTL: p.RTL,
 		// inherited
 		Visibility: p.Visibility, Color: p.Color, Family: p.Family, FontSize: p.FontSize,
-		Bold: p.Bold, Italic: p.Italic, Weight: p.Weight, LH: p.LH, TextAlign: p.TextAlign, WebkitAlign: p.WebkitAlign,
+		Italic: p.Italic, Weight: p.Weight, LH: p.LH, TextAlign: p.TextAlign, WebkitAlign: p.WebkitAlign,
 		WhiteSpace: p.WhiteSpace, TextTransform: p.TextTransform, Deco: p.Deco, LetterSp: p.LetterSp, WordSp: p.WordSp,
 		TextIndent: p.TextIndent, BreakWord: p.BreakWord, ListType: p.ListType,
 		TextRendering: p.TextRendering, FontKerning: p.FontKerning,
@@ -283,32 +280,15 @@ func (sc *styleComputer) font() {
 
 // fontWeight applies a font-weight value.
 func (sc *styleComputer) fontWeight(v string) {
-	s := sc.s
-	switch pw := sc.p.FontWeight(); v {
-	case "bold":
-		s.Bold, s.Weight = true, 700
-	case "bolder":
-		s.Bold, s.Weight = true, 700
-		if pw >= 700 {
-			s.Weight = 900
+	w, ok := css.FontWeight(v, sc.p.FontWeight())
+	if !ok {
+		n, ok := mathNumber(v)
+		if !ok || n < 1 || n > 1000 {
+			return
 		}
-	case kwNormal:
-		s.Bold, s.Weight = false, 400
-	case "lighter":
-		s.Bold, s.Weight = false, 400
-		if pw <= 400 {
-			s.Weight = 100
-		}
-	default:
-		s.numericWeight(v)
+		w = int(math.Round(n))
 	}
-}
-
-// numericWeight applies a numeric font-weight.
-func (s *Style) numericWeight(v string) {
-	if n, ok := numberValue(v); ok && n >= 1 && n <= 1000 {
-		s.Bold, s.Weight = n >= 600, int16(math.Round(n))
-	}
+	sc.s.Weight = int16(w)
 }
 
 // lineHeight applies a line-height value.
