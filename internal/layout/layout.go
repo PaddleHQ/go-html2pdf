@@ -699,7 +699,7 @@ func (l *blockLayout) specifiedWidth() {
 		}
 	case b.isTable():
 		mn, mx := c.minMax(b)
-		l.w = math.Min(mx, math.Max(mn, cw-l.ml-l.mr-l.hx))
+		l.w = min(mx, max(mn, cw-l.ml-l.mr-l.hx))
 	default:
 		l.w = cw - l.ml - l.mr - l.hx
 	}
