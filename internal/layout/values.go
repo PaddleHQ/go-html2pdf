@@ -37,7 +37,12 @@ type Length struct {
 }
 
 // lenCtx carries what is needed to resolve relative units.
-type lenCtx struct{ em, rem, vw, vh float64 }
+type lenCtx struct {
+	em, rem, vw, vh float64
+	// strict rejects a unitless non-zero length, as QtWebKit does outside
+	// quirks mode.
+	strict bool
+}
 
 // maxLength is QtWebKit's largest length (intMaxForLength, a 28-bit int).
 // Longer lengths clamp to it, so that the sums layout makes stay finite.
@@ -53,9 +58,12 @@ func parseLength(s string, lc lenCtx) (Length, bool) {
 	return unitLength(f, unit, lc)
 }
 
-// unitLength resolves f in the given unit ("" is taken as px), clamped to
-// ±maxLength.
+// unitLength resolves f in the given unit ("" is taken as px, in quirks
+// mode or for zero), clamped to ±maxLength.
 func unitLength(f float64, unit string, lc lenCtx) (Length, bool) {
+	if unit == "" && f != 0 && lc.strict {
+		return Length{}, false
+	}
 	l, ok := convertLength(f, unit, lc)
 	if !ok || math.IsNaN(l.V) {
 		return Length{}, false
