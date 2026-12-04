@@ -2,7 +2,6 @@ package font
 
 import (
 	"strconv"
-	"strings"
 	"sync"
 	"testing"
 
@@ -63,25 +62,6 @@ func benchFaces(tb testing.TB) map[string]*Face {
 		faces["synthetic-cmap"+strconv.Itoa(format)] = sc.Match([]string{"Bench"}, 400, false)
 	}
 	return faces
-}
-
-func BenchmarkAdvanceGlyphID(b *testing.B) {
-	runes := []rune(strings.Repeat(benchText, 4))
-	for name, f := range benchFaces(b) {
-		b.Run(name, func(b *testing.B) {
-			b.ReportAllocs()
-			var sum float64
-			for i := 0; i < b.N; i++ {
-				for _, r := range runes {
-					sum += f.Advance(r)
-					if f.Has(r) {
-						sum += float64(f.GlyphID(r))
-					}
-				}
-			}
-			_ = sum
-		})
-	}
 }
 
 func TestGlyphCacheMatchesUncached(t *testing.T) {
