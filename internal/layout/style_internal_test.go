@@ -100,3 +100,32 @@ func TestKeywordProperties(t *testing.T) {
 	assert.Equal(t, "table-row-group", displayTableRowGroup.String())
 	assert.Equal(t, "hidden", visHidden.String())
 }
+
+func TestWideKeywords(t *testing.T) {
+	c := &ctx{cfg: Config{Width: 800}, remSize: 16}
+	root := c.computeStyle(nil, nil)
+	parent := c.computeStyle(cascaded(map[string]string{
+		"color": "red", "font-size": "20px", "text-align": "-webkit-center", "font-family": "Arial",
+		"display": "table-cell", "background-color": "blue", "position": "relative",
+	}), root)
+
+	initial := c.computeStyle(cascaded(map[string]string{
+		"color": "initial", "font-size": "initial", "text-align": "initial", "font-family": "initial",
+	}), parent)
+	assert.Equal(t, Color{A: 1}, initial.Color, "color: initial is black")
+	assert.InDelta(t, 16, initial.FontSize, 1e-9, "font-size: initial is medium")
+	assert.Equal(t, alignStart, initial.TextAlign, "text-align: initial")
+	assert.False(t, initial.WebkitAlign, "text-align: initial clears -webkit-center")
+	assert.Equal(t, []string{"serif"}, initial.Family, "font-family: initial")
+
+	inherit := c.computeStyle(cascaded(map[string]string{
+		"display": "inherit", "background-color": "inherit", "position": "inherit",
+	}), parent)
+	assert.Equal(t, displayTableCell, inherit.Display, "display: inherit")
+	assert.Equal(t, blue, inherit.BgColor, "background-color: inherit")
+	assert.Equal(t, posRelative, inherit.Position, "position: inherit")
+
+	unset := c.computeStyle(cascaded(map[string]string{"color": "unset", "background-color": "unset"}), parent)
+	assert.Equal(t, red, unset.Color, "color: unset inherits")
+	assert.Equal(t, Color{}, unset.BgColor, "background-color: unset is initial")
+}
