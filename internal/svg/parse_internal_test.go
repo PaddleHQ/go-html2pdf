@@ -4,6 +4,8 @@ import (
 	"math"
 	"testing"
 
+	"github.com/PaddleHQ/go-html2pdf/internal/pdf"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -121,7 +123,7 @@ func flatten(p path) [][2]float64 {
 func TestShapePaths(t *testing.T) {
 	bbox := func(p path) rect {
 		var b bounds
-		b.addPath(p, identity)
+		b.addPath(p, pdf.Identity)
 		return b.rect()
 	}
 	assert.Equal(t, rect{10, 20, 30, 40}, bbox(rectPath(10, 20, 30, 40, 0, 0)), "rect bounds")
@@ -189,20 +191,20 @@ func TestParseTransform(t *testing.T) {
 		{"translate(1e999)", 1, 2, false},
 	} {
 		m, ok := parseTransform(tc.in)
-		x, y := m.apply(1, 2)
+		x, y := m.Apply(1, 2)
 		assert.Equal(t, tc.ok, ok, "parseTransform(%q) ok", tc.in)
 		assert.InDelta(t, tc.px, x, 1e-9, "parseTransform(%q) x", tc.in)
 		assert.InDelta(t, tc.py, y, 1e-9, "parseTransform(%q) y", tc.in)
 	}
 
-	s, ok := (matrix{0, 3, -3, 0, 5, 5}).similarity()
+	s, ok := similarity(pdf.Matrix{0, 3, -3, 0, 5, 5})
 	assert.True(t, ok, "rotation+scale: similarity")
 	assert.InDelta(t, 3, s, 1e-6, "rotation+scale: similarity")
-	s, ok = (matrix{-2, 0, 0, 2, 0, 0}).similarity()
+	s, ok = similarity(pdf.Matrix{-2, 0, 0, 2, 0, 0})
 	assert.True(t, ok, "reflection: similarity")
 	assert.InDelta(t, 2, s, 1e-6, "reflection: similarity")
-	for _, m := range []matrix{{1, 0, 0, 2, 0, 0}, {1, 0, 0.5, 1, 0, 0}} {
-		_, ok := m.similarity()
+	for _, m := range []pdf.Matrix{{1, 0, 0, 2, 0, 0}, {1, 0, 0.5, 1, 0, 0}} {
+		_, ok := similarity(m)
 		assert.False(t, ok, "%v reported as a similarity", m)
 	}
 }
@@ -214,25 +216,25 @@ func TestViewBoxMatrix(t *testing.T) {
 	for _, tc := range []struct {
 		aspect string
 		vp     rect
-		want   matrix
+		want   pdf.Matrix
 	}{
-		{"none", wide, matrix{4, 0, 0, 2, -40, -40}},
-		{"", wide, matrix{2, 0, 0, 2, 100 - 20, -40}},
-		{"xMidYMid meet", wide, matrix{2, 0, 0, 2, 80, -40}},
-		{"xMinYMin meet", wide, matrix{2, 0, 0, 2, -20, -40}},
-		{"xMaxYMax", wide, matrix{2, 0, 0, 2, 180, -40}},
-		{"xMinYMid meet", wide, matrix{2, 0, 0, 2, -20, -40}},
-		{"xMinYMin slice", wide, matrix{4, 0, 0, 4, -40, -80}},
-		{"xMidYMid slice", wide, matrix{4, 0, 0, 4, -40, -130}},
-		{"xMaxYMax slice", wide, matrix{4, 0, 0, 4, -40, -180}},
-		{"xMinYMin meet", tall, matrix{1, 0, 0, 1, -5, -15}},
-		{"xMidYMid meet", tall, matrix{1, 0, 0, 1, -5, 60}},
-		{"xMinYMax meet", tall, matrix{1, 0, 0, 1, -5, 135}},
-		{"xMaxYMin slice", tall, matrix{4, 0, 0, 4, 5 - 40 - 300, -75}},
-		{"xMidYMin slice", tall, matrix{4, 0, 0, 4, 5 - 40 - 150, -75}},
-		{"defer xMinYMin", wide, matrix{2, 0, 0, 2, -20, -40}},
-		{"nonsense", wide, matrix{2, 0, 0, 2, 80, -40}},
-		{"xFooYBar meet", wide, matrix{2, 0, 0, 2, 80, -40}},
+		{"none", wide, pdf.Matrix{4, 0, 0, 2, -40, -40}},
+		{"", wide, pdf.Matrix{2, 0, 0, 2, 100 - 20, -40}},
+		{"xMidYMid meet", wide, pdf.Matrix{2, 0, 0, 2, 80, -40}},
+		{"xMinYMin meet", wide, pdf.Matrix{2, 0, 0, 2, -20, -40}},
+		{"xMaxYMax", wide, pdf.Matrix{2, 0, 0, 2, 180, -40}},
+		{"xMinYMid meet", wide, pdf.Matrix{2, 0, 0, 2, -20, -40}},
+		{"xMinYMin slice", wide, pdf.Matrix{4, 0, 0, 4, -40, -80}},
+		{"xMidYMid slice", wide, pdf.Matrix{4, 0, 0, 4, -40, -130}},
+		{"xMaxYMax slice", wide, pdf.Matrix{4, 0, 0, 4, -40, -180}},
+		{"xMinYMin meet", tall, pdf.Matrix{1, 0, 0, 1, -5, -15}},
+		{"xMidYMid meet", tall, pdf.Matrix{1, 0, 0, 1, -5, 60}},
+		{"xMinYMax meet", tall, pdf.Matrix{1, 0, 0, 1, -5, 135}},
+		{"xMaxYMin slice", tall, pdf.Matrix{4, 0, 0, 4, 5 - 40 - 300, -75}},
+		{"xMidYMin slice", tall, pdf.Matrix{4, 0, 0, 4, 5 - 40 - 150, -75}},
+		{"defer xMinYMin", wide, pdf.Matrix{2, 0, 0, 2, -20, -40}},
+		{"nonsense", wide, pdf.Matrix{2, 0, 0, 2, 80, -40}},
+		{"xFooYBar meet", wide, pdf.Matrix{2, 0, 0, 2, 80, -40}},
 	} {
 		got := viewBoxMatrix(vb, parseAspect(tc.aspect), tc.vp)
 		for i := range got {
@@ -247,12 +249,12 @@ func TestViewBoxMatrix(t *testing.T) {
 		for _, ay := range []string{"Min", "Mid", "Max"} {
 			for _, vp := range []rect{wide, tall} {
 				m := viewBoxMatrix(vb, parseAspect("x"+ax+"Y"+ay+" meet"), vp)
-				x0, y0 := m.apply(vb.x, vb.y)
-				x1, y1 := m.apply(vb.x+vb.w, vb.y+vb.h)
+				x0, y0 := m.Apply(vb.x, vb.y)
+				x1, y1 := m.Apply(vb.x+vb.w, vb.y+vb.h)
 				assert.False(t, x0 < vp.x-1e-9 || y0 < vp.y-1e-9 || x1 > vp.x+vp.w+1e-9 || y1 > vp.y+vp.h+1e-9, "x%sY%s meet: viewBox maps outside %v", ax, ay, vp)
 				m = viewBoxMatrix(vb, parseAspect("x"+ax+"Y"+ay+" slice"), vp)
-				x0, y0 = m.apply(vb.x, vb.y)
-				x1, y1 = m.apply(vb.x+vb.w, vb.y+vb.h)
+				x0, y0 = m.Apply(vb.x, vb.y)
+				x1, y1 = m.Apply(vb.x+vb.w, vb.y+vb.h)
 				assert.False(t, x0 > vp.x+1e-9 || y0 > vp.y+1e-9 || x1 < vp.x+vp.w-1e-9 || y1 < vp.y+vp.h-1e-9, "x%sY%s slice: viewBox does not cover %v", ax, ay, vp)
 			}
 		}

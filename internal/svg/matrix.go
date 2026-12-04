@@ -3,28 +3,12 @@ package svg
 import (
 	"math"
 	"strings"
+
+	"github.com/PaddleHQ/go-html2pdf/internal/pdf"
 )
 
-// matrix is an affine transform [a b c d e f]:
-// x' = a·x + c·y + e, y' = b·x + d·y + f.
-type matrix [6]float64
-
-var identity = matrix{1, 0, 0, 1, 0, 0}
-
-// mul returns the matrix that applies m first and then n.
-func (m matrix) mul(n matrix) matrix {
-	return matrix{
-		m[0]*n[0] + m[1]*n[2], m[0]*n[1] + m[1]*n[3],
-		m[2]*n[0] + m[3]*n[2], m[2]*n[1] + m[3]*n[3],
-		m[4]*n[0] + m[5]*n[2] + n[4], m[4]*n[1] + m[5]*n[3] + n[5],
-	}
-}
-
-func (m matrix) apply(x, y float64) (ax, ay float64) {
-	return m[0]*x + m[2]*y + m[4], m[1]*x + m[3]*y + m[5]
-}
-
-func (m matrix) finite() bool {
+// finite reports whether every entry of m is a finite number.
+func finite(m pdf.Matrix) bool {
 	for _, v := range m {
 		if math.IsNaN(v) || math.IsInf(v, 0) {
 			return false
@@ -36,7 +20,7 @@ func (m matrix) finite() bool {
 // similarity reports whether m scales uniformly (possibly with rotation or
 // reflection), and by how much. Strokes keep their shape under such a
 // transform, so they can be drawn with a scaled line width.
-func (m matrix) similarity() (scale float64, ok bool) {
+func similarity(m pdf.Matrix) (scale float64, ok bool) {
 	sx := math.Hypot(m[0], m[1])
 	sy := math.Hypot(m[2], m[3])
 	tol := 1e-6 * math.Max(sx, sy)
@@ -46,11 +30,11 @@ func (m matrix) similarity() (scale float64, ok bool) {
 	return sx, true
 }
 
-func translate(x, y float64) matrix { return matrix{1, 0, 0, 1, x, y} }
+func translate(x, y float64) pdf.Matrix { return pdf.Matrix{1, 0, 0, 1, x, y} }
 
-func rotate(deg float64) matrix {
+func rotate(deg float64) pdf.Matrix {
 	s, c := math.Sincos(deg * math.Pi / 180)
-	return matrix{c, s, -s, c, 0, 0}
+	return pdf.Matrix{c, s, -s, c, 0, 0}
 }
 
 // maxTransforms bounds the number of functions in one transform list.
@@ -59,8 +43,8 @@ const maxTransforms = 256
 // parseTransform parses an SVG transform list, also accepting the CSS
 // unit spelling. Parsing stops at the first malformed function; ok is false
 // when a non-empty value yields nothing.
-func parseTransform(s string) (m matrix, ok bool) {
-	m = identity
+func parseTransform(s string) (m pdf.Matrix, ok bool) {
+	m = pdf.Identity
 	s = strings.TrimSpace(s)
 	if s == "" || strings.EqualFold(s, keywordNone) {
 		return m, true
@@ -76,11 +60,11 @@ func parseTransform(s string) (m matrix, ok bool) {
 			return m, ok
 		}
 		// The rightmost function is applied to the geometry first.
-		m = t.mul(m)
+		m = t.Mul(m)
 		ok = true
 	}
-	if !m.finite() {
-		return identity, false
+	if !finite(m) {
+		return pdf.Identity, false
 	}
 	return m, ok
 }
@@ -104,10 +88,10 @@ func nextTransform(s string) (name string, args []float64, rest string, ok bool)
 
 // transformFunc builds the matrix of one transform function; ok is false
 // for an unknown function or a wrong number of arguments.
-func transformFunc(name string, args []float64) (matrix, bool) {
+func transformFunc(name string, args []float64) (pdf.Matrix, bool) {
 	fn := transformFuncs[name]
 	if fn == nil {
-		return identity, false
+		return pdf.Identity, false
 	}
 	return fn(args)
 }
@@ -122,69 +106,69 @@ func argOr(args []float64, i int, def float64) float64 {
 
 // transformFuncs builds the matrix of each transform function from its
 // arguments; ok is false for a wrong number of arguments.
-var transformFuncs = map[string]func(args []float64) (t matrix, ok bool){
-	"matrix": func(args []float64) (matrix, bool) {
+var transformFuncs = map[string]func(args []float64) (t pdf.Matrix, ok bool){
+	"matrix": func(args []float64) (pdf.Matrix, bool) {
 		if len(args) != 6 {
-			return identity, false
+			return pdf.Identity, false
 		}
-		return matrix(args), true
+		return pdf.Matrix(args), true
 	},
-	"translate": func(args []float64) (matrix, bool) {
+	"translate": func(args []float64) (pdf.Matrix, bool) {
 		if len(args) != 1 && len(args) != 2 {
-			return identity, false
+			return pdf.Identity, false
 		}
 		return translate(args[0], argOr(args, 1, 0)), true
 	},
-	"translatex": func(args []float64) (matrix, bool) {
+	"translatex": func(args []float64) (pdf.Matrix, bool) {
 		if len(args) != 1 {
-			return identity, false
+			return pdf.Identity, false
 		}
 		return translate(args[0], 0), true
 	},
-	"translatey": func(args []float64) (matrix, bool) {
+	"translatey": func(args []float64) (pdf.Matrix, bool) {
 		if len(args) != 1 {
-			return identity, false
+			return pdf.Identity, false
 		}
 		return translate(0, args[0]), true
 	},
-	"scale": func(args []float64) (matrix, bool) {
+	"scale": func(args []float64) (pdf.Matrix, bool) {
 		if len(args) != 1 && len(args) != 2 {
-			return identity, false
+			return pdf.Identity, false
 		}
-		return matrix{args[0], 0, 0, argOr(args, 1, args[0]), 0, 0}, true
+		return pdf.Matrix{args[0], 0, 0, argOr(args, 1, args[0]), 0, 0}, true
 	},
-	"scalex": func(args []float64) (matrix, bool) {
+	"scalex": func(args []float64) (pdf.Matrix, bool) {
 		if len(args) != 1 {
-			return identity, false
+			return pdf.Identity, false
 		}
-		return matrix{args[0], 0, 0, 1, 0, 0}, true
+		return pdf.Matrix{args[0], 0, 0, 1, 0, 0}, true
 	},
-	"scaley": func(args []float64) (matrix, bool) {
+	"scaley": func(args []float64) (pdf.Matrix, bool) {
 		if len(args) != 1 {
-			return identity, false
+			return pdf.Identity, false
 		}
-		return matrix{1, 0, 0, args[0], 0, 0}, true
+		return pdf.Matrix{1, 0, 0, args[0], 0, 0}, true
 	},
-	"rotate": func(args []float64) (matrix, bool) {
+	"rotate": func(args []float64) (pdf.Matrix, bool) {
 		switch len(args) {
 		case 1:
 			return rotate(args[0]), true
 		case 3:
-			return translate(-args[1], -args[2]).mul(rotate(args[0])).mul(translate(args[1], args[2])), true
+			return translate(-args[1], -args[2]).Mul(rotate(args[0])).Mul(translate(args[1], args[2])), true
 		}
-		return identity, false
+		return pdf.Identity, false
 	},
-	"skewx": func(args []float64) (matrix, bool) {
+	"skewx": func(args []float64) (pdf.Matrix, bool) {
 		if len(args) != 1 {
-			return identity, false
+			return pdf.Identity, false
 		}
-		return matrix{1, 0, math.Tan(args[0] * math.Pi / 180), 1, 0, 0}, true
+		return pdf.Matrix{1, 0, math.Tan(args[0] * math.Pi / 180), 1, 0, 0}, true
 	},
-	"skewy": func(args []float64) (matrix, bool) {
+	"skewy": func(args []float64) (pdf.Matrix, bool) {
 		if len(args) != 1 {
-			return identity, false
+			return pdf.Identity, false
 		}
-		return matrix{1, math.Tan(args[0] * math.Pi / 180), 0, 1, 0, 0}, true
+		return pdf.Matrix{1, math.Tan(args[0] * math.Pi / 180), 0, 1, 0, 0}, true
 	},
 }
 
@@ -297,7 +281,7 @@ func parseViewBox(s string) (rect, bool) {
 }
 
 // viewBoxMatrix maps the viewBox vb onto the viewport rectangle.
-func viewBoxMatrix(vb rect, a aspect, vp rect) matrix {
+func viewBoxMatrix(vb rect, a aspect, vp rect) pdf.Matrix {
 	if vb.empty() {
 		return translate(vp.x, vp.y)
 	}
@@ -309,7 +293,7 @@ func viewBoxMatrix(vb rect, a aspect, vp rect) matrix {
 		}
 		sx, sy = s, s
 	}
-	return matrix{
+	return pdf.Matrix{
 		sx, 0, 0, sy,
 		vp.x - vb.x*sx + (vp.w-vb.w*sx)*a.ax,
 		vp.y - vb.y*sy + (vp.h-vb.h*sy)*a.ay,
