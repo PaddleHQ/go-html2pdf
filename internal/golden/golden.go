@@ -174,8 +174,8 @@ func writeDeco(b *strings.Builder, d *layout.Deco) {
 	if len(parts) > 0 {
 		b.WriteString(" border[" + strings.Join(parts, " ") + "]")
 	}
-	if d.Radius != [4]float64{} {
-		fmt.Fprintf(b, " radius[%s %s %s %s]", Num(d.Radius[0]), Num(d.Radius[1]), Num(d.Radius[2]), Num(d.Radius[3]))
+	if d.Radius != [4][2]float64{} {
+		fmt.Fprintf(b, " radius[%s %s %s %s]", corner(d.Radius[0]), corner(d.Radius[1]), corner(d.Radius[2]), corner(d.Radius[3]))
 	}
 	if d.Alpha != 0 && d.Alpha != 1 {
 		b.WriteString(" alpha=" + Num(d.Alpha))
@@ -224,4 +224,13 @@ func Dump(header string, pages []Page) string {
 		}
 	}
 	return b.String()
+}
+
+// corner formats a corner's radii as one number when they are equal, so
+// circular corners keep their shorter form.
+func corner(r [2]float64) string {
+	if r[0] == r[1] {
+		return Num(r[0])
+	}
+	return Num(r[0]) + "/" + Num(r[1])
 }
