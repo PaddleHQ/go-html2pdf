@@ -37,17 +37,6 @@ func Root(t testing.TB) string {
 	}
 }
 
-// Fixture reads testdata/<rel> under the module root.
-func Fixture(t testing.TB, rel string) string {
-	t.Helper()
-	//nolint:gosec // G304: rel names a test fixture chosen by the calling test, not user input
-	b, err := os.ReadFile(filepath.Join(Root(t), "testdata", filepath.FromSlash(rel)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return strings.ReplaceAll(string(b), "\r\n", "\n")
-}
-
 // Compare checks got against testdata/golden/<name>.txt. With update (the
 // calling test's -update flag) or UPDATE_GOLDEN=1 the file is rewritten
 // instead.
