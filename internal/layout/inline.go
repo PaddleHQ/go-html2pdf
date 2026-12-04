@@ -689,20 +689,21 @@ func (mc metricsCache) get(c *ctx, st *Style) lineMetrics {
 func (ls *lineSet) atomAbove(f *frag) float64 {
 	bst := ls.bst
 	switch f.box.St.VAlign {
-	case kwMiddle:
+	case valignMiddle:
 		return f.ah/2 + ls.xh/2
-	case kwTop, "text-top":
+	case valignTop, valignTextTop:
 		return ls.asc
-	case kwBottom, "text-bottom":
+	case valignBottom, valignTextBottom:
 		return f.ah - ls.desc
-	case kwSub:
+	case valignSub:
 		return f.abase - bst.FontSize*0.2
-	case kwSuper:
+	case valignSuper:
 		return f.abase + bst.FontSize*0.33
 	case valignLength:
 		return f.abase + f.box.St.VAlignLen
+	default: // baseline
+		return f.abase
 	}
-	return f.abase
 }
 
 // metrics computes the ascent and descent of the line box.
@@ -1074,7 +1075,7 @@ func (c *ctx) minMax(b *Box) (mn, mx float64) {
 func (c *ctx) inlineBoxMinMax(b *Box) (mn, mx float64) {
 	var cur float64
 	c.inlineMinMax(b.Kids, &mn, &mx, &cur)
-	mx = math.Max(mx, cur)
+	mx = max(mx, cur)
 	if ind := b.St.TextIndent; ind > 0 {
 		mn, mx = mn+ind, mx+ind
 	}
@@ -1085,18 +1086,18 @@ func (c *ctx) inlineBoxMinMax(b *Box) (mn, mx float64) {
 func (c *ctx) blockMinMax(b *Box) (mn, mx float64) {
 	floats := 0.0 // floats line up side by side
 	for _, k := range b.Kids {
-		if k.Kind == KText || k.Kind == KBreak || k.St.Position == kwAbsolute {
+		if k.Kind == KText || k.Kind == KBreak || k.St.Position == posAbsolute {
 			continue
 		}
 		kn, kx := c.outerMinMax(k)
-		mn = math.Max(mn, kn)
-		if k.St.Float != kwNone {
+		mn = max(mn, kn)
+		if k.St.Float != floatNone {
 			floats += kx
 		} else {
-			mx = math.Max(mx, kx)
+			mx = max(mx, kx)
 		}
 	}
-	mx = math.Max(mx, floats)
+	mx = max(mx, floats)
 	return mn, mx
 }
 
@@ -1110,15 +1111,15 @@ func (c *ctx) outerMinMax(b *Box) (mn, mx float64) {
 			w -= c.hExtra(b, 0)
 		}
 		if b.isTable() {
-			w = math.Max(w, mn)
+			w = max(w, mn)
 		}
 		mn, mx = w, w
 	}
 	if st.MinW.U == UPx {
-		mn, mx = math.Max(mn, st.MinW.V), math.Max(mx, st.MinW.V)
+		mn, mx = max(mn, st.MinW.V), max(mx, st.MinW.V)
 	}
 	if st.MaxW.U == UPx && b.Kind == KBlock {
-		mn, mx = math.Min(mn, st.MaxW.V), math.Min(mx, st.MaxW.V)
+		mn, mx = min(mn, st.MaxW.V), min(mx, st.MaxW.V)
 	}
 	e := c.hExtra(b, 0) + st.Margin[left].px(0) + st.Margin[right].px(0)
 	return mn + e, mx + e
@@ -1128,11 +1129,11 @@ func (c *ctx) inlineMinMax(kids []*Box, mn, mx, cur *float64) {
 	for _, k := range kids {
 		switch {
 		case k.Kind == KBreak:
-			*mx = math.Max(*mx, *cur)
+			*mx = max(*mx, *cur)
 			*cur = 0
 		case k.Kind == KText:
 			c.textMinMax(k, mn, mx, cur)
-		case k.St.Position == kwAbsolute:
+		case k.St.Position == posAbsolute:
 		case k.Kind == KInline:
 			st := k.St
 			e := c.hExtra(k, 0) + st.Margin[left].px(0) + st.Margin[right].px(0)
@@ -1140,7 +1141,7 @@ func (c *ctx) inlineMinMax(kids []*Box, mn, mx, cur *float64) {
 			c.inlineMinMax(k.Kids, mn, mx, cur)
 		default:
 			kn, kx := c.outerMinMax(k)
-			*mn = math.Max(*mn, kn)
+			*mn = max(*mn, kn)
 			*cur += kx
 		}
 	}
@@ -1152,7 +1153,7 @@ type textMeasure struct {
 	st   *Style
 	sel  *font.Selection
 	kern bool // kerned as laid out
-	ws   string
+	ws   WhiteSpace
 	wrap bool
 }
 
@@ -1162,13 +1163,13 @@ func (m *textMeasure) measure(s string) float64 { return m.c.measureRuns(m.st, m
 func (c *ctx) textMinMax(k *Box, mn, mx, cur *float64) {
 	st := k.St
 	ws := st.WhiteSpace
-	keepNL := ws == kwPre || ws == kwPreWrap || ws == "pre-line"
+	keepNL := ws == wsPre || ws == wsPreWrap || ws == wsPreLine
 	text := transform(k.Text, st.TextTransform)
 	// Kerned as laid out (within runs of one face), except that
 	// right-to-left text is not.
 	m := textMeasure{
 		c: c, st: st, sel: c.sel(st), kern: st.Kerning() && !bidi.HasRTL(text),
-		ws: ws, wrap: ws != kwPre && ws != kwNowrap,
+		ws: ws, wrap: ws != wsPre && ws != wsNowrap,
 	}
 	lines := []string{text}
 	if keepNL {
@@ -1176,7 +1177,7 @@ func (c *ctx) textMinMax(k *Box, mn, mx, cur *float64) {
 	}
 	for li, ln := range lines {
 		if li > 0 {
-			*mx = math.Max(*mx, *cur)
+			*mx = max(*mx, *cur)
 			*cur = 0
 		}
 		m.line(ln, mn, cur)
@@ -1186,22 +1187,22 @@ func (c *ctx) textMinMax(k *Box, mn, mx, cur *float64) {
 // line adds a line of the text to the intrinsic widths.
 func (m *textMeasure) line(ln string, mn, cur *float64) {
 	var w float64
-	if m.ws == kwPre || m.ws == kwPreWrap {
+	if m.ws == wsPre || m.ws == wsPreWrap {
 		w = m.measure(strings.ReplaceAll(ln, "\t", "        "))
 	} else {
 		w = m.collapsed(ln, *cur)
 	}
 	*cur += w
 	if !m.wrap {
-		*mn = math.Max(*mn, w)
+		*mn = max(*mn, w)
 		return
 	}
 	if m.st.BreakWord {
-		*mn = math.Max(*mn, m.st.FontSize)
+		*mn = max(*mn, m.st.FontSize)
 		return
 	}
 	for word := range strings.FieldsSeq(ln) {
-		*mn = math.Max(*mn, m.word(word))
+		*mn = max(*mn, m.word(word))
 	}
 }
 
@@ -1245,7 +1246,7 @@ func (m *textMeasure) word(word string) float64 {
 		rf := m.c.faceFor(m.sel, r)
 		a := rf.Advance(r)*st.FontSize/1000 + st.LetterSp
 		if isCJK(r) {
-			w = math.Max(w, math.Max(seg, a))
+			w = max(w, max(seg, a))
 			seg, prevF = 0, nil
 			continue
 		}
@@ -1255,9 +1256,9 @@ func (m *textMeasure) word(word string) float64 {
 		seg += a
 		prevR, prevF = r, rf
 		if r == '-' {
-			w = math.Max(w, seg)
+			w = max(w, seg)
 			seg, prevF = 0, nil
 		}
 	}
-	return math.Max(w, seg)
+	return max(w, seg)
 }
