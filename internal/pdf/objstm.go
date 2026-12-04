@@ -10,15 +10,10 @@ type xrefEntry struct {
 }
 
 // setup prepares the writer for the document's security settings.
-func (w *pdfWriter) setup(d *Document) error {
+func (w *pdfWriter) setup(d *Document) {
 	if d.encryption != nil {
-		enc, err := newEncryptor(d.encryption)
-		if err != nil {
-			return err
-		}
-		w.enc = enc
+		w.enc = newEncryptor(d.encryption)
 	}
-	return nil
 }
 
 // headerVersion is the PDF version of the header, raised to 1.6 for AES-128

@@ -50,7 +50,7 @@ func TestQpdfInterop(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			d := secureDoc(t)
 			d.SetCompression(false)
-			d.SetEncryption(c.enc)
+			require.NoError(t, d.SetEncryption(c.enc))
 			path := filepath.Join(t.TempDir(), "doc.pdf")
 			require.NoError(t, os.WriteFile(path, render(t, d), 0o644))
 
