@@ -1,0 +1,49 @@
+package html2pdf
+
+import (
+	"io/fs"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/PaddleHQ/go-html2pdf/internal/font"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// An added font is used under its own family name.
+func TestAddFont(t *testing.T) {
+	d := New()
+	d.newFonts = font.NewEmptyCollection
+	d.AddFont("internal/font/testdata/rich.woff2")
+	require.NoError(t, d.Err())
+	d.AddHTML(`<p style="font-family: Rich">ABC</p>`)
+	it := textItem(t, render(t, d).objs[0], "ABC")
+	assert.Equal(t, "Rich-Regular", it.Face.PostScriptName())
+}
+
+// A font file that cannot be used is reported when it is added, naming its
+// path once, and the conversion fails with the same error.
+func TestAddFontFailsEarly(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing.ttf")
+	for _, c := range []struct {
+		path string
+		is   error
+	}{
+		{missing, fs.ErrNotExist},
+		{"document.go", nil},
+	} {
+		d := New()
+		d.AddFont(c.path)
+		err := d.Err()
+		require.Error(t, err, c.path)
+		if c.is != nil {
+			require.ErrorIs(t, err, c.is)
+		}
+		assert.Equal(t, 1, strings.Count(err.Error(), c.path), "path not named exactly once: %v", err)
+		d.AddHTML("<p>x</p>")
+		_, berr := d.Bytes()
+		assert.EqualError(t, berr, err.Error())
+	}
+}
