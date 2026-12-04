@@ -298,7 +298,7 @@ func (r *styleReader) paintOrder(dst *bool) {
 		return
 	}
 	*dst = false
-	for w := range strings.FieldsSeq(v) {
+	for w := range ascii.Fields(v) {
 		if w == "fill" {
 			break
 		}
@@ -310,7 +310,7 @@ func (r *styleReader) paintOrder(dst *bool) {
 }
 
 // isDashSep reports whether r separates the entries of a dash array.
-func isDashSep(r rune) bool { return r == ',' || r == ' ' || r == '\t' || r == '\n' || r == '\r' }
+func isDashSep(r rune) bool { return r == ',' || ascii.IsSpaceRune(r) }
 
 // parseDashes parses stroke-dasharray. Negative entries make the value
 // invalid; a list summing to zero means a solid line.
