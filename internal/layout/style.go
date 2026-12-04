@@ -129,6 +129,7 @@ func (c *ctx) computeStyleEnv(decl *css.Computed, p *Style, pv *varEnv) (*Style,
 		c: c, decl: decl, p: p, s: s, env: env,
 		lc: lenCtx{em: p.FontSize, rem: c.remSize, vw: c.cfg.Width, vh: c.cfg.ViewportHeight},
 	}
+	sc.wideKeywords()
 	sc.fontSize()
 	sc.keywords()
 	sc.colors()
@@ -180,6 +181,69 @@ func (sc *styleComputer) val(name string) (string, bool) {
 		return "", false
 	}
 	return v, true
+}
+
+// wideProp is how the CSS-wide keywords apply to a property: whether it is
+// inherited, and how to copy its fields from one style to another.
+type wideProp struct {
+	inherited bool
+	copy      func(dst, src *Style)
+}
+
+// wideProps lists the properties that inherit and initial copy.
+var wideProps = map[string]wideProp{
+	"font-size":        {true, func(d, s *Style) { d.FontSize = s.FontSize }},
+	"display":          {false, func(d, s *Style) { d.Display = s.Display }},
+	"position":         {false, func(d, s *Style) { d.Position = s.Position }},
+	"float":            {false, func(d, s *Style) { d.Float = s.Float }},
+	"clear":            {false, func(d, s *Style) { d.Clear = s.Clear }},
+	"visibility":       {true, func(d, s *Style) { d.Visibility = s.Visibility }},
+	"text-align":       {true, func(d, s *Style) { d.TextAlign, d.WebkitAlign = s.TextAlign, s.WebkitAlign }},
+	"white-space":      {true, func(d, s *Style) { d.WhiteSpace = s.WhiteSpace }},
+	"text-transform":   {true, func(d, s *Style) { d.TextTransform = s.TextTransform }},
+	"list-style-type":  {true, func(d, s *Style) { d.ListType = s.ListType }},
+	"direction":        {true, func(d, s *Style) { d.RTL = s.RTL }},
+	"color":            {true, func(d, s *Style) { d.Color = s.Color }},
+	"background-color": {false, func(d, s *Style) { d.BgColor = s.BgColor }},
+	"font-family":      {true, func(d, s *Style) { d.Family = s.Family }},
+	"font-weight":      {true, func(d, s *Style) { d.Weight = s.Weight }},
+	"font-style":       {true, func(d, s *Style) { d.Italic = s.Italic }},
+	"line-height":      {true, func(d, s *Style) { d.LH = s.LH }},
+	"letter-spacing":   {true, func(d, s *Style) { d.LetterSp = s.LetterSp }},
+	"word-spacing":     {true, func(d, s *Style) { d.WordSp = s.WordSp }},
+	"text-indent":      {true, func(d, s *Style) { d.TextIndent = s.TextIndent }},
+	"word-wrap":        {true, func(d, s *Style) { d.BreakWord = s.BreakWord }},
+	"overflow-wrap":    {true, func(d, s *Style) { d.BreakWord = s.BreakWord }},
+	"word-break":       {true, func(d, s *Style) { d.BreakWord = s.BreakWord }},
+	"text-rendering":   {true, func(d, s *Style) { d.TextRendering = s.TextRendering }},
+	"font-kerning":     {true, func(d, s *Style) { d.FontKerning = s.FontKerning }},
+	"vertical-align":   {false, func(d, s *Style) { d.VAlign, d.VAlignLen = s.VAlign, s.VAlignLen }},
+}
+
+// initialValues holds the initial value of every property.
+var initialValues = initialStyle(rootStyle())
+
+// wideKeywords applies inherit, initial, unset and revert, which val treats
+// as undeclared. initialStyle already gives an inherited property the
+// parent's value and any other its initial value, so only inherit on a
+// property that is not inherited and initial on one that is copy fields.
+// revert is taken as unset: author styles cannot see the UA's.
+func (sc *styleComputer) wideKeywords() {
+	if sc.decl == nil {
+		return
+	}
+	for name := range sc.decl.Decls {
+		wp, ok := wideProps[name]
+		if !ok {
+			continue
+		}
+		switch v, _ := sc.decl.Resolve(name, sc.env.lookup); {
+		case v == kwInherit && !wp.inherited:
+			wp.copy(sc.s, sc.p)
+		case v == kwInitial && wp.inherited:
+			wp.copy(sc.s, initialValues)
+		}
+	}
 }
 
 // px reads a pixel length property, where normal is 0, into dst.
@@ -372,9 +436,6 @@ func (sc *styleComputer) kerning() {
 // verticalAlign computes vertical-align.
 func (sc *styleComputer) verticalAlign() {
 	s := sc.s
-	if sc.decl != nil && sc.decl.Decls["vertical-align"] == kwInherit {
-		s.VAlign, s.VAlignLen = sc.p.VAlign, sc.p.VAlignLen
-	}
 	if v, ok := sc.val("vertical-align"); ok {
 		if k, ok := valignKeywords[v]; ok {
 			s.VAlign = k
