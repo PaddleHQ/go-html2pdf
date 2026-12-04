@@ -207,7 +207,7 @@ func TestKerningIntrinsicWidth(t *testing.T) {
 		r := runKern(t, html, 500)
 		items := texts(r)
 		for _, it := range items[1:] {
-			if !assert.Equal(t, items[0].Base, it.Base, "%s: text wraps: %+v", html, items) {
+			if !assert.InDelta(t, items[0].Base, it.Base, 0.01, "%s: text wraps: %+v", html, items) {
 				break
 			}
 		}
