@@ -200,3 +200,19 @@ func TestOverflowClipInnerRadiiPerAxis(t *testing.T) {
 	// percentages resolve against the 112 × 44 border box
 	assert.Equal(t, [2]float64{50, 20}, clip("50%")[2], "50%")
 }
+
+func TestTextOverflowEllipsisPerLine(t *testing.T) {
+	r := run(t, reset+`<div style="width:60px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">`+
+		`First line that overflows<br>Hi<br>Third line that overflows</div>`, 400, 0)
+	var texts []string
+	for _, it := range r.Items {
+		if it.Kind == IText && it.Text != "" {
+			texts = append(texts, it.Text)
+			assert.LessOrEqual(t, it.X+it.W, 60.01, "%q, want within 60px", it.Text)
+		}
+	}
+	require.Len(t, texts, 3, "one run per line: %q", texts)
+	assert.True(t, strings.HasPrefix(texts[0], "Fir") && strings.HasSuffix(texts[0], "…"), "first line %q", texts[0])
+	assert.Equal(t, "Hi", texts[1], "a line that fits")
+	assert.True(t, strings.HasPrefix(texts[2], "Thi") && strings.HasSuffix(texts[2], "…"), "third line %q", texts[2])
+}
