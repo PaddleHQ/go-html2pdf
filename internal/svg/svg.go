@@ -45,8 +45,8 @@ type Options struct {
 // internal/dom, not an XML parser, so element and attribute names are
 // lower-cased (compare with tagLinearGradient, "viewbox"), HTML entities
 // are decoded and DOCTYPE entities are not, self-closing tags are
-// honored only inside an element named svg, <image> arrives as <img>,
-// and namespace prefixes such as xlink: are matched literally.
+// honored only inside an element named svg, and namespace prefixes such
+// as xlink: are matched literally.
 func ParseBytes(data []byte, o Options) (*Image, error) {
 	src := string(data)
 	doc := dom.Parse(src)
