@@ -85,6 +85,7 @@ func Parse(src string) *Node {
 		body: NewElement(tagBody),
 
 		pending: map[*Node]*strings.Builder{},
+		index:   stackIndex{byTag: map[string]*tagIndex{}},
 	}
 	p.doc.AppendChild(p.html)
 	p.html.AppendChild(p.head)
@@ -99,9 +100,10 @@ type parser struct {
 	pos int
 
 	doc, html, head, body *Node
-	stack                 []*Node // open elements below body (or foster-parented)
-	inBody                bool    // false until the first body content is seen
-	skipLF                bool    // drop a newline directly after <pre>
+	stack                 []*Node    // open elements below body (or foster-parented)
+	index                 stackIndex // positions in stack by tag and class
+	inBody                bool       // false until the first body content is seen
+	skipLF                bool       // drop a newline directly after <pre>
 
 	// afe is the list of active formatting elements of the HTML standard,
 	// with markers at cells, captions and applet/object/marquee/template.
@@ -497,8 +499,6 @@ func (p *parser) insert(n *Node) {
 	p.top().AppendChild(n)
 }
 
-func (p *parser) push(n *Node) { p.stack = append(p.stack, n) }
-
 // open inserts an implied element and pushes it.
 func (p *parser) open(tag string) {
 	n := NewElement(tag)
@@ -506,31 +506,20 @@ func (p *parser) open(tag string) {
 	p.push(n)
 }
 
-func (p *parser) tableIndex() int {
-	for i, v := range slices.Backward(p.stack) {
-		if v.Tag == tagTable {
-			return i
-		}
-	}
-	return -1
-}
+func (p *parser) tableIndex() int { return p.lastTag(tagTable) }
 
 // findInScope returns the stack index of the nearest open element with the
 // given tag, or -1 if a scope boundary (or one of extraStop) intervenes.
 func (p *parser) findInScope(tag string, extraStop ...string) int {
-	for i, v := range slices.Backward(p.stack) {
-		t := v.Tag
-		if t == tag {
-			return i
-		}
-		if scopeStop.Has(t) {
-			return -1
-		}
-		if slices.Contains(extraStop, t) {
-			return -1
-		}
+	i := p.lastTag(tag)
+	stop := p.lastClass(classScope)
+	for _, t := range extraStop {
+		stop = max(stop, p.lastTag(t))
 	}
-	return -1
+	if i < stop {
+		return -1
+	}
+	return i
 }
 
 // closeInScope pops through the nearest open element with the given tag.
@@ -547,15 +536,8 @@ func (p *parser) closeP() { p.closeInScope("p", "button") }
 
 // closeListItem closes an open li (or dd/dt) when a new one starts.
 func (p *parser) closeListItem(a, b string) {
-	for i, v := range slices.Backward(p.stack) {
-		t := v.Tag
-		if t == a || t == b {
-			p.popTo(i)
-			return
-		}
-		if special.Has(t) && t != "address" && t != "div" && t != "p" {
-			return
-		}
+	if i := max(p.lastTag(a), p.lastTag(b)); i >= 0 && i >= p.lastClass(classListStop) {
+		p.popTo(i)
 	}
 }
 
@@ -567,13 +549,8 @@ func (p *parser) inForeign() bool { return p.foreignRoot() >= 0 }
 // foreignRoot returns the stack index of the svg or math element whose
 // content the insertion point is in, or -1.
 func (p *parser) foreignRoot() int {
-	for i, v := range slices.Backward(p.stack) {
-		switch v.Tag {
-		case "svg", "math":
-			return i
-		case "foreignobject", "annotation-xml":
-			return -1
-		}
+	if i := p.lastClass(classForeign); i > p.lastClass(classIntegration) {
+		return i
 	}
 	return -1
 }
@@ -845,10 +822,8 @@ func (p *parser) closeOuterTable() {
 	if ti < 0 {
 		return
 	}
-	for _, n := range p.stack[ti+1:] {
-		if n.Tag == "td" || n.Tag == "th" || n.Tag == tagCaption {
-			return
-		}
+	if p.lastClass(classCell) > ti {
+		return
 	}
 	p.popTo(ti)
 }
@@ -930,35 +905,23 @@ func (p *parser) closeTable() {
 // closeTablePart closes the open table part with the given tag, if it is
 // inside the innermost table.
 func (p *parser) closeTablePart(name string) {
-	for i := len(p.stack) - 1; i >= 0 && p.stack[i].Tag != tagTable; i-- {
-		if p.stack[i].Tag == name {
-			p.popTo(i)
-			return
-		}
+	if i := p.lastTag(name); i > p.tableIndex() {
+		p.popTo(i)
 	}
 }
 
 // closeHeading closes the nearest open heading, whatever its level.
 func (p *parser) closeHeading() {
-	for i := len(p.stack) - 1; i >= 0 && !scopeStop.Has(p.stack[i].Tag); i-- {
-		if headings.Has(p.stack[i].Tag) {
-			p.popTo(i)
-			return
-		}
+	if i := p.lastClass(classHeading); i > p.lastClass(classScope) {
+		p.popTo(i)
 	}
 }
 
 // closeGeneric closes the nearest open element with the given tag, unless a
 // special element intervenes.
 func (p *parser) closeGeneric(name string) {
-	for i, v := range slices.Backward(p.stack) {
-		if v.Tag == name {
-			p.popTo(i)
-			return
-		}
-		if special.Has(v.Tag) {
-			return
-		}
+	if i := p.lastTag(name); i >= 0 && i >= p.lastClass(classSpecial) {
+		p.popTo(i)
 	}
 }
 
@@ -971,7 +934,7 @@ func (p *parser) popTo(i int) {
 			p.clearToMarker(n)
 		}
 	}
-	p.stack = p.stack[:i]
+	p.truncate(i)
 }
 
 // lastMarker returns the index of the last marker in the active formatting
@@ -1009,8 +972,12 @@ func (p *parser) afeIndex(n *Node) int {
 
 // stackIndex returns the index of n in the stack of open elements, or -1.
 func (p *parser) stackIndex(n *Node) int {
-	for i, v := range slices.Backward(p.stack) {
-		if v == n {
+	t := p.index.byTag[n.Tag]
+	if t == nil {
+		return -1
+	}
+	for _, i := range slices.Backward(t.pos) {
+		if p.stack[i] == n {
 			return i
 		}
 	}
@@ -1087,19 +1054,12 @@ func (p *parser) closeFormattingStart(name string) {
 		p.afe = slices.Delete(p.afe, ai, ai+1)
 	}
 	if si := p.stackIndex(a); si >= 0 {
-		p.stack = slices.Delete(p.stack, si, si+1)
+		p.deleteAt(si)
 	}
 }
 
 // inScopeAt reports whether the open element at stack index i is in scope.
-func (p *parser) inScopeAt(i int) bool {
-	for _, v := range p.stack[i+1:] {
-		if scopeStop.Has(v.Tag) {
-			return false
-		}
-	}
-	return true
-}
+func (p *parser) inScopeAt(i int) bool { return p.lastClass(classScope) <= i }
 
 // adoptionAgency handles the end tag of a formatting element with the
 // adoption agency algorithm of the HTML standard: a block opened inside the
@@ -1173,8 +1133,8 @@ func (p *parser) adopt(fi, si, fb int) {
 	}
 	p.afe = slices.Delete(p.afe, fi, fi+1)
 	p.afe = slices.Insert(p.afe, bookmark, afeEntry{n: clone})
-	p.stack = slices.Delete(p.stack, si, si+1)
-	p.stack = slices.Insert(p.stack, p.stackIndex(furthest)+1, clone)
+	p.deleteAt(si)
+	p.insertAt(p.stackIndex(furthest)+1, clone)
 }
 
 // adoptBetween runs the inner loop of the adoption agency over the open
@@ -1196,12 +1156,12 @@ func (p *parser) adoptBetween(fe *Node, fb, fi int) (last *Node, bookmark int) {
 			ai = -1
 		}
 		if ai < 0 {
-			p.stack = slices.Delete(p.stack, ni, ni+1)
+			p.deleteAt(ni)
 			continue
 		}
 		clone := cloneElement(node)
 		p.afe[ai].n = clone
-		p.stack[ni] = clone
+		p.replaceAt(ni, clone)
 		if last == furthest {
 			bookmark = ai + 1
 		}
