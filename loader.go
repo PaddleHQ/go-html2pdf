@@ -21,7 +21,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
+	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 	"github.com/PaddleHQ/go-html2pdf/internal/datauri"
 )
 
@@ -162,22 +164,61 @@ func newTransport(opts *pageOptions) (http.RoundTripper, error) {
 	return tr, nil
 }
 
+var (
+	errProxyScheme = errors.New("unsupported proxy scheme")
+	errProxyHost   = errors.New("proxy has no host")
+	errHeaderName  = errors.New("invalid header name")
+	errHeaderValue = errors.New("header value contains a line break or NUL")
+)
+
+// parseProxy parses a Proxy option: nil for "" and "none".
+func parseProxy(s string) (*url.URL, error) {
+	if s == "" || strings.EqualFold(s, "none") {
+		return nil, nil //nolint:nilnil // no proxy is not an error
+	}
+	if !strings.Contains(s, "://") {
+		s = "http://" + s
+	}
+	u, err := url.Parse(s)
+	switch {
+	case err != nil:
+		return nil, err //nolint:wrapcheck // the option error names the option; url.Error quotes the value
+	case u.Scheme != schemeHTTP && u.Scheme != schemeHTTPS && u.Scheme != "socks5" && u.Scheme != "socks5h":
+		return nil, fmt.Errorf("%w %q", errProxyScheme, u.Scheme)
+	case u.Hostname() == "":
+		return nil, fmt.Errorf("%w: %q", errProxyHost, s)
+	}
+	return u, nil
+}
+
+// checkHeader checks the name and value of a CustomHeader.
+func checkHeader(name, value string) error {
+	if name == "" || strings.IndexFunc(name, func(r rune) bool { return !isTokenChar(r) }) >= 0 {
+		return fmt.Errorf("%w %q", errHeaderName, name)
+	}
+	if strings.ContainsAny(value, "\r\n\x00") {
+		return fmt.Errorf("%w: %q", errHeaderValue, value)
+	}
+	return nil
+}
+
+// isTokenChar reports whether r may appear in an HTTP token (RFC 9110).
+func isTokenChar(r rune) bool {
+	return r < utf8.RuneSelf && (ascii.IsLetter(byte(r)) || ascii.IsDigit(byte(r)) || strings.ContainsRune("!#$%&'*+-.^_`|~", r))
+}
+
 // setProxy applies the Proxy and BypassProxyFor options to tr.
 func setProxy(tr *http.Transport, opts *pageOptions) error {
-	switch {
-	case opts.Proxy == "":
-		return nil
-	case strings.EqualFold(opts.Proxy, "none"):
+	if strings.EqualFold(opts.Proxy, "none") {
 		tr.Proxy = nil
 		return nil
 	}
-	p := opts.Proxy
-	if !strings.Contains(p, "://") {
-		p = "http://" + p
-	}
-	pu, err := url.Parse(p)
+	pu, err := parseProxy(opts.Proxy)
 	if err != nil {
-		return fmt.Errorf("html2pdf: invalid proxy %q: %w", opts.Proxy, err)
+		return optionError("Proxy", err)
+	}
+	if pu == nil {
+		return nil
 	}
 	bypass := opts.BypassProxyFor
 	tr.Proxy = func(req *http.Request) (*url.URL, error) {
