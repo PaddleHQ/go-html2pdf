@@ -54,7 +54,9 @@ func (l Length) px(base float64) float64 {
 		return l.V + float64(l.P)*base/100
 	case UExpr:
 		if l.expr != nil {
-			return l.expr.eval(base)
+			if v := l.expr.eval(base); !math.IsNaN(v) {
+				return clampLength(v)
+			}
 		}
 	default: // auto and none
 	}
@@ -96,9 +98,12 @@ func unitLength(f float64, unit string, lc lenCtx) (Length, bool) {
 	if !ok || math.IsNaN(l.V) {
 		return Length{}, false
 	}
-	l.V = max(-maxLength, min(l.V, maxLength))
+	l.V = clampLength(l.V)
 	return l, true
 }
+
+// clampLength limits a finite or infinite length to ±maxLength.
+func clampLength(v float64) float64 { return max(-maxLength, min(v, maxLength)) }
 
 func convertLength(f float64, unit string, lc lenCtx) (Length, bool) {
 	switch unit {
