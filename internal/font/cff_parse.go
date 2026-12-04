@@ -437,17 +437,20 @@ func (f *cffTable) parseCIDFonts(b []byte, n int) error {
 // DICTs.
 func (f *cffTable) parseFontDicts(b []byte, fds [][]byte) error {
 	// Well-formed Private DICTs and Subrs do not overlap, so they fit in the
-	// table; shared ones would be parsed and written once per font dict.
+	// table. Each font dict is charged for its Private DICT and Subrs, which
+	// a subset writes once per font dict; a shared one is parsed once.
 	budget := len(b)
+	parsed := map[[2]int]cffPrivate{}
 	for _, raw := range fds {
 		d, err := parseCFFDict(raw)
 		if err != nil {
 			return err
 		}
-		p, err := parseCFFPrivate(b, d)
+		p, size, err := sharedPrivate(b, d, parsed)
 		if err != nil {
 			return err
 		}
+		budget -= size
 		for _, s := range p.subrs {
 			budget -= len(s) + 1
 		}
@@ -458,6 +461,26 @@ func (f *cffTable) parseFontDicts(b []byte, fds [][]byte) error {
 		f.privates = append(f.privates, p)
 	}
 	return nil
+}
+
+// sharedPrivate returns the Private DICT of font dict d and its size,
+// parsing each distinct one once into parsed.
+func sharedPrivate(b []byte, d cffDict, parsed map[[2]int]cffPrivate) (cffPrivate, int, error) {
+	pv, ok := d.ints(opPrivate, 2)
+	if !ok {
+		p, err := parseCFFPrivate(b, d)
+		return p, 0, err
+	}
+	key := [2]int{pv[0], pv[1]}
+	if p, seen := parsed[key]; seen {
+		return p, pv[0], nil
+	}
+	p, err := parseCFFPrivate(b, d)
+	if err != nil {
+		return p, 0, err
+	}
+	parsed[key] = p
+	return p, pv[0], nil
 }
 
 // parseCFFPrivate reads the Private DICT (and its Subrs) referenced by d. A
