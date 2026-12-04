@@ -3,6 +3,8 @@ package layout
 import (
 	"testing"
 
+	"github.com/PaddleHQ/go-html2pdf/internal/css"
+
 	"github.com/stretchr/testify/assert"
 )
 
@@ -141,6 +143,58 @@ func TestLineHeightNumbersAreBounded(t *testing.T) {
 		got := c.computeStyle(cascaded(map[string]string{"line-height": v}), root).LH
 		assert.Equal(t, want, got, "line-height: %s", v)
 	}
+}
+
+func TestFlexKeywords(t *testing.T) {
+	c := &ctx{cfg: Config{Width: 800}, remSize: 16}
+	root := c.computeStyle(nil, nil)
+	style := func(decl map[string]string) *Style { return c.computeStyle(cascaded(decl), root) }
+
+	s := style(map[string]string{"display": "inline-flex", "flex-flow": "column-reverse wrap", "justify-content": "space-evenly"})
+	assert.Equal(t, displayInlineFlex, s.Display)
+	assert.Equal(t, flexColumnReverse, s.FlexDir)
+	assert.True(t, s.FlexWrap)
+	assert.Equal(t, flexSpaceEvenly, s.Justify)
+	assert.Equal(t, flexStretch, s.AlignItems)
+	assert.Equal(t, flexAuto, s.AlignSelf)
+	assert.False(t, s.Legacy)
+
+	// The 2009 syntax: its own properties and keywords, and only those.
+	s = style(map[string]string{
+		"display": "-webkit-box", "-webkit-box-orient": "vertical", "-webkit-box-direction": "reverse",
+		"-webkit-box-pack": "justify", "-webkit-box-align": "end", "justify-content": "center",
+	})
+	assert.Equal(t, displayFlex, s.Display)
+	assert.True(t, s.Legacy)
+	assert.Equal(t, flexColumnReverse, s.FlexDir)
+	assert.Equal(t, flexSpaceBetween, s.Justify)
+	assert.Equal(t, flexEnd, s.AlignItems)
+
+	// display: flex over -webkit-box is still a 2009 box in wkhtmltopdf.
+	s = c.computeStyle(&css.Computed{Decls: map[string]string{"display": "flex"}, LegacyDisplay: "-webkit-box"}, root)
+	assert.Equal(t, displayFlex, s.Display)
+	assert.True(t, s.Legacy)
+
+	s = style(map[string]string{"-ms-flex-pack": "distribute", "-ms-flex-align": "baseline", "align-self": "start"})
+	assert.Equal(t, flexSpaceAround, s.Justify)
+	assert.Equal(t, flexBaseline, s.AlignItems)
+	assert.Equal(t, flexStart, s.AlignSelf)
+
+	s = style(map[string]string{"justify-content": "auto", "align-self": "sideways", "flex-direction": "diagonal"})
+	assert.Equal(t, flexStart, s.Justify, "auto is not a justify-content keyword")
+	assert.Equal(t, flexAuto, s.AlignSelf)
+	assert.Equal(t, flexRow, s.FlexDir)
+
+	for in, want := range map[string]Display{
+		"-moz-inline-box": displayInlineFlex, "grid": displayBlock, "inline-grid": displayInlineBlock,
+		"table-column-group": displayNone,
+	} {
+		assert.Equal(t, want, style(map[string]string{"display": in}).Display, in)
+	}
+	assert.Equal(t, displayFlex, style(map[string]string{"display": "-webkit-inline-box", "float": "left"}).Display,
+		"a floated inline box is blockified")
+	assert.Equal(t, "column-reverse", flexColumnReverse.String())
+	assert.Equal(t, "space-between", flexSpaceBetween.String())
 }
 
 // opacity: inherit takes the parent's own opacity, which then multiplies

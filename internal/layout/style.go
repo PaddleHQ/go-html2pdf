@@ -84,9 +84,9 @@ type Style struct {
 	Clip                                 bool // overflow other than visible
 
 	// flexbox
-	FlexDir                        string // row, row-reverse, column, column-reverse
+	FlexDir                        FlexDirection
 	FlexWrap                       bool
-	Justify, AlignItems, AlignSelf string
+	Justify, AlignItems, AlignSelf FlexAlign
 	Grow, Shrink                   float64
 	Basis                          Length
 	Order                          int
@@ -198,7 +198,7 @@ func initialStyle(p *Style) *Style {
 	s := &Style{
 		W: autoLen, H: autoLen, MinW: autoLen, MaxW: noneLen, MaxH: noneLen,
 		Top: autoLen, Right: autoLen, Bottom: autoLen, Left: autoLen,
-		FlexDir: kwRow, Justify: kwFlexStart, AlignItems: kwStretch, AlignSelf: kwAuto, Shrink: 1, Basis: autoLen,
+		AlignItems: flexStretch, AlignSelf: flexAuto, Shrink: 1, Basis: autoLen,
 		RTL: p.RTL, Opacity: 1,
 		// inherited
 		Visibility: p.Visibility, Color: p.Color, Family: p.Family, FontSize: p.FontSize,
@@ -339,9 +339,14 @@ func (sc *styleComputer) kw(name string, dst *string) {
 // is invalid and leaves dst unchanged.
 func keyword[T ~uint8](sc *styleComputer, name string, table keywordTable[T], dst *T) {
 	if v, ok := sc.val(name); ok {
-		if k, ok := table[v]; ok {
-			*dst = k
-		}
+		setKeyword(table, v, dst)
+	}
+}
+
+// setKeyword sets dst to the value of keyword v, if table has it.
+func setKeyword[T ~uint8](table keywordTable[T], v string, dst *T) {
+	if k, ok := table[v]; ok {
+		*dst = k
 	}
 }
 
@@ -708,22 +713,6 @@ func cssURL(v string) string {
 	return strings.TrimSpace(v[:j])
 }
 
-// flexAlign normalises the alignment keywords of the three flexbox
-// generations (box-pack/-ms-flex-pack/justify-content and friends).
-func flexAlign(v string) string {
-	switch v {
-	case kwStart, kwLeft, kwFlexStart, kwNormal:
-		return kwFlexStart
-	case "end", kwRight, kwFlexEnd:
-		return kwFlexEnd
-	case "justify":
-		return kwSpaceBetween
-	case "distribute":
-		return kwSpaceAround
-	}
-	return v
-}
-
 // legacyBox lists the display values of the 2009 flexible box syntax.
 var legacyBox = map[string]bool{
 	"-webkit-box": true, "-webkit-inline-box": true, "-moz-box": true, "-moz-inline-box": true, "box": true,
@@ -743,10 +732,10 @@ func (sc *styleComputer) flexStyle(legacy, legacyItem bool) {
 	r.only2009 = legacy
 	r.flexFlow()
 	if v, ok := r.first("justify-content", "-ms-flex-pack", "-webkit-box-pack", "-moz-box-pack", "box-pack"); ok {
-		sc.s.Justify = flexAlign(v)
+		setKeyword(flexAlignKeywords, v, &sc.s.Justify)
 	}
 	if v, ok := r.first("align-items", "-ms-flex-align", "-webkit-box-align", "-moz-box-align", "box-align"); ok {
-		sc.s.AlignItems = flexAlign(v)
+		setKeyword(flexAlignKeywords, v, &sc.s.AlignItems)
 	}
 	r.gaps()
 	// item properties of the newer syntaxes
@@ -801,10 +790,10 @@ func (r *flexReader) gap(i int, names ...string) {
 func (r *flexReader) box2009(legacy bool) {
 	s := r.sc.s
 	if v, ok := r.first("-webkit-box-orient", "-moz-box-orient", "box-orient"); ok && (v == "vertical" || v == "block-axis") {
-		s.FlexDir = "column"
+		s.FlexDir = flexColumn
 	}
 	if v, ok := r.first("-webkit-box-direction", "-moz-box-direction", "box-direction"); ok && v == "reverse" {
-		s.FlexDir += "-reverse"
+		s.FlexDir = reversed(s.FlexDir)
 	}
 	if v, ok := r.first("-webkit-box-lines", "box-lines"); ok && !legacy {
 		s.FlexWrap = v == "multiple" // WebKit never implemented multiple lines
@@ -824,9 +813,10 @@ func (r *flexReader) flexFlow() {
 			continue
 		}
 		for part := range strings.FieldsSeq(v) {
+			if d, ok := flexDirectionKeywords[part]; ok {
+				s.FlexDir = d
+			}
 			switch part {
-			case kwRow, "row-reverse", "column", "column-reverse":
-				s.FlexDir = part
 			case "wrap", "wrap-reverse":
 				s.FlexWrap = true
 			case kwNowrap:
@@ -855,9 +845,10 @@ func (r *flexReader) gaps() {
 func (r *flexReader) item() {
 	s := r.sc.s
 	if v, ok := r.first("align-self", "-ms-flex-item-align"); ok {
-		s.AlignSelf = v
-		if v != kwAuto {
-			s.AlignSelf = flexAlign(v)
+		if v == kwAuto {
+			s.AlignSelf = flexAuto
+		} else {
+			setKeyword(flexAlignKeywords, v, &s.AlignSelf)
 		}
 	}
 	// flex shorthand, then longhands
