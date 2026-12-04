@@ -104,7 +104,7 @@ func (r *run) setMetadata() {
 // checkPDFA reports content drawn so far that cannot be written as PDF/A.
 func (r *run) checkPDFA() error {
 	if err := r.pdf.PDFAProblem(); err != nil {
-		return fmt.Errorf("%w: %v; add a font that covers the text with AddFont or @font-face", ErrPDFA, err)
+		return fmt.Errorf("%w: %w; add a font that covers the text with AddFont or @font-face", ErrPDFA, err)
 	}
 	return nil
 }
