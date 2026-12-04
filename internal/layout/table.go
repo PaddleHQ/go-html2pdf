@@ -1,9 +1,6 @@
 package layout
 
-import (
-	"math"
-	"strconv"
-)
+import "strconv"
 
 type tCell struct {
 	b        *Box
@@ -192,9 +189,9 @@ func (g *grid) borderOverlap() (ovx, ovy float64) {
 	for _, row := range g.rows {
 		for _, cell := range row.cells {
 			bw := cell.b.St.BorderW
-			l, r = math.Max(l, bw[left]), math.Max(r, bw[right])
-			t, bo = math.Max(t, bw[top]), math.Max(bo, bw[bottom])
+			l, r = max(l, bw[left]), max(r, bw[right])
+			t, bo = max(t, bw[top]), max(bo, bw[bottom])
 		}
 	}
-	return math.Min(l, r), math.Min(t, bo)
+	return min(l, r), min(t, bo)
 }
