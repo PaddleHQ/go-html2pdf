@@ -116,11 +116,11 @@ func (d *Document) stopSegments(stops []GradientStop) []stopSegment {
 	var segs []stopSegment
 	pos, col := 0.0, rgb{}
 	if len(stops) > 0 {
-		col = d.stopColor(stops[0])
+		col = d.color(stops[0].R, stops[0].G, stops[0].B)
 	}
 	for _, s := range stops {
 		off := math.Max(Clamp01(s.Offset), pos)
-		c := d.stopColor(s)
+		c := d.color(s.R, s.G, s.B)
 		if off-pos >= minStopGap {
 			segs = append(segs, stopSegment{pos, off, col, c})
 			pos = off
@@ -133,17 +133,6 @@ func (d *Document) stopSegments(stops []GradientStop) []stopSegment {
 		segs[len(segs)-1].to = 1
 	}
 	return segs
-}
-
-// stopColor is the color of a stop, clamped and, in grayscale documents,
-// converted to its luminance.
-func (d *Document) stopColor(s GradientStop) rgb {
-	c := rgb{Clamp01(s.R), Clamp01(s.G), Clamp01(s.B)}
-	if d.gray {
-		l := math.Round((0.299*c.r+0.587*c.g+0.114*c.b)*1000) / 1000
-		c = rgb{l, l, l}
-	}
-	return c
 }
 
 // patternFor returns the shading pattern that places s with matrix m, which
