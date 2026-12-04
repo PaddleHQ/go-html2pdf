@@ -45,9 +45,9 @@ func (r *run) checkSecurityOptions() error {
 		return fmt.Errorf("%w: PDF/A forbids encryption (UserPassword, OwnerPassword, Permissions)", ErrPDFA)
 	}
 	// SetEncryption checks the passwords; try them on a scratch document so
-	// that a bad one fails before anything is loaded.
+	// that a bad one fails before anything is loaded. Its error says which.
 	if err := pdf.New().SetEncryption(e); err != nil {
-		return fmt.Errorf("html2pdf: %w", err)
+		return optionError("UserPassword or OwnerPassword", err)
 	}
 	return nil
 }
