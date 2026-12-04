@@ -31,22 +31,22 @@ func (c *ctx) band(y, h, x0, x1 float64) (bx0, bx1 float64) {
 	fl := c.live(y)
 	// floats are placed with non-decreasing tops (see placeFloat), so
 	// those starting below the span end the search
-	end := y + math.Max(h, eps)
+	end := y + max(h, eps)
 	fl = fl[:sort.Search(len(fl), func(i int) bool { return fl[i].y >= end })]
 	for _, f := range fl {
 		if f.y+f.h <= y+eps || f.y >= end {
 			continue
 		}
 		if f.left {
-			x0 = math.Max(x0, f.x+f.w)
+			x0 = max(x0, f.x+f.w)
 		} else {
-			x1 = math.Min(x1, f.x)
+			x1 = min(x1, f.x)
 		}
 	}
 	return x0, x1
 }
 
-// floatsBelow returns the smallest float bottom edge greater than y, or y.
+// nextFloatEdge returns the smallest float bottom edge below y, or y.
 func (c *ctx) nextFloatEdge(y float64) float64 {
 	best := math.Inf(1)
 	for _, f := range c.live(y) {
@@ -66,7 +66,7 @@ func (c *ctx) clearY(y float64, clr Clear) float64 {
 	}
 	for _, f := range c.live(y) {
 		if clr == clearBoth || (clr == clearLeft) == f.left {
-			y = math.Max(y, f.y+f.h)
+			y = max(y, f.y+f.h)
 		}
 	}
 	return y
@@ -87,7 +87,7 @@ func (c *ctx) placeFloat(b *Box, cx, y, cw float64) {
 		// CSS 2 float rule 5: a float's top is not above an earlier
 		// float's. Starting there also saves re-scanning the full rows
 		// of floats above, which made long runs of floats quadratic.
-		y = math.Max(y, fl[len(fl)-1].y)
+		y = max(y, fl[len(fl)-1].y)
 	}
 	fw := c.usedWidth(b, cw, -1)
 	mt, mb := st.Margin[top].px(cw), st.Margin[bottom].px(cw)
@@ -167,7 +167,7 @@ func (c *ctx) layoutAbs(e absEntry, px, py, pw, ph float64) {
 	mt, mb := st.Margin[top].px(pw), st.Margin[bottom].px(pw)
 	stretch := -1.0
 	if st.Left.set() && st.Right.set() {
-		stretch = math.Max(pw-st.Left.px(pw)-st.Right.px(pw)-ml-mr-c.hExtra(b, pw), 0)
+		stretch = max(pw-st.Left.px(pw)-st.Right.px(pw)-ml-mr-c.hExtra(b, pw), 0)
 	}
 	fw := c.usedWidth(b, pw, stretch)
 	outer := fw + ml + mr + c.hExtra(b, pw)
