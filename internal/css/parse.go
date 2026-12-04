@@ -200,7 +200,7 @@ func (p *parser) addRule(prelude, block string) {
 }
 
 func (p *parser) pageRule(prelude, block string) {
-	sel := lower(strings.TrimSpace(prelude))
+	sel := ascii.ToLower(strings.TrimSpace(prelude))
 	switch sel {
 	case "", ":first", ":left", ":right", ":blank":
 	default:
@@ -226,7 +226,7 @@ func (p *parser) pageRule(prelude, block string) {
 		b.WriteString(block[i:j])
 		i = j
 	}
-	if decls := parseDecls(b.String(), p.o.BaseURL); len(decls) > 0 {
+	if decls := ParseDeclarations(b.String(), p.o.BaseURL); len(decls) > 0 {
 		p.sheet.Pages = append(p.sheet.Pages, PageRule{Selector: sel, Decls: decls})
 	}
 }
