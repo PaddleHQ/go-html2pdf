@@ -1,6 +1,7 @@
 package html2pdf
 
 import (
+	"flag"
 	"fmt"
 	"net/url"
 	"strings"
@@ -21,6 +22,8 @@ import (
 //
 // Layout of single HTML fixtures is covered by internal/layout's
 // TestGoldenLayout.
+
+var update = flag.Bool("update", false, "rewrite the golden files under testdata/golden (also enabled by UPDATE_GOLDEN=1)")
 
 func goldenDoc(opts ...Option) *Document {
 	d := New(append([]Option{Now(time.Date(2024, 3, 9, 15, 4, 0, 0, time.UTC))}, opts...)...)
@@ -173,7 +176,7 @@ func TestGoldenDocuments(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			r := render(t, tc.doc())
-			golden.Compare(t, "doc-"+tc.name, dumpRun(r))
+			golden.Compare(t, "doc-"+tc.name, dumpRun(r), *update)
 		})
 	}
 }

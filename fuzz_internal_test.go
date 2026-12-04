@@ -136,8 +136,8 @@ func FuzzConvert(f *testing.F) {
 		if len(html) > 1<<16 {
 			return
 		}
-		d := New(CSSPageRules(true))
-		d.AddHTML(html, append(isolated(), EnableForms(forms))...)
+		d := New(append(isolated(), CSSPageRules(true))...)
+		d.AddHTML(html, EnableForms(forms))
 		d.AddTOC()
 		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 		defer cancel()
