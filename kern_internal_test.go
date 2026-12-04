@@ -73,7 +73,7 @@ func checkKerning(t *testing.T, head, family string, a, b rune) {
 func TestKerningSystemFont(t *testing.T) {
 	c := font.NewCollection()
 	for _, family := range []string{"Arial", "Liberation Sans", "DejaVu Sans", "Times New Roman", "Helvetica"} {
-		f := c.Match([]string{family}, false, false)
+		f := c.Match([]string{family}, 400, false)
 		if f.IsStandard() || f.Family() != family || f.Kern(f.GlyphID('A'), f.GlyphID('V')) >= 0 {
 			continue
 		}

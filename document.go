@@ -251,8 +251,11 @@ func FromURL(ctx context.Context, input string, opts ...Option) ([]byte, error) 
 
 // The attributes of log messages.
 const (
-	logURL   = "url.full"
-	logError = "exception.message"
+	logURL     = "url.full"
+	logError   = "exception.message"
+	logChar    = "glyph.character" // a character no font has
+	logScript  = "glyph.script"    // its Unicode script
+	logInstall = "glyph.install"   // the kind of font to install for it
 )
 
 type heading struct {
@@ -314,6 +317,8 @@ type run struct {
 	fontFaces      map[string]bool       // @font-face rules declared, see addFontFace
 }
 
+const missingGlyphMsg = "no installed font has a glyph for a character, so text in its script cannot be drawn"
+
 // missingGlyph warns, once per script, that no installed font has a glyph
 // for ch, which is then drawn as .notdef (an empty box) or "?".
 func (r *run) missingGlyph(ch rune) {
@@ -333,7 +338,8 @@ func (r *run) missingGlyph(ch rune) {
 	case "Han", "Hiragana", "Katakana", "Hangul", "Bopomofo":
 		hint = "a CJK font such as Noto Sans CJK (Debian/Ubuntu: fonts-noto-cjk)"
 	}
-	r.logf(logWarn, "no installed font has a glyph for %U %q (%s script), so such text cannot be drawn: install %s", ch, ch, script, hint)
+	r.log.WarnContext(r.ctx, missingGlyphMsg,
+		slog.String(logChar, fmt.Sprintf("%U %q", ch, ch)), slog.String(logScript, script), slog.String(logInstall, hint))
 }
 
 // maxSVGWork bounds the total work (svg.Image.Work) of the SVG images
