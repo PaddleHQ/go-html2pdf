@@ -28,11 +28,11 @@ const (
 	keywordNone       = "none"
 )
 
-// maxWork caps the work of compiling and drawing: elements visited, render
-// nodes, path segments and bytes of text, counting every <use> instance. It
-// bounds what a small document can expand to, while a single path or text of
-// any length is still kept. It is a variable for tests.
-var maxWork = 2 << 20
+// defaultMaxWork caps the work of compiling and drawing: elements visited,
+// render nodes, path segments and bytes of text, counting every <use>
+// instance. It bounds what a small document can expand to, while a single
+// path or text of any length is still kept.
+const defaultMaxWork = 2 << 20
 
 // clip is a clipping path in the user space of the node that carries it.
 type clip struct {
@@ -92,7 +92,8 @@ type compiler struct {
 	paths   map[*dom.Node]path
 	active  map[*dom.Node]bool // elements being expanded by use or clip-path
 	nodes   int
-	work    int // see maxWork
+	work    int // see defaultMaxWork
+	maxWork int
 }
 
 // tagOf returns the element name without an svg: namespace prefix.
@@ -183,7 +184,7 @@ var skipped = ascii.Words(tagSymbol + " " + tagLinearGradient + " " + tagRadialG
 // returns nil when there is nothing to draw.
 func (c *compiler) element(n *dom.Node, parent *style, vp viewport, depth int) *node {
 	c.work++ // every element walked costs, even one that draws nothing
-	if n.Type != dom.ElementNode || depth > maxDepth || c.nodes >= maxNodes || c.work >= maxWork {
+	if n.Type != dom.ElementNode || depth > maxDepth || c.nodes >= maxNodes || c.work >= c.maxWork {
 		return nil
 	}
 	tag := tagOf(n)
@@ -629,7 +630,7 @@ type clipPart struct {
 // Only geometry matters: paint, opacity and text play no part in a clip.
 func (c *compiler) clipShapes(n *dom.Node, st *style, vp viewport, m pdf.Matrix, depth int, out *[]clipPart) {
 	c.work++
-	if n.Type != dom.ElementNode || depth > maxDepth || c.work >= maxWork {
+	if n.Type != dom.ElementNode || depth > maxDepth || c.work >= c.maxWork {
 		return
 	}
 	p := c.props(n, st)
