@@ -1251,7 +1251,7 @@ func (m *textMeasure) collapsed(ln string, cur float64) float64 {
 }
 
 // word returns the min-content width of a word: its widest piece between
-// the break opportunities char and breaksAfter take.
+// the break opportunities addText takes.
 func (m *textMeasure) word(word string) float64 {
 	st := m.st
 	w, seg := 0.0, 0.0
@@ -1260,6 +1260,10 @@ func (m *textMeasure) word(word string) float64 {
 	n := 0 // characters in the current piece
 	rs := []rune(word)
 	for i, r := range rs {
+		if r == 0x200B { // a break with no advance, as in addText
+			w, seg, n, prevF = max(w, seg), 0, 0, nil
+			continue
+		}
 		if n > 0 && isCJK(r) {
 			w, seg, n, prevF = max(w, seg), 0, 0, nil
 		}
