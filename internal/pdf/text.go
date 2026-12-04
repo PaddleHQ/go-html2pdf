@@ -337,11 +337,15 @@ func (f *fontRes) toUnicode(gids []int) []byte {
 
 // extractedText returns the text a glyph drawn for r copies as. bidi.Shape
 // draws Arabic letters as presentation forms (U+FB50..U+FDFF and
-// U+FE70..U+FEFF); they copy as the letters they decompose to, so that
-// extracted text is searchable and a lam-alef ligature yields both letters.
+// U+FE70..U+FEFF); a form of one letter copies as that letter, so that
+// extracted text is searchable. A ligature of several letters (lam-alef)
+// keeps its code point: the glyphs are in visual order, and extractors that
+// reverse RTL runs would reverse the letters of a multi-letter entry too.
 func extractedText(r rune) []rune {
 	if r >= 0xFB50 && r <= 0xFDFF || r >= 0xFE70 && r <= 0xFEFF {
-		return []rune(norm.NFKC.String(string(r)))
+		if d := []rune(norm.NFKC.String(string(r))); len(d) == 1 {
+			return d
+		}
 	}
 	return []rune{r}
 }
