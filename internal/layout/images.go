@@ -89,7 +89,7 @@ func (w *resourceWalker) walk(n *dom.Node, ps *Style, pv *varEnv) {
 		return
 	}
 	st, vars := w.c.sharedStyleEnv(cfg.Cascade.Compute(n), ps, pv)
-	if st.Display == kwNone || !w.element(n, st) {
+	if st.Display == displayNone || !w.element(n, st) {
 		return
 	}
 	for ch := n.FirstChild; ch != nil; ch = ch.NextSibling {
@@ -107,13 +107,13 @@ func (w *resourceWalker) element(n *dom.Node, st *Style) bool {
 			w.add(&w.images, w.resolve(n.Attr("src")))
 		}
 		return false
-	case "br", elemWbr, elemInput, elemSelect, elemTextarea,
+	case elemBr, elemWbr, elemInput, elemSelect, elemTextarea,
 		elemSVG, "canvas", "iframe", "video", "audio", "object", "embed", "math":
 		return false // no children are built
 	}
 	// boxItem, reached through layoutBlock (or the row painting of a
 	// table) for every decorated block-level box that is not hidden.
-	if !cfg.NoBackground && st.BgImage != "" && st.Visibility != kwHidden && paintsBackground(st.Display) {
+	if !cfg.NoBackground && st.BgImage != "" && st.Visibility != visHidden && paintsBackground(st.Display) {
 		w.add(&w.images, w.resolve(st.BgImage))
 	}
 	return true
@@ -136,11 +136,12 @@ func (w *resourceWalker) text(n *dom.Node, ps *Style) {
 
 // paintsBackground reports whether a box of the given display paints its
 // background image as a block-level box.
-func paintsBackground(display string) bool {
+func paintsBackground(display Display) bool {
 	switch display {
-	case displayBlock, "list-item", displayInlineBlock, displayFlex, displayInlineFlex,
+	case displayBlock, displayListItem, displayInlineBlock, displayFlex, displayInlineFlex,
 		displayTable, displayInlineTable, displayTableCell, displayTableCaption, displayTableRow:
 		return true
+	default:
+		return false
 	}
-	return false
 }
