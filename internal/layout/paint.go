@@ -200,7 +200,7 @@ func (p *Painter) clip(it *Item) {
 	pg := p.Page
 	pg.Save()
 	p.clips = append(p.clips, p.alpha)
-	if it.Deco != nil && it.Deco.Radius != [4]float64{} && roundRect(pg, it.X, it.Y, it.W, it.H, it.Deco.Radius) {
+	if it.Deco != nil && it.Deco.Radius != [4][2]float64{} && roundRect(pg, it.X, it.Y, it.W, it.H, it.Deco.Radius) {
 		pg.Clip()
 	} else {
 		pg.ClipRect(it.X, it.Y, max(it.W, 0), max(it.H, 0))
