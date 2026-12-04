@@ -38,6 +38,8 @@ const (
 	elemImg      = "img"
 	elemSVG      = "svg"
 	elemWbr      = "wbr"
+	elemBr       = "br"
+	elemA        = "a"
 	elemInput    = "input"
 	elemSelect   = "select"
 	elemTextarea = "textarea"
