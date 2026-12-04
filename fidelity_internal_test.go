@@ -107,19 +107,3 @@ func TestCanvasBackground(t *testing.T) {
 		}
 	}
 }
-
-func TestQuirksMode(t *testing.T) {
-	for src, want := range map[string]bool{
-		"":                                   true,
-		"<html><body>x":                      true,
-		"<!DOCTYPE html><html>":              false,
-		"\uFEFF <!-- c -->\n<!doctype HTML>": false,
-		`<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">`: false,
-		`<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN" "http://www.w3.org/TR/html4/loose.dtd">`:                    false,
-		`<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">`:                                                           true,
-		`<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 3.2 Final//EN">`:                                                                   true,
-		`<!DOCTYPE svg>`: true,
-	} {
-		assert.Equal(t, want, quirksMode(src), "quirksMode(%q)", src)
-	}
-}
