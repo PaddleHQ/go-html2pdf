@@ -123,14 +123,14 @@ var (
 
 // The standard font families.
 const (
-	stdFamilyHelvetica = "Helvetica"
-	stdFamilyTimes     = "Times"
-	stdFamilyCourier   = "Courier"
+	stdHelvetica = "Helvetica"
+	stdTimes     = "Times"
+	stdCourier   = "Courier"
 )
 
 var stdFonts = []*stdFont{
 	{
-		name: "Helvetica", family: stdFamilyHelvetica, bold: false, italic: false, widths: &widthsHelvetica,
+		name: "Helvetica", family: stdHelvetica, bold: false, italic: false, widths: &widthsHelvetica,
 		stemV: 88,
 		metrics: metrics{
 			ascent: 905, descent: 212, lineGap: 33, capHeight: 718, xHeight: 523, ulPos: 100, ulThick: 50,
@@ -138,7 +138,7 @@ var stdFonts = []*stdFont{
 		},
 	},
 	{
-		name: "Helvetica-Bold", family: stdFamilyHelvetica, bold: true, italic: false, widths: &widthsHelveticaBold,
+		name: "Helvetica-Bold", family: stdHelvetica, bold: true, italic: false, widths: &widthsHelveticaBold,
 		stemV: 140,
 		metrics: metrics{
 			ascent: 905, descent: 212, lineGap: 33, capHeight: 718, xHeight: 532, ulPos: 100, ulThick: 50,
@@ -146,7 +146,7 @@ var stdFonts = []*stdFont{
 		},
 	},
 	{
-		name: "Helvetica-Oblique", family: stdFamilyHelvetica, bold: false, italic: true, widths: &widthsHelvetica,
+		name: "Helvetica-Oblique", family: stdHelvetica, bold: false, italic: true, widths: &widthsHelvetica,
 		stemV: 88,
 		metrics: metrics{
 			ascent: 905, descent: 212, lineGap: 33, capHeight: 718, xHeight: 523, ulPos: 100, ulThick: 50,
@@ -154,7 +154,7 @@ var stdFonts = []*stdFont{
 		},
 	},
 	{
-		name: "Helvetica-BoldOblique", family: stdFamilyHelvetica, bold: true, italic: true, widths: &widthsHelveticaBold,
+		name: "Helvetica-BoldOblique", family: stdHelvetica, bold: true, italic: true, widths: &widthsHelveticaBold,
 		stemV: 140,
 		metrics: metrics{
 			ascent: 905, descent: 212, lineGap: 33, capHeight: 718, xHeight: 532, ulPos: 100, ulThick: 50,
@@ -162,7 +162,7 @@ var stdFonts = []*stdFont{
 		},
 	},
 	{
-		name: "Times-Roman", family: stdFamilyTimes, bold: false, italic: false, widths: &widthsTimesRoman,
+		name: "Times-Roman", family: stdTimes, bold: false, italic: false, widths: &widthsTimesRoman,
 		stemV: 84,
 		metrics: metrics{
 			ascent: 891, descent: 216, lineGap: 42, capHeight: 662, xHeight: 450, ulPos: 100, ulThick: 50,
@@ -170,7 +170,7 @@ var stdFonts = []*stdFont{
 		},
 	},
 	{
-		name: "Times-Bold", family: stdFamilyTimes, bold: true, italic: false, widths: &widthsTimesBold,
+		name: "Times-Bold", family: stdTimes, bold: true, italic: false, widths: &widthsTimesBold,
 		stemV: 139,
 		metrics: metrics{
 			ascent: 891, descent: 216, lineGap: 42, capHeight: 676, xHeight: 461, ulPos: 100, ulThick: 50,
@@ -178,7 +178,7 @@ var stdFonts = []*stdFont{
 		},
 	},
 	{
-		name: "Times-Italic", family: stdFamilyTimes, bold: false, italic: true, widths: &widthsTimesItalic,
+		name: "Times-Italic", family: stdTimes, bold: false, italic: true, widths: &widthsTimesItalic,
 		stemV: 76,
 		metrics: metrics{
 			ascent: 891, descent: 216, lineGap: 42, capHeight: 653, xHeight: 441, ulPos: 100, ulThick: 50,
@@ -186,7 +186,7 @@ var stdFonts = []*stdFont{
 		},
 	},
 	{
-		name: "Times-BoldItalic", family: stdFamilyTimes, bold: true, italic: true, widths: &widthsTimesBoldItalic,
+		name: "Times-BoldItalic", family: stdTimes, bold: true, italic: true, widths: &widthsTimesBoldItalic,
 		stemV: 121,
 		metrics: metrics{
 			ascent: 891, descent: 216, lineGap: 42, capHeight: 669, xHeight: 462, ulPos: 100, ulThick: 50,
@@ -194,7 +194,7 @@ var stdFonts = []*stdFont{
 		},
 	},
 	{
-		name: "Courier", family: stdFamilyCourier, bold: false, italic: false, widths: &widthsCourier,
+		name: "Courier", family: stdCourier, bold: false, italic: false, widths: &widthsCourier,
 		stemV: 51,
 		metrics: metrics{
 			ascent: 833, descent: 300, lineGap: 0, capHeight: 562, xHeight: 426, ulPos: 100, ulThick: 50,
@@ -202,7 +202,7 @@ var stdFonts = []*stdFont{
 		},
 	},
 	{
-		name: "Courier-Bold", family: stdFamilyCourier, bold: true, italic: false, widths: &widthsCourier,
+		name: "Courier-Bold", family: stdCourier, bold: true, italic: false, widths: &widthsCourier,
 		stemV: 106,
 		metrics: metrics{
 			ascent: 833, descent: 300, lineGap: 0, capHeight: 562, xHeight: 439, ulPos: 100, ulThick: 50,
@@ -210,7 +210,7 @@ var stdFonts = []*stdFont{
 		},
 	},
 	{
-		name: "Courier-Oblique", family: stdFamilyCourier, bold: false, italic: true, widths: &widthsCourier,
+		name: "Courier-Oblique", family: stdCourier, bold: false, italic: true, widths: &widthsCourier,
 		stemV: 51,
 		metrics: metrics{
 			ascent: 833, descent: 300, lineGap: 0, capHeight: 562, xHeight: 426, ulPos: 100, ulThick: 50,
@@ -218,7 +218,7 @@ var stdFonts = []*stdFont{
 		},
 	},
 	{
-		name: "Courier-BoldOblique", family: stdFamilyCourier, bold: true, italic: true, widths: &widthsCourier,
+		name: "Courier-BoldOblique", family: stdCourier, bold: true, italic: true, widths: &widthsCourier,
 		stemV: 106,
 		metrics: metrics{
 			ascent: 833, descent: 300, lineGap: 0, capHeight: 562, xHeight: 439, ulPos: 100, ulThick: 50,
