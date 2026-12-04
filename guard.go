@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 )
@@ -106,27 +105,52 @@ func blockedError(ip netip.Addr, host string) error {
 type dialFunc func(ctx context.Context, network, addr string) (net.Conn, error)
 
 // netGuard holds the state of a guarded transport: the dialers it connects
-// with once an address has been checked, and the proxies in use.
+// with once an address has been checked.
 type netGuard struct {
 	dial, proxyDial dialFunc
-	proxies         sync.Map // host:port of the proxies in use
+	blocked         func(netip.AddrPort) bool // the addresses refused
+}
 
-	blocked func(netip.AddrPort) bool // the addresses refused
+// guardedTransport is an *http.Transport guarded by BlockPrivateNetworks.
+type guardedTransport struct {
+	*http.Transport
+}
+
+// proxyDialKey is the context key of the host:port of the proxy a request
+// goes through.
+type proxyDialKey struct{}
+
+// RoundTrip marks the context of a request that goes through a proxy with
+// the proxy's address. net/http dials with the request's context values, so
+// dialContext exempts the dial of that proxy, made for that request, and no
+// other connection to the same address.
+func (t *guardedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if t.Proxy != nil {
+		pu, err := t.Proxy(req)
+		if err != nil {
+			return nil, err //nolint:wrapcheck // the guard's own refusal, or the proxy option's error
+		}
+		if pu != nil {
+			req = req.WithContext(context.WithValue(req.Context(), proxyDialKey{}, proxyAddr(pu)))
+		}
+	}
+	return t.Transport.RoundTrip(req) //nolint:wrapcheck // the transport's errors, as an unguarded transport returns them
 }
 
 // guardTransport makes tr refuse connections to private network addresses.
 // Host names are resolved once, every resolved address is checked and the
 // connection is made to a checked address, so neither DNS rebinding nor
 // redirects get past it; the default dialer re-checks the socket address.
-// Connections to the proxy chosen by tr.Proxy are exempt, since the proxy
-// resolves the destination itself; requests sent through a proxy are
-// refused only when their host is a private IP literal or localhost.
+// The connection to the proxy tr.Proxy chooses for a request is exempt,
+// since the proxy resolves the destination itself; requests sent through a
+// proxy are refused only when their host is a private IP literal or
+// localhost.
 //
 // blocked, when not nil, replaces the check of the addresses refused.
-func guardTransport(tr *http.Transport, custom bool, blocked func(netip.AddrPort) bool) error {
+func guardTransport(tr *http.Transport, custom bool, blocked func(netip.AddrPort) bool) (*guardedTransport, error) {
 	//nolint:staticcheck // SA1019: the deprecated hooks would bypass the guard too
 	if tr.DialTLSContext != nil || tr.DialTLS != nil || tr.Dial != nil {
-		return errGuardDialHooks
+		return nil, errGuardDialHooks
 	}
 	// A caller-supplied DialContext is kept and given checked IP addresses;
 	// otherwise a dialer that re-checks the socket address is used, and a
@@ -148,7 +172,7 @@ func guardTransport(tr *http.Transport, custom bool, blocked func(netip.AddrPort
 		tr.Proxy = g.proxy(next)
 	}
 	tr.DialContext = g.dialContext
-	return nil
+	return &guardedTransport{tr}, nil
 }
 
 // checkSocketAddr is the net.Dialer control function of a guarded
@@ -166,8 +190,7 @@ func (g *netGuard) checkSocketAddr(_ context.Context, _, address string, _ sysca
 
 // proxy wraps the Proxy function of a guarded transport: it refuses
 // requests for localhost or a private IP literal that would go through a
-// proxy, and records the proxies it chooses so that dialContext lets
-// connections to them through.
+// proxy.
 func (g *netGuard) proxy(next func(*http.Request) (*url.URL, error)) func(*http.Request) (*url.URL, error) {
 	return func(req *http.Request) (*url.URL, error) {
 		pu, err := next(req)
@@ -181,14 +204,13 @@ func (g *netGuard) proxy(next func(*http.Request) (*url.URL, error)) func(*http.
 		if ip, err := netip.ParseAddr(host); err == nil && isPrivateAddr(ip) {
 			return nil, blockedError(ip, "")
 		}
-		g.proxies.Store(proxyAddr(pu), true)
 		return pu, nil
 	}
 }
 
 // dialContext is the DialContext of a guarded transport.
 func (g *netGuard) dialContext(ctx context.Context, network, addr string) (net.Conn, error) {
-	if _, ok := g.proxies.Load(addr); ok {
+	if proxy, _ := ctx.Value(proxyDialKey{}).(string); proxy == addr {
 		return g.proxyDial(ctx, network, addr)
 	}
 	host, portStr, err := net.SplitHostPort(addr)
