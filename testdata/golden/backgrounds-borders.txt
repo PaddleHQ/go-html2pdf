@@ -18,7 +18,7 @@ page 1
   text x=14 y=454 w=58.53 h=18 base=467.5 size=13 color=#000000 font=Helvetica "Radius 12"
   rect x=8 y=508 w=404 h=48 color=#bbdd99 radius[8 24 0 4]
   text x=12 y=512 w=100.41 h=18 base=525.5 size=13 color=#000000 font=Helvetica "Per-corner radius"
-  rect x=8 y=564 w=68 h=68 color=#ffaa00
+  rect x=8 y=564 w=68 h=68 color=#ffaa00 radius[34 34 34 34]
   text x=12 y=568 w=38.3 h=18 base=581.5 size=13 color=#000000 font=Helvetica "Round"
   rect x=8 y=640 w=404 h=48 color=#0000c840
   text x=12 y=644 w=67.91 h=18 base=657.5 size=13 color=#000000 font=Helvetica "Translucent"
