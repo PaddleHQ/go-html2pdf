@@ -494,8 +494,8 @@ func Lang(tag string) GlobalOption { return func(g *globalOptions) { g.meta.Lang
 func XMPMetadata(v bool) GlobalOption { return func(g *globalOptions) { g.meta.XMP = v } }
 
 // PDFA produces a document that claims conformance with PDF/A at the given
-// level: "2b" (PDF/A-2b, ISO 19005-2) or "3b" (PDF/A-3b, ISO 19005-3); ""
-// turns it off. PDF/A-1 is not supported because it forbids transparency.
+// level, PDFA2b or PDFA3b; PDFANone turns it off. PDF/A-1 is not supported
+// because it forbids transparency.
 // The PDF is written as version 1.7 with XMP metadata and an embedded sRGB
 // output intent. All text must be drawn with embeddable (TrueType or
 // OpenType) fonts: conversion fails with an error wrapping ErrPDFA when text
@@ -503,7 +503,47 @@ func XMPMetadata(v bool) GlobalOption { return func(g *globalOptions) { g.meta.X
 // font matches, or a character no available font has. EnableForms cannot be
 // combined with PDFA. Conformance has not been verified on every input; see
 // the README.
-func PDFA(level string) GlobalOption { return func(g *globalOptions) { g.meta.PDFA = level } }
+func PDFA(level PDFALevel) GlobalOption {
+	var err error
+	if level > PDFA3b {
+		err = fmt.Errorf("%w %d", errUnknownPDFALevel, level)
+	}
+	return func(g *globalOptions) { g.meta.PDFA = level; g.fail("PDFA", err) }
+}
+
+// PDFALevel is a PDF/A conformance level.
+type PDFALevel uint8
+
+// PDF/A conformance levels.
+const (
+	PDFANone PDFALevel = iota // plain PDF, the default
+	PDFA2b                    // PDF/A-2b, ISO 19005-2, basic conformance
+	PDFA3b                    // PDF/A-3b, ISO 19005-3, basic conformance
+)
+
+func (l PDFALevel) String() string {
+	switch l {
+	case PDFANone:
+		return "none"
+	case PDFA2b:
+		return "PDF/A-2b"
+	case PDFA3b:
+		return "PDF/A-3b"
+	}
+	return "PDFALevel(" + strconv.Itoa(int(l)) + ")"
+}
+
+// part returns the part of ISO 19005 the level belongs to, 0 for none.
+func (l PDFALevel) part() int {
+	switch l {
+	case PDFA2b:
+		return 2
+	case PDFA3b:
+		return 3
+	case PDFANone:
+	}
+	return 0
+}
 
 // The following options protect the PDF with passwords and permissions
 // (the PDF Standard security handler) and write a smaller file. They have

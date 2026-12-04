@@ -33,6 +33,7 @@ var (
 	errUnknownEncoding     = errors.New("unknown encoding")
 	errRelativeURL         = errors.New("not an absolute URL")
 	errNotFont             = errors.New("data is not a TrueType, OpenType, WOFF or WOFF2 font")
+	errUnknownPDFALevel    = errors.New("unknown PDF/A level")
 )
 
 // optionError reports the invalid value of the option name.
