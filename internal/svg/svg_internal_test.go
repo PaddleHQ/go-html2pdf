@@ -62,7 +62,7 @@ func (l placed) bounds() rect {
 // root of the render tree.
 type placedLeaf struct {
 	leaf    leaf
-	ctm     matrix
+	ctm     pdf.Matrix
 	opacity float64
 }
 
@@ -81,9 +81,9 @@ func (l placedLeaf) bounds() rect {
 
 func allLeaves(im *Image) []placedLeaf {
 	var out []placedLeaf
-	var walk func(n *node, m matrix, op float64)
-	walk = func(n *node, m matrix, op float64) {
-		m = n.m.mul(m)
+	var walk func(n *node, m pdf.Matrix, op float64)
+	walk = func(n *node, m pdf.Matrix, op float64) {
+		m = n.m.Mul(m)
 		op *= n.opacity
 		if n.leaf != nil {
 			out = append(out, placedLeaf{n.leaf, m, op})
@@ -93,7 +93,7 @@ func allLeaves(im *Image) []placedLeaf {
 		}
 	}
 	if im.root != nil {
-		walk(im.root, identity, 1)
+		walk(im.root, pdf.Identity, 1)
 	}
 	return out
 }
