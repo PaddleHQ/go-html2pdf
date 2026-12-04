@@ -1,8 +1,8 @@
 package html2pdf
 
 import (
-	"bytes"
 	"encoding/base64"
+	"log/slog"
 	"os"
 	"regexp"
 	"slices"
@@ -106,8 +106,8 @@ func sortedRunes(s string) string {
 // includes it, none from .notdef or a fallback font, and the line metrics
 // come from the latin face (whose range has the space).
 func TestFontFaceUnicodeRange(t *testing.T) {
-	var log bytes.Buffer
-	d := New(NoPDFCompression(true), Logger(&log))
+	var h recorder
+	d := New(NoPDFCompression(true), Logger(slog.New(&h)))
 	d.newFonts = font.NewEmptyCollection
 	d.AddHTML(`<style>` + subsetRules(t, "") + `p { font-family: 'Lato'; font-size: 20px; margin: 0 }</style><p>` + issueText + `</p>`)
 	r := render(t, d)
@@ -131,7 +131,7 @@ func TestFontFaceUnicodeRange(t *testing.T) {
 		drawn.WriteString(it.Text)
 	}
 	assert.Equal(t, strings.ReplaceAll(issueText, " ", ""), strings.ReplaceAll(drawn.String(), " ", ""), "drawn %q", drawn.String())
-	assert.NotContains(t, log.String(), "glyph", "missing glyphs reported")
+	assert.Empty(t, h.attrs(missingGlyphMsg, logChar), "missing glyphs reported")
 
 	data, err := d.Bytes()
 	require.NoError(t, err)
@@ -161,8 +161,8 @@ func TestFontFaceUnicodeRange(t *testing.T) {
 // family of font-family, and is reported missing (and drawn as .notdef)
 // only when no font has it.
 func TestFontFaceNextFamily(t *testing.T) {
-	var log bytes.Buffer
-	d := New(Logger(&log))
+	var h recorder
+	d := New(Logger(slog.New(&h)))
 	d.newFonts = font.NewEmptyCollection
 	d.AddHTML(`<style>@font-face { font-family: Ext; src: url(` + subsetDataURL(t, "synth-latinext.woff2") + `); unicode-range: U+0100-017F }
 		p { font-family: Ext, Times }</style><p>Łx ƀ</p>`)
@@ -177,7 +177,7 @@ func TestFontFaceNextFamily(t *testing.T) {
 	// font, which also draws the ƀ that no font has.
 	assert.Equal(t, "SynthLatinExt-Regular", faces["Ł"], "faces %q", faces)
 	assert.Equal(t, "Times-Roman", faces["x ƀ"], "faces %q", faces)
-	l := log.String()
-	assert.Contains(t, l, "U+0180", "log does not report U+0180")
-	assert.NotContains(t, l, "U+0141", "log reports U+0141")
+	missing := strings.Join(h.attrs(missingGlyphMsg, logChar), " ")
+	assert.Contains(t, missing, "U+0180", "log does not report U+0180")
+	assert.NotContains(t, missing, "U+0141", "log reports U+0141")
 }
