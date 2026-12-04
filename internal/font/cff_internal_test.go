@@ -1,6 +1,7 @@
 package font
 
 import (
+	"bytes"
 	"flag"
 	"os"
 	"path/filepath"
@@ -579,4 +580,18 @@ func TestCFFScanBudgetIsPerSubset(t *testing.T) {
 	assert.LessOrEqual(t, steps, csTotalBudget+csGlyphBudget)
 	assert.True(t, use.allG, "an exhausted budget keeps every subroutine")
 	assert.True(t, use.allL[0], "an exhausted budget keeps every subroutine")
+}
+
+// cffSFNT wraps a CFF table in the tables of testFont.
+func cffSFNT(cff []byte, family string) []byte {
+	tables := []sfntTable{{tagCFF, cff}}
+	base := testFont(4, family, false, false)
+	r := bytes.NewReader(base)
+	dir, _ := readDir(r, 0)
+	for tag := range dir {
+		if tag != tagGlyf && tag != tagLoca {
+			tables = append(tables, sfntTable{tag, dir.read(r, tag)})
+		}
+	}
+	return assembleSFNT(0x4F54544F, tables) // 'OTTO'
 }
