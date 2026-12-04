@@ -16,7 +16,7 @@ import (
 
 // run lays out HTML with the standard (metric-only) fonts so results do
 // not depend on the fonts installed on the machine.
-func run(t *testing.T, html string, width, pageH float64) *Result {
+func run(t testing.TB, html string, width, pageH float64) *Result {
 	t.Helper()
 	doc := dom.Parse(html)
 	cas := css.NewCascade()
