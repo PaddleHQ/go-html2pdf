@@ -166,7 +166,7 @@ func (d *drawer) clip(clips []clip, m pdf.Matrix) {
 // image draws a raster image. Each distinct image is registered with the
 // document once, so its data is hashed once however many instances and
 // draws there are.
-func (d *drawer) image(l *imageLeaf, m matrix, opacity float64) {
+func (d *drawer) image(l *imageLeaf, m pdf.Matrix, opacity float64) {
 	img, seen := d.images[l.src]
 	if !seen {
 		if d.reg != nil {
