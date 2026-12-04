@@ -208,7 +208,7 @@ func (pp *pathParser) step() bool {
 	if rel {
 		ox, oy = pp.cx, pp.cy
 	}
-	if !pp.segment(up, ox, oy) {
+	if draw, ok := commands[up]; !ok || !draw(pp, ox, oy) {
 		return false
 	}
 	pp.prev = up
@@ -236,39 +236,20 @@ func (pp *pathParser) nextCommand() bool {
 	return true
 }
 
-// segment draws one segment of the upper-cased command up, with (ox, oy)
-// the offset of relative coordinates. It reports false on malformed data.
-func (pp *pathParser) segment(up byte, ox, oy float64) bool {
-	switch up {
-	case 'M':
-		return pp.move(ox, oy)
-	case 'Z':
-		return pp.closePath()
-	case 'L':
-		return pp.line(ox, oy)
-	case 'H':
-		return pp.horizontal(ox)
-	case 'V':
-		return pp.vertical(oy)
-	}
-	return pp.curve(up, ox, oy)
-}
-
-// curve draws one segment of a curve command, like segment.
-func (pp *pathParser) curve(up byte, ox, oy float64) bool {
-	switch up {
-	case 'C':
-		return pp.cubic(ox, oy)
-	case 'S':
-		return pp.smoothCubic(ox, oy)
-	case 'Q':
-		return pp.quad(ox, oy)
-	case 'T':
-		return pp.smoothQuad(ox, oy)
-	case 'A':
-		return pp.arc(ox, oy)
-	}
-	return false
+// commands draws one segment of each upper-cased path command, with (ox,
+// oy) the offset of relative coordinates. A command reports false on
+// malformed data.
+var commands = map[byte]func(pp *pathParser, ox, oy float64) bool{
+	'M': (*pathParser).move,
+	'Z': (*pathParser).closePath,
+	'L': (*pathParser).line,
+	'H': (*pathParser).horizontal,
+	'V': (*pathParser).vertical,
+	'C': (*pathParser).cubic,
+	'S': (*pathParser).smoothCubic,
+	'Q': (*pathParser).quad,
+	'T': (*pathParser).smoothQuad,
+	'A': (*pathParser).arc,
 }
 
 func (pp *pathParser) num() (float64, bool) {
@@ -318,7 +299,7 @@ func (pp *pathParser) move(ox, oy float64) bool {
 	return true
 }
 
-func (pp *pathParser) closePath() bool {
+func (pp *pathParser) closePath(_, _ float64) bool {
 	if !pp.closed {
 		pp.p.ClosePath()
 	}
@@ -337,7 +318,7 @@ func (pp *pathParser) line(ox, oy float64) bool {
 	return true
 }
 
-func (pp *pathParser) horizontal(ox float64) bool {
+func (pp *pathParser) horizontal(ox, _ float64) bool {
 	if !pp.nums(1) {
 		return false
 	}
@@ -347,7 +328,7 @@ func (pp *pathParser) horizontal(ox float64) bool {
 	return true
 }
 
-func (pp *pathParser) vertical(oy float64) bool {
+func (pp *pathParser) vertical(_, oy float64) bool {
 	if !pp.nums(1) {
 		return false
 	}
