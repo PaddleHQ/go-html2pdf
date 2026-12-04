@@ -134,8 +134,8 @@ func testFont(cmapFormat int, family string, bold, italic bool) []byte {
 func TestSyntheticFont(t *testing.T) {
 	for _, format := range []int{4, 6, 12} {
 		c := NewEmptyCollection()
-		require.NoError(t, c.AddData(testFont(format, "Testy", false, false), "", false, false), "format %d", format)
-		f := c.Match([]string{"TESTY"}, false, false)
+		require.NoError(t, c.AddData(testFont(format, "Testy", false, false), "", 400, false), "format %d", format)
+		f := c.Match([]string{"TESTY"}, 400, false)
 		require.False(t, f.IsStandard(), "format %d: wrong face", format)
 		require.Equal(t, "Testy", f.Family(), "format %d: wrong face", format)
 		require.Equal(t, "Testy-Regular", f.PostScriptName(), "format %d: wrong face", format)
@@ -312,21 +312,24 @@ func TestStandardMetricsAFM(t *testing.T) {
 func TestEmptyCollectionStandardFallbacks(t *testing.T) {
 	c := NewEmptyCollection()
 	cases := []struct {
-		families     []string
-		bold, italic bool
-		want         string
+		families []string
+		weight   int
+		italic   bool
+		want     string
 	}{
-		{nil, false, false, "Helvetica"},
-		{[]string{"Arial", "sans-serif"}, true, false, "Helvetica-Bold"},
-		{[]string{"Georgia", "serif"}, false, false, "Times-Roman"},
-		{[]string{"Times New Roman"}, true, true, "Times-BoldItalic"},
-		{[]string{"serif"}, false, true, "Times-Italic"},
-		{[]string{"Courier New", "monospace"}, false, false, "Courier"},
-		{[]string{"monospace"}, true, true, "Courier-BoldOblique"},
-		{[]string{"Comic Sans MS", "cursive"}, false, true, "Helvetica-Oblique"},
+		{nil, 400, false, "Helvetica"},
+		{[]string{"Arial", "sans-serif"}, 700, false, "Helvetica-Bold"},
+		{[]string{"Georgia", "serif"}, 400, false, "Times-Roman"},
+		{[]string{"Times New Roman"}, 700, true, "Times-BoldItalic"},
+		{[]string{"serif"}, 400, true, "Times-Italic"},
+		{[]string{"Courier New", "monospace"}, 400, false, "Courier"},
+		{[]string{"monospace"}, 700, true, "Courier-BoldOblique"},
+		{[]string{"Comic Sans MS", "cursive"}, 400, true, "Helvetica-Oblique"},
+		{[]string{"serif"}, 600, false, "Times-Bold"},
+		{[]string{"serif"}, 500, false, "Times-Roman"},
 	}
 	for _, tc := range cases {
-		assert.Equal(t, tc.want, c.Match(tc.families, tc.bold, tc.italic).PostScriptName(), "Match(%v, %v, %v)", tc.families, tc.bold, tc.italic)
+		assert.Equal(t, tc.want, c.Match(tc.families, tc.weight, tc.italic).PostScriptName(), "Match(%v, %d, %v)", tc.families, tc.weight, tc.italic)
 	}
 }
 
