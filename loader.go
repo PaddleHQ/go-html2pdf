@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/base64"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -20,6 +19,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/PaddleHQ/go-html2pdf/internal/datauri"
 )
 
 const (
@@ -30,7 +31,6 @@ var (
 	errInternalLoad      = errors.New("html2pdf: internal error loading")
 	errUnsupportedScheme = errors.New("unsupported URL scheme")
 	errHTTPStatus        = errors.New("HTTP status")
-	errMalformedDataURL  = errors.New("malformed data URL")
 )
 
 type resource struct {
@@ -266,7 +266,7 @@ func (l *loader) fetch(rawURL string, main bool) *resource {
 
 // cacheKey is the URL a fetch of rawURL loads and caches under.
 func cacheKey(rawURL string) string {
-	if i := strings.IndexByte(rawURL, '#'); i >= 0 && !strings.HasPrefix(rawURL, "data:") {
+	if i := strings.IndexByte(rawURL, '#'); i >= 0 && !datauri.Is(rawURL) {
 		return rawURL[:i]
 	}
 	return rawURL
@@ -310,7 +310,7 @@ func (l *loader) fetchUncached(rawURL string, main bool) *resource {
 	if err := l.ctx.Err(); err != nil {
 		return &resource{err: err}
 	}
-	if strings.HasPrefix(rawURL, "data:") {
+	if datauri.Is(rawURL) {
 		return decodeDataURL(rawURL)
 	}
 	u, err := url.Parse(rawURL)
@@ -447,34 +447,8 @@ func multipartBody(o *pageOptions) (body io.Reader, ctype string, failed *resour
 	return &buf, mw.FormDataContentType(), nil
 }
 
+// decodeDataURL loads a data: URL.
 func decodeDataURL(s string) *resource {
-	rest := strings.TrimPrefix(s, "data:")
-	before, after, ok := strings.Cut(rest, ",")
-	if !ok {
-		return &resource{err: errMalformedDataURL}
-	}
-	meta, payload := before, after
-	r := &resource{url: "data:"}
-	if before, ok := strings.CutSuffix(meta, ";base64"); ok {
-		r.contentType = before
-		payload = strings.Map(func(c rune) rune {
-			if c == ' ' || c == '\n' || c == '\r' || c == '\t' {
-				return -1
-			}
-			return c
-		}, payload)
-		if un, err := url.PathUnescape(payload); err == nil {
-			payload = un
-		}
-		data, err := base64.StdEncoding.DecodeString(payload)
-		if err != nil {
-			data, err = base64.RawStdEncoding.DecodeString(strings.TrimRight(payload, "="))
-		}
-		r.data, r.err = data, err
-		return r
-	}
-	r.contentType = meta
-	un, err := url.PathUnescape(payload)
-	r.data, r.err = []byte(un), err
-	return r
+	mt, data, err := datauri.Decode(s)
+	return &resource{url: "data:", contentType: mt, data: data, err: err}
 }
