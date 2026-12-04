@@ -23,3 +23,18 @@ func BenchmarkAdvanceGlyphID(b *testing.B) {
 		})
 	}
 }
+
+// BenchmarkKern looks up every adjacent pair of a line of text.
+func BenchmarkKern(b *testing.B) {
+	f := systemKernFont(b)
+	text := []rune("AVAVAVAV To To To P. P. Wa Wa. The quick brown fox jumps over the lazy dog.")
+	gids := make([]uint16, len(text))
+	for i, r := range text {
+		gids[i] = f.GlyphID(r)
+	}
+	for b.Loop() {
+		for j := 1; j < len(gids); j++ {
+			f.Kern(gids[j-1], gids[j])
+		}
+	}
+}
