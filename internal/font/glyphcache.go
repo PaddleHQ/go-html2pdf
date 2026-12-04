@@ -5,7 +5,7 @@ import (
 	"sync/atomic"
 )
 
-// glyphCache memoises resolved glyph ids (after cmap lookup, the symbol-font
+// glyphCache memoizes resolved glyph ids (after cmap lookup, the symbol-font
 // fallback and the non-breaking substitutions) per rune. The Basic
 // Multilingual Plane is covered by lazily allocated pages of atomics so the
 // hot path is two atomic loads and no lock; runes beyond it use a sync.Map.
