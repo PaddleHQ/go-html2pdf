@@ -46,8 +46,8 @@ func TestDecodeText(t *testing.T) {
 // x-user-defined means windows-1252, as the HTML prescan says.
 func TestMetaCharsetLabelCorrections(t *testing.T) {
 	for _, label := range []string{"utf-16", "utf-16le", "UTF-16BE", "unicode", "ucs-2", "csunicode", "iso-10646-ucs-2", "unicodefffe"} {
-		src := `<meta charset="` + label + `"><p>Hello caf` + "\xc3\xa9</p>"
-		assert.Equal(t, src[:strings.Index(src, "<p>")]+"<p>Hello café</p>", decodeText([]byte(src), "", "", true), label)
+		meta := `<meta charset="` + label + `">`
+		assert.Equal(t, meta+"<p>Hello café</p>", decodeText([]byte(meta+"<p>Hello caf\xc3\xa9</p>"), "", "", true), label)
 	}
 	assert.Equal(t, `<meta charset="x-user-defined"><p>café</p>`,
 		decodeText([]byte("<meta charset=\"x-user-defined\"><p>caf\xe9</p>"), "", "", true))
