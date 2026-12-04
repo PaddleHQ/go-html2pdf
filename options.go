@@ -54,14 +54,14 @@ type pageOptions struct {
 	CustomHeaders           []nameValue
 	CustomHeaderPropagation bool
 	EnableLocalFileAccess   bool
-	Password                string
+	HTTPPassword            string
 	Post                    []nameValue
 	PostFiles               []nameValue
 	Proxy                   string
 	SSLCrtPath              string
 	SSLKeyPassword          string
 	SSLKeyPath              string
-	Username                string
+	HTTPUsername            string
 
 	Err error // the invalid options given, joined
 }
@@ -153,11 +153,12 @@ func EnableLocalFileAccess(v bool) PageOption {
 	return func(p *pageOptions) { p.EnableLocalFileAccess = v }
 }
 
-// Username (--username) sets the HTTP authentication username.
-func Username(u string) PageOption { return func(p *pageOptions) { p.Username = u } }
+// HTTPUsername (--username) sets the username of HTTP basic authentication.
+func HTTPUsername(u string) PageOption { return func(p *pageOptions) { p.HTTPUsername = u } }
 
-// Password (--password) sets the HTTP authentication password.
-func Password(pw string) PageOption { return func(p *pageOptions) { p.Password = pw } }
+// HTTPPassword (--password) sets the password of HTTP basic authentication.
+// UserPassword and OwnerPassword are the passwords of an encrypted PDF.
+func HTTPPassword(pw string) PageOption { return func(p *pageOptions) { p.HTTPPassword = pw } }
 
 // Post (--post) adds a POST form field to the page request.
 func Post(name, value string) PageOption {

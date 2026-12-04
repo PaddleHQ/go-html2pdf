@@ -534,8 +534,8 @@ func (l *loader) setHeaders(req *http.Request, main bool, ctype string) {
 			req.Header.Set(h.Name, h.Value)
 		}
 	}
-	if o.Username != "" {
-		req.SetBasicAuth(o.Username, o.Password)
+	if o.HTTPUsername != "" {
+		req.SetBasicAuth(o.HTTPUsername, o.HTTPPassword)
 	}
 }
 
