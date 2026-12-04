@@ -1,5 +1,4 @@
-// Package bidi implements the Unicode Bidirectional Algorithm (UAX #9) and
-// a simple Arabic contextual shaper for renderers without OpenType shaping.
+// Package bidi implements the Unicode Bidirectional Algorithm (UAX #9).
 package bidi
 
 //go:generate go run gen.go -o tables.go
