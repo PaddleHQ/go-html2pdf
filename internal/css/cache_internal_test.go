@@ -1,7 +1,6 @@
 package css
 
 import (
-	"reflect"
 	"strings"
 	"testing"
 
@@ -62,9 +61,7 @@ func TestComputeCacheMatchesUncached(t *testing.T) {
 func TestComputeCacheSharing(t *testing.T) {
 	c := cacheCascade()
 	doc := dom.Parse(cacheDoc)
-	same := func(a, b map[string]string) bool {
-		return reflect.ValueOf(a).Pointer() == reflect.ValueOf(b).Pointer()
-	}
+	same := func(a, b *Computed) bool { return a == b }
 	tds := doc.FindAll("td")
 	ps := doc.FindAll("p")
 	for _, tt := range []struct {
@@ -87,11 +84,11 @@ func TestComputeCacheReset(t *testing.T) {
 	c := NewCascade()
 	c.Add(Parse(`p { color: red; background: url(a.png) }`, Options{}), OriginAuthor)
 	p := dom.Parse(`<p style="list-style-image: url(b.png)">x</p>`).Find("p")
-	require.Equal(t, "red", c.Compute(p)["color"])
+	require.Equal(t, "red", c.Compute(p).Decls["color"])
 	c.Add(Parse(`p { color: blue }`, Options{}), OriginAuthor)
-	assert.Equal(t, "blue", c.Compute(p)["color"], "after Add")
+	assert.Equal(t, "blue", c.Compute(p).Decls["color"], "after Add")
 	c.SetBaseURL("http://ex.com/d/")
-	assert.Equal(t, `url("http://ex.com/d/b.png")`, c.Compute(p)["list-style-image"], "after SetBaseURL")
+	assert.Equal(t, `url("http://ex.com/d/b.png")`, c.Compute(p).Decls["list-style-image"], "after SetBaseURL")
 }
 
 func TestAddResetsElementMemos(t *testing.T) {

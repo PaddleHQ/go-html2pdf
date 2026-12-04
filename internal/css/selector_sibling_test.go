@@ -30,7 +30,7 @@ func TestSiblingPseudosMixed(t *testing.T) {
 			if n.Type != dom.ElementNode || n.Parent.Type != dom.ElementNode {
 				return true
 			}
-			got := c.Compute(n)["-x-test"] == "yes"
+			got := c.Compute(n).Decls["-x-test"] == "yes"
 			if got {
 				matched++
 			}
