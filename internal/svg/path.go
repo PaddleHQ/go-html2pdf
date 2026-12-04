@@ -48,35 +48,40 @@ func (p *path) quadTo(x0, y0, qx, qy, x, y float64) {
 	p.CurveTo(x0+2.0/3*(qx-x0), y0+2.0/3*(qy-y0), x+2.0/3*(qx-x), y+2.0/3*(qy-y), x, y)
 }
 
-// arcTo appends an SVG elliptical arc from (x0, y0) to (x, y) as cubic
-// Béziers of at most a quarter turn each (SVG implementation notes F.6).
-func (p *path) arcTo(x0, y0, rx, ry, rotation float64, large, sweep bool, x, y float64) {
-	if x0 == x && y0 == y {
-		return
-	}
-	rx, ry = math.Abs(rx), math.Abs(ry)
-	if rx == 0 || ry == 0 {
-		p.LineTo(x, y)
-		return
-	}
-	if !large && arcIsChord(x0, y0, rx, ry, rotation, x, y) {
-		p.LineTo(x, y)
-		return
-	}
-	a := centerArc(x0, y0, rx, ry, rotation, large, sweep, x, y)
-	if math.IsNaN(a.delta) || math.IsNaN(a.cx) || math.IsNaN(a.cy) {
-		p.LineTo(x, y)
-		return
-	}
-	p.arcCubics(a, x, y)
+// endpointArc is an elliptical arc as path data gives it: from (x0, y0) to
+// (x, y) on an ellipse with radii rx and ry rotated by rotation degrees.
+type endpointArc struct {
+	x0, y0, x, y float64
+	rx, ry       float64
+	rotation     float64
+	large, sweep bool
 }
 
-// arcIsChord reports whether the radii dwarf the chord so far that the small
+// arcTo appends an SVG elliptical arc as cubic Béziers of at most a quarter
+// turn each (SVG implementation notes F.6).
+func (p *path) arcTo(a endpointArc) {
+	if a.x0 == a.x && a.y0 == a.y {
+		return
+	}
+	a.rx, a.ry = math.Abs(a.rx), math.Abs(a.ry)
+	if a.rx == 0 || a.ry == 0 || !a.large && a.isChord() {
+		p.LineTo(a.x, a.y)
+		return
+	}
+	c := a.center()
+	if math.IsNaN(c.delta) || math.IsNaN(c.cx) || math.IsNaN(c.cy) {
+		p.LineTo(a.x, a.y)
+		return
+	}
+	p.arcCubics(c, a.x, a.y)
+}
+
+// isChord reports whether the radii dwarf the chord so far that the small
 // arc is a straight line; its center would lose all precision or overflow.
-func arcIsChord(x0, y0, rx, ry, rotation, x, y float64) bool {
-	sinPhi, cosPhi := math.Sincos(rotation * math.Pi / 180)
-	u := (cosPhi*(x0-x) + sinPhi*(y0-y)) / (2 * rx)
-	v := (-sinPhi*(x0-x) + cosPhi*(y0-y)) / (2 * ry)
+func (a endpointArc) isChord() bool {
+	sinPhi, cosPhi := math.Sincos(a.rotation * math.Pi / 180)
+	u := (cosPhi*(a.x0-a.x) + sinPhi*(a.y0-a.y)) / (2 * a.rx)
+	v := (-sinPhi*(a.x0-a.x) + cosPhi*(a.y0-a.y)) / (2 * a.ry)
 	return u*u+v*v < 1e-12
 }
 
@@ -87,9 +92,10 @@ type centeredArc struct {
 	theta, delta   float64 // start angle and sweep, in radians
 }
 
-// centerArc converts an arc from end point to center parameterization.
-func centerArc(x0, y0, rx, ry, rotation float64, large, sweep bool, x, y float64) centeredArc {
-	sinPhi, cosPhi := math.Sincos(rotation * math.Pi / 180)
+// center converts a to center parameterization.
+func (a endpointArc) center() centeredArc {
+	x0, y0, x, y, rx, ry := a.x0, a.y0, a.x, a.y, a.rx, a.ry
+	sinPhi, cosPhi := math.Sincos(a.rotation * math.Pi / 180)
 	dx, dy := (x0-x)/2, (y0-y)/2
 	x1 := cosPhi*dx + sinPhi*dy
 	y1 := -sinPhi*dx + cosPhi*dy
@@ -98,16 +104,16 @@ func centerArc(x0, y0, rx, ry, rotation float64, large, sweep bool, x, y float64
 		s := math.Sqrt(l)
 		rx, ry = rx*s, ry*s
 	}
-	coef := arcCenterCoef(rx, ry, x1, y1, large == sweep)
+	coef := arcCenterCoef(rx, ry, x1, y1, a.large == a.sweep)
 	cxp, cyp := coef*rx*y1/ry, -coef*ry*x1/rx
 	cx := cosPhi*cxp - sinPhi*cyp + (x0+x)/2
 	cy := sinPhi*cxp + cosPhi*cyp + (y0+y)/2
 	theta := math.Atan2((y1-cyp)/ry, (x1-cxp)/rx)
 	delta := math.Atan2((-y1-cyp)/ry, (-x1-cxp)/rx) - theta
 	switch {
-	case sweep && delta < 0:
+	case a.sweep && delta < 0:
 		delta += 2 * math.Pi
-	case !sweep && delta > 0:
+	case !a.sweep && delta > 0:
 		delta -= 2 * math.Pi
 	}
 	return centeredArc{cx, cy, rx, ry, sinPhi, cosPhi, theta, delta}
@@ -416,14 +422,14 @@ func (pp *pathParser) arc(ox, oy float64) bool {
 	if !ok1 || !ok2 {
 		return false
 	}
-	rx, ry, rot := pp.v[0], pp.v[1], pp.v[2]
+	a := endpointArc{x0: pp.cx, y0: pp.cy, rx: pp.v[0], ry: pp.v[1], rotation: pp.v[2], large: large, sweep: sweep}
 	if !pp.nums(2) {
 		return false
 	}
 	pp.reopen()
-	x, y := pp.v[0]+ox, pp.v[1]+oy
-	pp.p.arcTo(pp.cx, pp.cy, rx, ry, rot, large, sweep, x, y)
-	pp.cx, pp.cy = x, y
+	a.x, a.y = pp.v[0]+ox, pp.v[1]+oy
+	pp.p.arcTo(a)
+	pp.cx, pp.cy = a.x, a.y
 	return true
 }
 
