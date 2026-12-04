@@ -17,16 +17,48 @@ func TestErrorText(t *testing.T) {
 		sentinel error
 		text     string
 	}{
-		{"length", errOf(parseUnitReal(" 1x2 ")), errInvalidLength, `html2pdf: invalid length "1x2"`},
-		{"unit", errOf(parseUnitReal("3furlong")), errUnknownUnit, `html2pdf: unknown unit in "3furlong"`},
-		{"page size", errOf3(pageGeometry(&globalOptions{PageSize: "A11"})), errUnknownPageSize, `html2pdf: unknown page size "A11"`},
+		{"length", errOf(parseUnitReal(" 1x2 ")), errInvalidLength, `invalid length "1x2"`},
+		{"unit", errOf(parseUnitReal("3furlong")), errUnknownUnit, `unknown unit in "3furlong"`},
+		{
+			"page size", errOf3(pageGeometry(&globalOptions{PageSize: "A11"})), errUnknownPageSize,
+			`html2pdf: invalid option PageSize: unknown page size "A11"`,
+		},
 		{
 			"orientation", errOf3(pageGeometry(&globalOptions{Orientation: "sideways"})), errUnknownOrientation,
-			`html2pdf: unknown orientation "sideways"`,
+			`html2pdf: invalid option Orientation: unknown orientation "sideways"`,
 		},
-		{"invalid page size", errOf3(pageGeometry(&globalOptions{PageWidth: "0"})), errInvalidPageSize, "html2pdf: invalid page size 0x841.8897637795275"},
+		{
+			"invalid page size", errOf3(pageGeometry(&globalOptions{PageWidth: "0"})), errInvalidPageSize,
+			"html2pdf: invalid option PageWidth and PageHeight: invalid page size 0x841.8897637795275",
+		},
+		{
+			"page width", errOf3(pageGeometry(&globalOptions{PageWidth: "x"})), errInvalidLength,
+			`html2pdf: invalid option PageWidth: invalid length "x"`,
+		},
+		{
+			"page height", errOf3(pageGeometry(&globalOptions{PageHeight: "1q"})), errUnknownUnit,
+			`html2pdf: invalid option PageHeight: unknown unit in "1q"`,
+		},
 	} {
 		assert.EqualError(t, c.err, c.text, c.name)
 		assert.ErrorIs(t, c.err, c.sentinel, c.name)
+		if c.name != "length" && c.name != "unit" {
+			assert.ErrorIs(t, c.err, ErrInvalidOption, c.name)
+		}
 	}
+}
+
+// Options are checked when they are given, not when the document is
+// converted.
+func TestInvalidOptionsAreReportedEagerly(t *testing.T) {
+	d := New(PageSize("letter"), Orientation("LANDSCAPE"), PageWidth("10cm"), PageHeight("4in"))
+	assert.NoError(t, d.Err())
+
+	d = New(PageSize("A11"), Orientation("sideways"), PageWidth("1e400"), PageHeight("NaN"))
+	err := d.Err()
+	assert.ErrorIs(t, err, ErrInvalidOption)
+	for _, want := range []error{errUnknownPageSize, errUnknownOrientation, errInvalidLength} {
+		assert.ErrorIs(t, err, want)
+	}
+	assert.ErrorContains(t, err, "PageHeight")
 }
