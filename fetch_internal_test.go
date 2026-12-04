@@ -70,6 +70,17 @@ func TestIsPrivateAddr(t *testing.T) {
 		"fe80::1": true, "0.0.0.0": true, "::": true, "0.1.2.3": true, "100.64.0.1": true, "::ffff:127.0.0.1": true,
 		"::ffff:10.0.0.1": true, "ff02::1": true,
 		"8.8.8.8": false, "172.32.0.1": false, "93.184.216.34": false, "2606:4700::1": false, "100.128.0.1": false,
+		// the rest of the special-purpose registries, multicast and reserved
+		"192.0.0.8": true, "192.0.2.1": true, "192.88.99.1": true, "198.18.0.1": true, "198.19.255.255": true,
+		"198.51.100.7": true, "203.0.113.9": true, "224.0.0.1": true, "239.255.255.250": true, "240.0.0.1": true,
+		"255.255.255.255": true, "100::1": true, "2001::1": true, "2001:db8::1": true, "3fff::1": true,
+		"5f00::1": true, "fec0::1": true, "64:ff9b:1::a": true, "fe80::1%eth0": true,
+		"198.20.0.1": false, "1.1.1.1": false, "2001:200::1": false,
+		// IPv6 addresses that embed an IPv4 one are judged by it
+		"64:ff9b::7f00:1": true, "64:ff9b::a9fe:a9fe": true, "64:ff9b::808:808": false,
+		"2002:7f00:1::": true, "2002:c0a8:101::1": true, "2002:808:808::1": false,
+		"::7f00:1": true, "::a00:1": true, "::808:808": false,
+		"::ffff:0:7f00:1": true, "::ffff:0:808:808": false, "::ffff:8.8.8.8": false,
 	} {
 		assert.Equal(t, want, isPrivateAddr(netip.MustParseAddr(addr)), "isPrivateAddr(%s)", addr)
 	}
