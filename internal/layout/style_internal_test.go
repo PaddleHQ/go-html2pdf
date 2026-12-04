@@ -209,6 +209,26 @@ func TestBorderRadii(t *testing.T) {
 	assert.False(t, root.rounded())
 }
 
+func TestWideKeywordsOnTheBox(t *testing.T) {
+	c := &ctx{cfg: Config{Width: 800}, remSize: 16}
+	root := c.computeStyle(nil, nil)
+	parent := c.computeStyle(cascaded(map[string]string{
+		"width": "50%", "margin-left": "7px", "border-top-style": "solid", "border-top-width": "5px",
+		"border-top-color": "blue", "z-index": "3", "overflow-x": "hidden",
+	}), root)
+	s := c.computeStyle(cascaded(map[string]string{
+		"width": "inherit", "margin-left": "inherit", "border-top-style": "inherit", "border-top-width": "inherit",
+		"border-top-color": "inherit", "z-index": "inherit", "overflow-x": "inherit",
+	}), parent)
+	assert.Equal(t, Length{V: 50, U: UPct}, s.W, "width")
+	assert.Equal(t, Length{V: 7}, s.Margin[left], "margin-left")
+	assert.Equal(t, borderSolid, s.BorderS[top], "border-top-style")
+	assert.InDelta(t, 5, s.BorderW[top], 1e-9, "border-top-width")
+	assert.Equal(t, blue, s.BorderC[top], "border-top-color")
+	assert.Equal(t, 3, s.Z, "z-index")
+	assert.True(t, s.Clip, "overflow-x")
+}
+
 // opacity: inherit takes the parent's own opacity, which then multiplies
 // with the parent's effective one, as nested opacity groups do.
 func TestOpacityInherit(t *testing.T) {
