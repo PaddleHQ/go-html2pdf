@@ -109,8 +109,8 @@ func FuzzAddData(f *testing.F) {
 			}
 			face.GlyphAdvance(0xFFFF)
 			// Only panics matter: a malformed font may fail to subset.
-			_, _ = face.Subset(used)
-			_, _ = face.Subset(map[uint16]bool{0xFFFF: true, 1: true, 2: true, 3: true, 4: true})
+			_, _ = face.Subset(gidList(used))
+			_, _ = face.Subset([]uint16{0xFFFF, 1, 2, 3, 4})
 		}
 	})
 }
