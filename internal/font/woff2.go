@@ -251,14 +251,14 @@ func decodeBrotli(src []byte, size int64) (out []byte, err error) {
 		if errors.Is(rerr, io.EOF) || errors.Is(rerr, io.ErrUnexpectedEOF) {
 			return nil, errSize
 		}
-		return nil, fmt.Errorf("%w: %v", errWOFF2, rerr)
+		return nil, fmt.Errorf("%w: %w", errWOFF2, rerr)
 	}
 	var extra [1]byte
 	switch _, rerr := io.ReadFull(br, extra[:]); {
 	case rerr == nil:
 		return nil, errSize
 	case !errors.Is(rerr, io.EOF):
-		return nil, fmt.Errorf("%w: %v", errWOFF2, rerr)
+		return nil, fmt.Errorf("%w: %w", errWOFF2, rerr)
 	}
 	return out, nil
 }
