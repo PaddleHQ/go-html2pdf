@@ -276,13 +276,14 @@ type run struct {
 // parsed and painted for one document: each image is bounded on its own,
 // and this stops many images, or one painted many thousands of times,
 // adding up to gigabytes of drawing operators.
-var maxSVGWork = 16 << 20
+const maxSVGWork = 16 << 20
 
 // chargeSVG adds the work of parsing or painting an SVG image to the
 // document's budget and reports whether it is still within it.
 func (r *run) chargeSVG(im *svg.Image) bool {
-	if r.svgWork += im.Work(); r.svgWork > maxSVGWork {
-		r.fail(limitError("SVG work", int64(maxSVGWork)))
+	limit := or(r.g.SVGWorkLimit, maxSVGWork)
+	if r.svgWork += im.Work(); r.svgWork > limit {
+		r.fail(limitError("SVG work", int64(limit)))
 		return false
 	}
 	return true
