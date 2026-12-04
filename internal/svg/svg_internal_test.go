@@ -375,7 +375,7 @@ func TestRemOnTheRootElement(t *testing.T) {
 
 func TestGradientResolution(t *testing.T) {
 	im := mustParse(t, `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 200 100">
-  <linearGradient id="base" gradientUnits="userSpaceOnUse" x1="10" x2="90%" spreadMethod="reflect">
+  <linearGradient id="base" gradientUnits="userSpaceOnUse" x1="10" x2="90%">
     <stop offset="10%" stop-color="red"/>
     <stop offset="0.05" stop-color="lime" stop-opacity=".5"/>
     <stop offset="2" style="stop-color: blue; stop-opacity: 0.5"/>
@@ -508,4 +508,57 @@ func TestParseUsesSharedIDIndex(t *testing.T) {
 		assert.NotNil(t, got[0].fill.grad, "gradient from the shared index")
 	}
 	assert.Len(t, icons, lookups, "one lookup per icon through the shared index")
+}
+
+func TestGradientSpread(t *testing.T) {
+	im := mustParse(t, `<svg viewBox="0 0 100 100">
+  <linearGradient id="refl" gradientUnits="userSpaceOnUse" x1="40" x2="60" spreadMethod="reflect">
+    <stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/>
+  </linearGradient>
+  <linearGradient id="rep" href="#refl" spreadMethod="repeat"/>
+  <linearGradient id="pad" href="#refl" spreadMethod="pad"/>
+  <radialGradient id="ring" gradientUnits="userSpaceOnUse" cx="50" cy="50" r="10" spreadMethod="repeat">
+    <stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/>
+  </radialGradient>
+  <rect width="100" height="10" fill="url(#refl)"/>
+  <rect width="100" height="10" fill="url(#rep)"/>
+  <rect width="100" height="10" fill="url(#pad)"/>
+  <rect width="100" height="100" fill="url(#ring)"/>
+</svg>`)
+	got := leaves(im)
+	require.Len(t, got, 4)
+
+	// The 40..60 vector repeats twice before and three times after to cover
+	// 0..100: five periods, every other one mirrored.
+	refl := got[0].fill.grad
+	require.NotNil(t, refl)
+	assert.Equal(t, axis{0, 0, 100, 0}, refl.axis)
+	offsets := make([]float64, 0, len(refl.stops))
+	blue := make([]float64, 0, len(refl.stops))
+	for _, s := range refl.stops {
+		offsets = append(offsets, s.Offset)
+		blue = append(blue, s.B)
+	}
+	assert.InDeltaSlice(t, []float64{0, 0.2, 0.2, 0.4, 0.4, 0.6, 0.6, 0.8, 0.8, 1}, offsets, 1e-9)
+	assert.Equal(t, []float64{0, 1, 1, 0, 0, 1, 1, 0, 0, 1}, blue, "reflect mirrors the odd periods")
+
+	rep := got[1].fill.grad
+	require.NotNil(t, rep)
+	assert.Equal(t, axis{0, 0, 100, 0}, rep.axis)
+	blue = blue[:0]
+	for _, s := range rep.stops {
+		blue = append(blue, s.B)
+	}
+	assert.Equal(t, []float64{0, 1, 0, 1, 0, 1, 0, 1, 0, 1}, blue, "repeat restarts every period")
+
+	pad := got[2].fill.grad
+	require.NotNil(t, pad)
+	assert.Equal(t, axis{40, 0, 60, 0}, pad.axis)
+	assert.Len(t, pad.stops, 2)
+
+	// The corners are 50√2 ≈ 70.7 from the center: eight rings of 10.
+	ring := got[3].fill.grad
+	require.NotNil(t, ring)
+	assert.Equal(t, circles{50, 50, 0, 50, 50, 80}, ring.circles)
+	assert.Len(t, ring.stops, 16)
 }
