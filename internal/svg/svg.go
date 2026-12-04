@@ -57,12 +57,31 @@ func skipDoctype(data []byte) (rest []byte, skipped, ok bool) {
 		return nil, true, false
 	}
 	if open := bytes.IndexByte(data[:end], '['); open >= 0 {
-		if end = bytes.Index(data, []byte("]>")); end < 0 {
+		if end = subsetEnd(data, open); end < 0 {
 			return nil, true, false
 		}
-		end++
 	}
 	return data[end+1:], true, true
+}
+
+// subsetEnd returns the index of the > that closes a DOCTYPE whose internal
+// subset opens at data[open]: the first ] followed by optional white space
+// and >, or -1.
+func subsetEnd(data []byte, open int) int {
+	for i := open; ; {
+		j := bytes.IndexByte(data[i:], ']')
+		if j < 0 {
+			return -1
+		}
+		i += j + 1
+		k := i
+		for k < len(data) && ascii.IsSpace(data[k]) {
+			k++
+		}
+		if k < len(data) && data[k] == '>' {
+			return k
+		}
+	}
 }
 
 // hasSVGTag reports whether data starts with an <svg> or <svg:svg> start
