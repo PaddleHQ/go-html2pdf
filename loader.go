@@ -799,13 +799,11 @@ func (l *loader) loadAll(todo []fetchReq) {
 	work := make(chan fetchReq)
 	var wg sync.WaitGroup
 	for range min(prefetchWorkers, len(todo)) {
-		wg.Add(1)
-		go func() { //nolint:modernize // waitgroupgo: wg.Go allocates a second closure for every worker
-			defer wg.Done()
+		wg.Go(func() {
 			for r := range work {
 				l.load(r.url, false, true, r.kind)
 			}
-		}()
+		})
 	}
 feed:
 	for _, u := range todo {
