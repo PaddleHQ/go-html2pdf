@@ -47,17 +47,22 @@ func firstLength(n *dom.Node, name string, ref float64, st *style) (float64, boo
 	return l.resolve(ref, st.lengths()), true
 }
 
-// collectText flattens the content of a text element into spans.
-func (c *compiler) collectText(n *dom.Node, st *style, vp viewport, depth int, pending *textPos, out *[]textSpan) {
-	if depth > maxDepth {
-		return
-	}
+// textPosOf reads the first x, y, dx and dy of a text content element.
+func textPosOf(n *dom.Node, st *style, vp viewport) textPos {
 	var pos textPos
 	pos.x, pos.hasX = firstLength(n, "x", vp.w, st)
 	pos.y, pos.hasY = firstLength(n, "y", vp.h, st)
 	pos.dx, _ = firstLength(n, "dx", vp.w, st)
 	pos.dy, _ = firstLength(n, "dy", vp.h, st)
-	pending.merge(pos)
+	return pos
+}
+
+// collectText flattens the content of a text element into spans.
+func (c *compiler) collectText(n *dom.Node, st *style, vp viewport, depth int, pending *textPos, out *[]textSpan) {
+	if depth > maxDepth {
+		return
+	}
+	pending.merge(textPosOf(n, st, vp))
 	for ch := n.FirstChild; ch != nil && c.work < c.maxWork; ch = ch.NextSibling {
 		c.work++ // every node walked costs, even one that adds no text
 		switch ch.Type {
@@ -68,18 +73,24 @@ func (c *compiler) collectText(n *dom.Node, st *style, vp viewport, depth int, p
 			*out = append(*out, textSpan{s: ch.Data, st: st, pos: *pending})
 			*pending = textPos{}
 		case dom.ElementNode:
-			if t := tagOf(ch); t != "tspan" && t != "a" {
-				continue
-			}
-			p := c.props(ch, st)
-			if strings.EqualFold(p.get("display"), keywordNone) {
-				continue
-			}
-			c.collectText(ch, computeStyle(st, p, vp), vp, depth+1, pending, out)
+			c.collectElement(ch, st, vp, depth, pending, out)
 		default:
 			// Comments and other nodes carry no text.
 		}
 	}
+}
+
+// collectElement collects the text of a <tspan> or <a> child of a text
+// element; other elements and displayed-none ones add nothing.
+func (c *compiler) collectElement(n *dom.Node, st *style, vp viewport, depth int, pending *textPos, out *[]textSpan) {
+	if t := tagOf(n); t != "tspan" && t != "a" {
+		return
+	}
+	p := c.props(n, st)
+	if strings.EqualFold(p.get("display"), keywordNone) {
+		return
+	}
+	c.collectText(n, computeStyle(st, p, vp), vp, depth+1, pending, out)
 }
 
 // collapseSpace applies SVG white-space handling across the spans of one
