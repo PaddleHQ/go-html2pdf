@@ -208,7 +208,7 @@ const initialFontSize = 16
 func privateCascade(root *dom.Node) *css.Cascade {
 	var cas *css.Cascade
 	for _, s := range root.FindAll("style") {
-		if t := strings.ToLower(strings.TrimSpace(s.Attr("type"))); t != "" && t != "text/css" {
+		if t := ascii.ToLower(strings.TrimSpace(s.Attr("type"))); t != "" && t != "text/css" {
 			continue
 		}
 		if cas == nil {
