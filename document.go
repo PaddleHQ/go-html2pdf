@@ -330,11 +330,12 @@ type run struct {
 	outline        []*outlineItem
 	flat           []*outlineItem
 	mediaErr       error
-	err            error                 // first limit or cancellation error raised inside a callback
-	svgWork        int                   // work of the SVG images parsed and painted so far
-	svgs           map[string]*svg.Image // by resource URL or inline key; nil entries are known non-SVG
-	missingScripts map[string]bool       // scripts already warned about by missingGlyph
-	fontFaces      map[string]bool       // @font-face rules declared, see addFontFace
+	err            error                        // first limit or cancellation error raised inside a callback
+	svgWork        int                          // work of the SVG images parsed and painted so far
+	svgs           map[string]*svg.Image        // by resource URL or inline key; nil entries are known non-SVG
+	missingScripts map[string]bool              // scripts already warned about by missingGlyph
+	fontFaces      map[string]bool              // @font-face rules declared, see addFontFace
+	objFonts       map[*loader]*font.Collection // the fonts of objects that declare @font-face rules, by loader
 }
 
 const missingGlyphMsg = "no installed font has a glyph for a character, so text in its script cannot be drawn"
@@ -548,12 +549,18 @@ func (r *run) setup() error {
 	if r.noContentArea() {
 		return errNoContentArea
 	}
-	r.fonts = font.NewCollection()
-	if r.d.newFonts != nil {
-		r.fonts = r.d.newFonts()
-	}
-	r.fonts.AddFaces(r.d.fontFaces)
+	r.fonts = r.newFonts()
 	return nil
+}
+
+// newFonts returns a collection of the system fonts and AddFont's faces.
+func (r *run) newFonts() *font.Collection {
+	c := font.NewCollection()
+	if r.d.newFonts != nil {
+		c = r.d.newFonts()
+	}
+	c.AddFaces(r.d.fontFaces)
+	return c
 }
 
 // noContentArea reports whether the margins leave less than a point of the
@@ -1015,7 +1022,7 @@ func (r *run) layoutConfig(st *objState, base string, vw, pageH float64) layout.
 	}
 	return layout.Config{
 		Width: vw, PageHeight: pageH, ViewportHeight: vh,
-		Fonts: r.fonts, Cascade: st.cascade,
+		Fonts: r.fontsFor(st.ld), Cascade: st.cascade,
 		ResolveURL: resolver(o, base),
 		ImageSize:  r.imageSize(st.ld, o),
 		InlineSVG: func(n *dom.Node, inherited map[string]string, rootFontSize float64) (string, float64, float64, bool) {
@@ -1117,7 +1124,7 @@ func (r *run) slice(st *objState) error {
 // resolve against base.
 func (r *run) svgOptions(ld *loader, base string) svg.Options {
 	return svg.Options{
-		Fonts: r.fonts,
+		Fonts: r.fontsFor(ld),
 		LoadImage: func(ref svg.ImageRef) ([]byte, error) {
 			from := ref.Base
 			if from == "" {
