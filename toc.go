@@ -145,7 +145,7 @@ func (r *run) tocHTML(st *objState) string {
 	b.WriteString("span {float: right;}\nli {list-style: none;}\n")
 	b.WriteString("ul {font-size: 20px; font-family: arial; padding-left: 0em; margin: 0;}\n")
 	fmt.Fprintf(&b, "ul ul {font-size: %g%%; padding-left: %s;}\n", math.Round(or(t.TextSizeShrink, 0.8)*1000)/10,
-		html.EscapeString(or(t.LevelIndentation, "1em")))
+		or(t.LevelIndentation, "1em"))
 	b.WriteString("a {text-decoration: none; color: black;}\n</style></head><body>\n<h1>" + title + "</h1>\n")
 	var write func(items []*outlineItem)
 	write = func(items []*outlineItem) {

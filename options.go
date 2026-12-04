@@ -9,6 +9,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
+	"github.com/PaddleHQ/go-html2pdf/internal/css"
+
 	"golang.org/x/text/encoding/htmlindex"
 )
 
@@ -203,6 +206,37 @@ type tocOptions struct {
 	DisableLinks       bool
 	TextSizeShrink     float64
 	XSLStyleSheet      string
+
+	Err error // the invalid options given, joined
+}
+
+func (t *tocOptions) fail(name string, err error) {
+	if err != nil {
+		t.Err = errors.Join(t.Err, optionError(name, err))
+	}
+}
+
+// checkCSSWidth checks a CSS length or percentage that is written into a
+// style sheet, so it cannot carry other CSS.
+func checkCSSWidth(s string) error {
+	if s == "" {
+		return nil
+	}
+	v, unit, ok := css.SplitDimension(s)
+	if !ok || math.IsNaN(v) || math.IsInf(v, 0) || unit != "%" && !isUnitName(unit) {
+		return fmt.Errorf("%w %q", errInvalidLength, s)
+	}
+	return nil
+}
+
+// isUnitName reports whether s is empty or ASCII letters only.
+func isUnitName(s string) bool {
+	for i := range len(s) {
+		if !ascii.IsLetter(s[i]) {
+			return false
+		}
+	}
+	return true
 }
 
 func or[T comparable](v, def T) T {
@@ -690,7 +724,8 @@ func TOCHeaderText(s string) TOCOption { return func(t *tocOptions) { t.HeaderTe
 // TOCLevelIndentation (--toc-level-indentation) sets the indentation per
 // level (default 1em).
 func TOCLevelIndentation(width string) TOCOption {
-	return func(t *tocOptions) { t.LevelIndentation = width }
+	err := checkCSSWidth(width)
+	return func(t *tocOptions) { t.LevelIndentation = width; t.fail("TOCLevelIndentation", err) }
 }
 
 // DisableTOCLinks (--disable-toc-links) makes no links from the table of
@@ -698,8 +733,11 @@ func TOCLevelIndentation(width string) TOCOption {
 func DisableTOCLinks(v bool) TOCOption { return func(t *tocOptions) { t.DisableLinks = v } }
 
 // TOCTextSizeShrink (--toc-text-size-shrink) sets the font scale per level
-// (default 0.8).
-func TOCTextSizeShrink(f float64) TOCOption { return func(t *tocOptions) { t.TextSizeShrink = f } }
+// (default 0.8). Zero restores the default.
+func TOCTextSizeShrink(f float64) TOCOption {
+	err := checkNotNegative(f)
+	return func(t *tocOptions) { t.TextSizeShrink = f; t.fail("TOCTextSizeShrink", err) }
+}
 
 // XSLStyleSheet (--xsl-style-sheet) is not supported: conversion fails with
 // ErrXSLNotSupported if it is set.
