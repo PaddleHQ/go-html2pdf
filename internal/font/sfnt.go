@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"unicode/utf16"
+
+	"golang.org/x/text/encoding/charmap"
 )
 
 // Bounds-checked big-endian accessors: out-of-range reads yield zero so that
@@ -446,24 +448,17 @@ func decodeName(platform uint16, b []byte) string {
 func decodeUTF16BE(b []byte) string {
 	u := make([]uint16, len(b)/2)
 	for i := range u {
-		u[i] = uint16(b[2*i])<<8 | uint16(b[2*i+1])
+		u[i] = binary.BigEndian.Uint16(b[2*i:])
 	}
 	return string(utf16.Decode(u))
 }
 
-var macRomanHigh = []rune("ÄÅÇÉÑÖÜáàâäãåçéèêëíìîïñóòôöõúùûü" +
-	"†°¢£§•¶ß®©™´¨≠ÆØ∞±≤≥¥µ∂∑∏π∫ªºΩæø" +
-	"¿¡¬√ƒ≈∆«»… ÀÃÕŒœ–—“”‘’÷◊ÿŸ⁄€‹›ﬁﬂ" +
-	"‡·‚„‰ÂÊÁËÈÍÎÏÌÓÔÒÚÛÙıˆ˜¯˘˙˚¸˝˛ˇ")
-
+// decodeMacRoman decodes Mac OS Roman, the encoding of Macintosh-platform
+// names.
 func decodeMacRoman(b []byte) string {
 	var sb strings.Builder
 	for _, c := range b {
-		if c < 0x80 {
-			sb.WriteByte(c)
-		} else {
-			sb.WriteRune(macRomanHigh[c-0x80])
-		}
+		sb.WriteRune(charmap.Macintosh.DecodeByte(c))
 	}
 	return sb.String()
 }
