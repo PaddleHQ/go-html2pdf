@@ -133,3 +133,13 @@ func TestOverflowingLengthsAreClamped(t *testing.T) {
 		}
 	}
 }
+
+func TestUnitlessLengthsOnlyInQuirksMode(t *testing.T) {
+	const body = `<div style="width:200;height:10px;background:red"></div>`
+	quirks := rects(run(t, reset+body, 400, 1000), red)
+	require.Len(t, quirks, 1)
+	assert.InDelta(t, 200, quirks[0].W, 0.01, "quirks mode takes 200 as px")
+	strict := rects(run(t, "<!DOCTYPE html>"+reset+body, 400, 1000), red)
+	require.Len(t, strict, 1)
+	assert.InDelta(t, 400, strict[0].W, 0.01, "standards mode drops width: 200")
+}
