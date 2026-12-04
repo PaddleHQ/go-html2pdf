@@ -229,18 +229,39 @@ func (p *Page) SetDash(pattern []float64, phase float64) {
 	p.end(append(appendNum(b, phase, 3), " d"...))
 }
 
-// SetLineCap sets the line cap style: 0 butt, 1 round, 2 square.
-func (p *Page) SetLineCap(c int) {
-	if c < 0 || c > 2 {
-		c = 0
+// LineCap is the shape of the ends of open stroked subpaths.
+type LineCap uint8
+
+// Line cap styles, numbered as the J operator takes them.
+const (
+	CapButt LineCap = iota
+	CapRound
+	CapSquare
+)
+
+// LineJoin is the shape of the corners of stroked paths.
+type LineJoin uint8
+
+// Line join styles, numbered as the j operator takes them.
+const (
+	JoinMiter LineJoin = iota
+	JoinRound
+	JoinBevel
+)
+
+// SetLineCap sets the line cap style. An undefined style is written as butt.
+func (p *Page) SetLineCap(c LineCap) {
+	if c > CapSquare {
+		c = CapButt
 	}
 	p.end(append(p.begin(3, false), byte('0'+c), ' ', 'J'))
 }
 
-// SetLineJoin sets the line join style: 0 miter, 1 round, 2 bevel.
-func (p *Page) SetLineJoin(j int) {
-	if j < 0 || j > 2 {
-		j = 0
+// SetLineJoin sets the line join style. An undefined style is written as
+// miter.
+func (p *Page) SetLineJoin(j LineJoin) {
+	if j > JoinBevel {
+		j = JoinMiter
 	}
 	p.end(append(p.begin(3, false), byte('0'+j), ' ', 'j'))
 }
