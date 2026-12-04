@@ -92,8 +92,11 @@ var nthPseudos = map[string]pseudoKind{
 	"nth-last-of-type": psNthLastOfType,
 }
 
-// HTML attributes whose values compare case-insensitively in selectors.
-var foldAttrs = ascii.Words("type align valign dir method shape scope nowrap checked disabled selected")
+// HTML attributes whose values compare case-insensitively in selectors:
+// QtWebKit's htmlAttributeHasCaseInsensitiveValue list.
+var foldAttrs = ascii.Words("accept accept-charset align alink axis bgcolor charset checked clear codetype color compact " +
+	"declare defer dir disabled enctype face frame hreflang http-equiv lang language link media method multiple nohref " +
+	"noresize noshade nowrap readonly rel rev rules scope scrolling selected shape target text type valign valuetype vlink")
 
 const (
 	specID    = 1 << 20
@@ -355,7 +358,7 @@ func (p *selParser) attr() (a attrSel, ok bool) {
 		return a, false
 	}
 	if a.fold {
-		a.val = strings.ToLower(a.val)
+		a.val = ascii.ToLower(a.val)
 	}
 	return a, true
 }
