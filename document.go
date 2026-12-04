@@ -1113,9 +1113,9 @@ func (a *annotPainter) link(it *layout.Item, clip [4]float64) {
 }
 
 // isSelfLink reports whether href is a link to a fragment of the document
-// at url, which is not empty: whether it starts with url + "#".
-func isSelfLink(href, url string) bool {
-	return url != "" && len(href) > len(url) && href[len(url)] == '#' && strings.HasPrefix(href, url)
+// at doc, which is not empty: whether it starts with doc + "#".
+func isSelfLink(href, doc string) bool {
+	return doc != "" && len(href) > len(doc) && href[len(doc)] == '#' && strings.HasPrefix(href, doc)
 }
 
 // field adds the widget annotation, clipped to clip, of the form field at
