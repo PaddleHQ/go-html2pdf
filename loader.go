@@ -230,7 +230,7 @@ var (
 
 // parseProxy parses a Proxy option: nil for "" and "none".
 func parseProxy(s string) (*url.URL, error) {
-	if s == "" || strings.EqualFold(s, "none") {
+	if s == "" || strings.EqualFold(s, proxyNone) {
 		return nil, nil //nolint:nilnil // no proxy is not an error
 	}
 	if !strings.Contains(s, "://") {
@@ -240,7 +240,7 @@ func parseProxy(s string) (*url.URL, error) {
 	switch {
 	case err != nil:
 		return nil, err //nolint:wrapcheck // the option error names the option; url.Error quotes the value
-	case u.Scheme != schemeHTTP && u.Scheme != schemeHTTPS && u.Scheme != "socks5" && u.Scheme != "socks5h":
+	case u.Scheme != schemeHTTP && u.Scheme != schemeHTTPS && u.Scheme != schemeSOCKS5 && u.Scheme != schemeSOCKS5H:
 		return nil, fmt.Errorf("%w %q", errProxyScheme, u.Scheme)
 	case u.Hostname() == "":
 		return nil, fmt.Errorf("%w: %q", errProxyHost, s)
@@ -272,7 +272,7 @@ func needsHTTPTransport(opts *pageOptions) bool {
 
 // setProxy applies the Proxy and BypassProxyFor options to tr.
 func setProxy(tr *http.Transport, opts *pageOptions) error {
-	if strings.EqualFold(opts.Proxy, "none") {
+	if strings.EqualFold(opts.Proxy, proxyNone) {
 		tr.Proxy = nil
 		return nil
 	}
@@ -422,10 +422,17 @@ func filePath(u *url.URL) string {
 
 // URL schemes the loader handles.
 const (
-	schemeHTTP  = "http"
-	schemeHTTPS = "https"
-	schemeFile  = "file"
+	schemeHTTP   = "http"
+	schemeHTTPS  = "https"
+	schemeFile   = "file"
+	schemeSOCKS5 = "socks5"
+	// schemeSOCKS5H is socks5 with names resolved by the proxy; net/http
+	// treats both alike.
+	schemeSOCKS5H = "socks5h"
 )
+
+// proxyNone is the Proxy value that disables the environment's proxy.
+const proxyNone = "none"
 
 func (l *loader) localAllowed(name string) bool {
 	if !l.local {
