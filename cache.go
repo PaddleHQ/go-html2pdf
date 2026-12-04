@@ -83,7 +83,8 @@ const (
 // different settings. Nothing is cached for a conversion with an
 // HTTPTransport that is not a pointer. MaxResourceSize, LoadErrorHandling,
 // LoadMediaErrorHandling and the warnings logged apply to cached responses
-// and failures as to fetched ones. Decoded fonts are keyed by the hash of
+// and failures as to fetched ones; MaxTotalResourceSize counts only the bytes
+// a conversion reads, so cached responses do not count against it. Decoded fonts are keyed by the hash of
 // their bytes alone, and the family and style of each @font-face rule are
 // applied per document.
 //
@@ -140,8 +141,8 @@ func CacheTTL(d time.Duration) CacheOption {
 // URL is not requested by every conversion (default DefaultCacheErrorTTL).
 // Error responses (HTTP status 400 or above, unless marked no-store) and
 // connection failures are remembered; timeouts, cancellations, responses
-// over MaxResourceSize and blocked addresses are not. Zero or a negative
-// duration remembers no failures.
+// over MaxResourceSize, fetches stopped by MaxTotalResourceSize and blocked
+// addresses are not. Zero or a negative duration remembers no failures.
 func CacheErrorTTL(d time.Duration) CacheOption {
 	return func(c *Cache) { c.errTTL = max(d, 0) }
 }
@@ -466,7 +467,7 @@ func rememberable(err error, reply httpReply) bool {
 	var ne net.Error
 	return !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) &&
 		(!errors.As(err, &ne) || !ne.Timeout()) &&
-		!errors.Is(err, ErrResourceTooLarge) && !errors.Is(err, ErrBlockedAddress)
+		!errors.Is(err, ErrResourceTooLarge) && !errors.Is(err, ErrLimitExceeded) && !errors.Is(err, ErrBlockedAddress)
 }
 
 // cachedResource returns the resource for a cached response or failure,

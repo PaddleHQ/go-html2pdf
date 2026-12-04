@@ -500,7 +500,9 @@ func MaxResourceSize(n int64) GlobalOption {
 // single conversion. A response is only shared between fetches made with
 // the same credentials and fetch settings, and only while it is fresh; see
 // Cache for the rules. It is global, like the rest of the network policy,
-// so that every object of a document reads through the same cache.
+// so that every object of a document reads through the same cache. A
+// response served from c is not read again and does not count against
+// MaxTotalResourceSize; MaxResourceSize still applies to it.
 func ResourceCache(c *Cache) GlobalOption { return func(g *globalOptions) { g.Cache = c } }
 
 // ---------------------------------------------------------------------------
@@ -916,6 +918,8 @@ func MaxTotalImagePixels(n int64) GlobalOption {
 // MaxTotalResourceSize limits the bytes read for all the documents and
 // resources of the conversion, from the network and from files (default
 // DefaultMaxTotalResourceSize, 1 GiB), on top of MaxResourceSize for each.
+// Responses served from a ResourceCache, including after a 304 revalidation,
+// read nothing and do not count.
 func MaxTotalResourceSize(n int64) GlobalOption {
 	err := checkNotNegative(float64(n))
 	return func(g *globalOptions) { g.MaxTotalResourceSize = n; g.fail("MaxTotalResourceSize", err) }
