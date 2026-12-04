@@ -122,15 +122,15 @@ func (s *source) load() *ttFont {
 	return s.tt
 }
 
-// m returns the face's metrics.
-func (f *Face) m() *metrics {
+// m returns a copy of the face's metrics.
+func (f *Face) m() metrics {
 	if f.std != nil {
-		return &f.std.metrics
+		return f.std.metrics
 	}
 	if t := f.load(); t != nil {
-		return &t.metrics
+		return t.metrics
 	}
-	return &unloaded
+	return unloaded
 }
 
 // PostScriptName returns the face's PostScript name, e.g. "Arial-BoldMT".
