@@ -21,7 +21,9 @@ func (f *Face) Subset(used map[uint16]bool) ([]byte, error) {
 	if t == nil {
 		return nil, f.src.err
 	}
-	r, done, err := f.src.reader()
+	// Uncached: a system face's table cache lives as long as the process,
+	// and the tables a subset copies are read once per document.
+	r, done, err := f.src.open()
 	if err != nil {
 		return nil, err
 	}
