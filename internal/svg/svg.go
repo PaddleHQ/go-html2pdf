@@ -4,6 +4,7 @@ package svg
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"math"
 	"strings"
@@ -33,7 +34,7 @@ type Image struct {
 	aspect  aspect
 	clip    bool // overflow is hidden: drawing is clipped to the target rectangle
 	nodes   int
-	work    int // nodes plus path segments plus text bytes; see maxWork
+	work    int // nodes plus path segments plus text bytes; see defaultMaxWork
 }
 
 // Work returns a measure of the cost of one Draw call: the number of render
@@ -66,6 +67,8 @@ type Options struct {
 	// per document with NewIDIndex; when nil the document is indexed per
 	// parse.
 	IDs func(id string) *dom.Node
+
+	maxWork int // the work budget, when tests lower it from defaultMaxWork
 }
 
 // ParseBytes parses a standalone SVG file. It uses the HTML parser of
@@ -242,6 +245,7 @@ func privateCascade(root *dom.Node) *css.Cascade {
 // sheets and the initial style.
 func newCompiler(root *dom.Node, o Options) *compiler {
 	c := &compiler{
+		maxWork: cmp.Or(o.maxWork, defaultMaxWork),
 		cascade: o.Cascade,
 		root:    root,
 		ids:     map[string]*dom.Node{},
