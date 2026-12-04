@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// visual returns the runes of a shaped, levelled text in visual order.
+// visual returns the runes of a shaped, leveled text in visual order.
 func visual(runes []rune, levels, para []uint8) string {
 	line := bidi.LineLevels(runes, levels, para[0])
 	var sb strings.Builder
