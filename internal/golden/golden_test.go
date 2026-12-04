@@ -2,10 +2,10 @@ package golden_test
 
 import (
 	"math"
-	"strings"
 	"testing"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/golden"
+	"github.com/PaddleHQ/go-html2pdf/internal/layout"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -29,13 +29,18 @@ func TestNum(t *testing.T) {
 	}
 }
 
-func TestDiff(t *testing.T) {
-	want := strings.Join([]string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j"}, "\n")
-	got := strings.Join([]string{"a", "b", "c", "X", "e", "f", "g", "h", "i", "j"}, "\n")
-	d := golden.Diff(want, got)
-	for _, s := range []string{"@@ want line 1, got line 1 @@", "-d\n+X\n", " c\n"} {
-		assert.Contains(t, d, s, "diff:\n%s", d)
-	}
-	assert.NotContains(t, d, " j\n", "diff has more than three lines of context:\n%s", d)
-	assert.Empty(t, golden.Diff(want, want), "equal texts produce a diff")
+func TestPaginateDump(t *testing.T) {
+	res := &layout.Result{Height: 150, Items: []layout.Item{
+		{Kind: layout.IRect, Y: 10, W: 20, H: 120, Color: layout.Color{R: 1, A: 1}},
+		{Kind: layout.IText, X: 5, Y: 110, W: 30, H: 12, Base: 120, Size: 10, Color: layout.Color{A: 0.5}, Text: "hi"},
+	}}
+	want := `# header
+page 1
+  rect x=0 y=10 w=20 h=120 color=#ff0000
+page 2
+  rect x=0 y=10 w=20 h=120 color=#ff0000
+  text x=5 y=110 w=30 h=12 base=120 size=10 color=#00000080 "hi"
+`
+	assert.Equal(t, want, golden.Dump("# header\n", golden.Paginate(res, 100)))
+	assert.Len(t, golden.Paginate(res, 0), 1, "page height 0 is one page")
 }

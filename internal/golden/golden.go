@@ -1,42 +1,38 @@
 // Package golden supports the layout regression tests: a text dump of a
 // display list that is stable across machines, and a comparison against
-// files under testdata/golden that can be regenerated with -update.
+// files under testdata/golden that the calling test's -update flag
+// regenerates.
 //
 // It is used by tests only.
 package golden
 
 import (
-	"flag"
 	"fmt"
 	"math"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/layout"
-)
 
-var update = flag.Bool("update", false, "rewrite the golden files under testdata/golden (also enabled by UPDATE_GOLDEN=1)")
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
 
 // Root returns the module root, found by walking up from the working
 // directory to go.mod.
 func Root(t testing.TB) string {
 	t.Helper()
 	dir, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	for {
 		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
 			return dir
 		}
 		parent := filepath.Dir(dir)
-		if parent == dir {
-			t.Fatal("go.mod not found above the working directory")
-		}
+		require.NotEqual(t, dir, parent, "go.mod not found above the working directory")
 		dir = parent
 	}
 }
@@ -52,203 +48,31 @@ func Fixture(t testing.TB, rel string) string {
 	return strings.ReplaceAll(string(b), "\r\n", "\n")
 }
 
-// Compare checks got against testdata/golden/<name>.txt. With -update (or
-// UPDATE_GOLDEN=1) the file is rewritten instead. A mismatch is reported as
-// a unified-style diff of the differing lines.
-func Compare(t *testing.T, name, got string) {
+// Compare checks got against testdata/golden/<name>.txt. With update (the
+// calling test's -update flag) or UPDATE_GOLDEN=1 the file is rewritten
+// instead.
+func Compare(t testing.TB, name, got string, update bool) {
 	t.Helper()
 	path := filepath.Join(Root(t), "testdata", "golden", filepath.FromSlash(name)+".txt")
-	if *update || os.Getenv("UPDATE_GOLDEN") == "1" {
+	if update || os.Getenv("UPDATE_GOLDEN") == "1" {
 		write(t, path, got)
 		return
 	}
 	//nolint:gosec // G304: path is a golden file under testdata chosen by the calling test, not user input
 	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("%v\nrun the tests with -update to create it (go test . ./internal/layout -run Golden -update)", err)
-	}
+	require.NoError(t, err, "run the tests with -update to create it (go test ./internal/layout -run Golden -update)")
 	want := strings.ReplaceAll(string(b), "\r\n", "\n")
-	if want == got {
-		return
-	}
-	t.Errorf("%s differs from the golden file (-want +got); if the change is intended, run\n"+
-		"  go test . ./internal/layout -run Golden -update\n%s", path, Diff(want, got))
+	assert.Equal(t, want, got, "%s differs from the golden file; if the change is intended, run\n"+
+		"  go test ./internal/layout -run Golden -update", path)
 }
 
 // write replaces the golden file at path with got.
 func write(t testing.TB, path, got string) {
 	t.Helper()
 	//nolint:gosec // G301: golden files are committed to the repository and must stay world-readable like the rest of testdata
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
 	//nolint:gosec // G306: golden files are committed to the repository and must stay world-readable like the rest of testdata
-	if err := os.WriteFile(path, []byte(got), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
-type op struct {
-	tag  byte
-	text string
-}
-
-// Diff returns a unified-style diff of two texts with three lines of context.
-func Diff(want, got string) string {
-	a, b := strings.Split(want, "\n"), strings.Split(got, "\n")
-	pre := 0
-	for pre < len(a) && pre < len(b) && a[pre] == b[pre] {
-		pre++
-	}
-	suf := 0
-	for suf < len(a)-pre && suf < len(b)-pre && a[len(a)-1-suf] == b[len(b)-1-suf] {
-		suf++
-	}
-	ops := make([]op, 0, len(a)+len(b))
-	for _, l := range a[:pre] {
-		ops = append(ops, op{' ', l})
-	}
-	ops = append(ops, diffMiddle(a[pre:len(a)-suf], b[pre:len(b)-suf])...)
-	for _, l := range a[len(a)-suf:] {
-		ops = append(ops, op{' ', l})
-	}
-	return hunks(ops)
-}
-
-// diffMiddle diffs the lines between the common prefix and suffix. Very large
-// differences are reported as a plain replacement rather than diffed.
-func diffMiddle(ma, mb []string) []op {
-	if len(ma)*len(mb) <= 4_000_000 {
-		return lcsDiff(ma, mb)
-	}
-	ops := make([]op, 0, len(ma)+len(mb))
-	for _, l := range ma {
-		ops = append(ops, op{'-', l})
-	}
-	for _, l := range mb {
-		ops = append(ops, op{'+', l})
-	}
-	return ops
-}
-
-// lcsDiff diffs two line lists through their longest common subsequence.
-func lcsDiff(a, b []string) []op {
-	lcs := lcsTable(a, b)
-	var ops []op
-	i, j := 0, 0
-	for i < len(a) || j < len(b) {
-		switch {
-		case i < len(a) && j < len(b) && a[i] == b[j]:
-			ops = append(ops, op{' ', a[i]})
-			i++
-			j++
-		case i < len(a) && (j == len(b) || lcs[i+1][j] >= lcs[i][j+1]):
-			ops = append(ops, op{'-', a[i]})
-			i++
-		default:
-			ops = append(ops, op{'+', b[j]})
-			j++
-		}
-	}
-	return ops
-}
-
-// lcsTable returns the lengths of the longest common subsequences of the
-// suffixes a[i:] and b[j:].
-func lcsTable(a, b []string) [][]int32 {
-	lcs := make([][]int32, len(a)+1)
-	for i := range lcs {
-		lcs[i] = make([]int32, len(b)+1)
-	}
-	for i, v := range slices.Backward(a) {
-		for j := len(b) - 1; j >= 0; j-- {
-			if v == b[j] {
-				lcs[i][j] = lcs[i+1][j+1] + 1
-			} else {
-				lcs[i][j] = max(lcs[i+1][j], lcs[i][j+1])
-			}
-		}
-	}
-	return lcs
-}
-
-// hunkContext is the number of unchanged lines shown around a change.
-const hunkContext = 3
-
-// hunks prints the changed operations with context, at most eight hunks.
-func hunks(ops []op) string {
-	var out strings.Builder
-	n, shown := len(ops), 0
-	la, lb := 1, 1 // 1-based line numbers of ops[i] in want and got
-	for i := 0; i < n; {
-		if ops[i].tag == ' ' {
-			la++
-			lb++
-			i++
-			continue
-		}
-		start := i
-		for start > 0 && ops[start-1].tag == ' ' && i-start < hunkContext {
-			start--
-		}
-		stop := min(hunkEnd(ops, i)+hunkContext, n)
-		fmt.Fprintf(&out, "@@ want line %d, got line %d @@\n", la-(i-start), lb-(i-start))
-		for k := start; k < stop; k++ {
-			out.WriteByte(ops[k].tag)
-			out.WriteString(ops[k].text)
-			out.WriteByte('\n')
-		}
-		da, db := countLines(ops[i:stop])
-		la += da
-		lb += db
-		i = stop
-		shown++
-		if shown == 8 && i < n {
-			out.WriteString("... further differences omitted\n")
-			break
-		}
-	}
-	return out.String()
-}
-
-// hunkEnd extends a hunk that starts with a change at ops[i] over changes
-// separated by short unchanged runs, and returns the end of its last change.
-func hunkEnd(ops []op, i int) int {
-	n := len(ops)
-	end := i
-	for end < n {
-		if ops[end].tag != ' ' {
-			end++
-			continue
-		}
-		k := end
-		for k < n && ops[k].tag == ' ' && k-end < 2*hunkContext+1 {
-			k++
-		}
-		if k < n && ops[k].tag != ' ' {
-			end = k
-			continue
-		}
-		break
-	}
-	return end
-}
-
-// countLines returns how many lines ops span in the wanted and in the
-// actual text.
-func countLines(ops []op) (want, got int) {
-	for _, o := range ops {
-		switch o.tag {
-		case ' ':
-			want++
-			got++
-		case '-':
-			want++
-		case '+':
-			got++
-		}
-	}
-	return want, got
+	require.NoError(t, os.WriteFile(path, []byte(got), 0o644))
 }
 
 // Num formats v rounded to 0.01 without a negative zero, identically on
