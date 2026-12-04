@@ -150,12 +150,12 @@ func (c *ctx) buildElement(n *dom.Node, ps *Style, env buildEnv) *Box {
 func (c *ctx) buildTag(b *Box, ps *Style, env *buildEnv) (*Box, bool) {
 	n := b.Node
 	switch n.Tag {
-	case "br":
+	case elemBr:
 		b.Kind = KBreak
 		return b, true
 	case elemWbr:
 		return &Box{Kind: KText, St: ps, Text: "\u200b"}, true
-	case "a":
+	case elemA:
 		if href := n.Attr("href"); href != "" {
 			b.Link = c.linkURL(href)
 			env.link = b.Link
