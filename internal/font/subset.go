@@ -21,15 +21,12 @@ func (f *Face) Subset(used map[uint16]bool) ([]byte, error) {
 	if t == nil {
 		return nil, f.src.err
 	}
-	r, done, err := f.src.open()
+	r, done, err := f.src.reader()
 	if err != nil {
 		return nil, err
 	}
 	defer done()
-	dir, err := readDir(r, f.src.offset)
-	if err != nil {
-		return nil, err
-	}
+	dir := t.dir
 	src, err := readGlyfSource(dir, r, t)
 	if err != nil {
 		return nil, err
@@ -87,13 +84,11 @@ type glyfSource struct {
 // readGlyfSource reads the tables a TrueType subset copies or rewrites. The
 // metrics come from t, which checked them when it was loaded.
 func readGlyfSource(dir tableDir, r io.ReaderAt, t *ttFont) (glyfSource, error) {
-	if _, _, _, err := parseMetricsTables(dir, r); err != nil {
-		return glyfSource{}, err
-	}
 	s := glyfSource{dir: dir, r: r, hmtx: t.hmtx, long: t.longLoca, numGlyphs: t.numGlyphs, numHM: t.numHMetrics}
 	s.head, s.hhea, s.maxp = dir.read(r, tagHead), dir.read(r, tagHhea), dir.read(r, tagMaxp)
 	s.loca = dir.read(r, tagLoca)
-	if s.loca == nil || !dir.has(tagGlyf) {
+	// The lengths loadTT checked, should the file have changed since.
+	if len(s.head) < 54 || len(s.hhea) < 36 || len(s.maxp) < 6 || s.loca == nil || !dir.has(tagGlyf) {
 		return glyfSource{}, ErrSubsetTables
 	}
 	return s, nil

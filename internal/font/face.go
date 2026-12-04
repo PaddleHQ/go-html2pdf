@@ -114,18 +114,28 @@ func (f *Face) load() *ttFont {
 
 func (s *source) load() *ttFont {
 	s.once.Do(func() {
-		r, done, err := s.open()
+		r, done, err := s.reader()
 		if err != nil {
 			s.err = err
 			return
 		}
 		defer done()
-		if s.cache != nil {
-			r = &cachedReader{ReaderAt: r, cache: s.cache}
-		}
 		s.tt, s.err = loadTT(r, s.offset)
 	})
 	return s.tt
+}
+
+// reader opens the font data, reading whole tables through the file's
+// table cache when it has one.
+func (s *source) reader() (io.ReaderAt, func(), error) {
+	r, done, err := s.open()
+	if err != nil {
+		return nil, nil, err
+	}
+	if s.cache != nil {
+		r = &cachedReader{ReaderAt: r, cache: s.cache}
+	}
+	return r, done, nil
 }
 
 // m returns a copy of the face's metrics.
