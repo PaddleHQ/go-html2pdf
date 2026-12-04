@@ -1,7 +1,7 @@
 package html2pdf
 
 import (
-	"math"
+	"slices"
 	"strings"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
@@ -65,7 +65,7 @@ func (r *run) applyPageSize(size string) {
 		r.setPageDims(w, h)
 	}
 	if orient != "" && g.Orientation == "" {
-		r.pw, r.ph = math.Min(r.pw, r.ph), math.Max(r.pw, r.ph)
+		r.pw, r.ph = min(r.pw, r.ph), max(r.pw, r.ph)
 		if orient == landscape {
 			r.pw, r.ph = r.ph, r.pw
 		}
@@ -77,7 +77,7 @@ func (r *run) setPageDims(w, h float64) {
 	r.pw, r.ph = w, h
 	if r.g.Orientation != "" {
 		// the caller's orientation applies to the @page size
-		r.pw, r.ph = math.Min(w, h), math.Max(w, h)
+		r.pw, r.ph = min(w, h), max(w, h)
 		if strings.EqualFold(r.g.Orientation, landscape) {
 			r.pw, r.ph = r.ph, r.pw
 		}
@@ -115,7 +115,7 @@ var jisPageSizes = map[string][2]float64{"jis-b4": {257, 364}, "jis-b5": {182, 2
 // are 0 when the value sets no dimensions; orient is "portrait",
 // "landscape" or "".
 func pageSizeValue(v string) (w, h float64, orient string, ok bool) {
-	f := strings.Fields(strings.ToLower(v))
+	f := slices.Collect(ascii.Fields(ascii.ToLower(v)))
 	if len(f) == 0 || len(f) > 2 {
 		return 0, 0, "", false
 	}
