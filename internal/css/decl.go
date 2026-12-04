@@ -454,7 +454,7 @@ func fontWordKind(f string) fontWord {
 		return fontWordStyle
 	case f == "small-caps":
 		return fontWordVariant
-	case f == weightBold || f == weightBolder || f == weightLighter:
+	case f == kwBold || f == kwBolder || f == kwLighter:
 		return fontWordWeight
 	}
 	return fontWordOther

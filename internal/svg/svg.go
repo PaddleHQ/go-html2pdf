@@ -274,6 +274,7 @@ func newCompiler(root *dom.Node, o Options) *compiler {
 		strokeWidth: 1, miterLimit: 4,
 		visible:    true,
 		fontFamily: []string{"sans-serif"},
+		weight:     400,
 		fontSize:   initialFontSize, rootFontSize: initialFontSize,
 	}
 	p := props{n: dom.NewElement(tagSVG), css: &css.Computed{Decls: o.Inherited}}
