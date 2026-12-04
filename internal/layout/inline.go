@@ -196,7 +196,6 @@ func (lb *lineBuilder) addText(tb *Box) {
 	t := textAdder{lb: lb, tb: tb}
 	t.init()
 	// With bidi, iterate the shaped text and look up each rune's level.
-	// (The conversion stays here so that short texts stay on the stack.)
 	var runes []rune
 	off := -1
 	if lb.levels != nil {
@@ -426,7 +425,6 @@ func (lb *lineBuilder) finish(last bool) {
 	y := c.fit(lb.y, lineH)
 	ls.y = y
 	ls.base = y + ls.asc
-	// vis is made here so that it can live on the stack
 	vis := lb.visualOrder(line, make([]int, len(line)))
 	ls.position(last, vis)
 	ls.content(cache, vis)
@@ -468,8 +466,7 @@ type lineSet struct {
 	extra     float64 // justification added to each space
 }
 
-// metricsCache holds the metrics of the styles of a line's text. It is
-// kept out of lineSet so that it can live on the stack.
+// metricsCache holds the metrics of the styles of a line's text.
 type metricsCache map[*Style]lineMetrics
 
 // get returns the metrics of text in style st.
