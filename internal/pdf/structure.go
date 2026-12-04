@@ -140,16 +140,16 @@ type tagState struct {
 	nums    []string // ParentTree entries: key, value, key, value, …
 }
 
-// ErrTaggedAfterPages is returned by SetTagged when it would change the
+// errTaggedAfterPages is returned by SetTagged when it would change the
 // setting after a page was added.
-var ErrTaggedAfterPages = errors.New("pdf: SetTagged after AddPage")
+var errTaggedAfterPages = errors.New("pdf: SetTagged after AddPage")
 
 // SetTagged turns tagged PDF output on: a structure tree with a /Document
 // root, marked content and the MarkInfo, ParentTree and per-page entries
 // that go with it. It must be called before the first AddPage.
 func (d *Document) SetTagged(on bool) error {
 	if len(d.pages) > 0 && on != d.tags.on {
-		return ErrTaggedAfterPages
+		return errTaggedAfterPages
 	}
 	d.tags.on = on
 	if on && d.tags.root == nil {
