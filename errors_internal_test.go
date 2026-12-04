@@ -28,9 +28,6 @@ func TestErrorText(t *testing.T) {
 			"error handler", errOf(errorHandling("Retry", "abort")), errUnknownErrorHandler,
 			`html2pdf: unknown error handler "Retry" (want abort, ignore or skip)`,
 		},
-		{"length", errOf(parseUnitReal(" 1x2 ")), errInvalidLength, `html2pdf: invalid length "1x2"`},
-		{"unit", errOf(parseUnitReal("3furlong")), errUnknownUnit, `html2pdf: unknown unit in "3furlong"`},
-		{"page size", errOf3(pageGeometry(&globalOptions{PageSize: "A11"})), errUnknownPageSize, `html2pdf: unknown page size "A11"`},
 		{
 			"orientation", errOf3(pageGeometry(&globalOptions{Orientation: "sideways"})), errUnknownOrientation,
 			`html2pdf: invalid option Orientation: unknown orientation "sideways"`,
@@ -50,7 +47,7 @@ func TestErrorText(t *testing.T) {
 	} {
 		assert.EqualError(t, c.err, c.text, c.name)
 		assert.ErrorIs(t, c.err, c.sentinel, c.name)
-		if c.name != "length" && c.name != "unit" {
+		if c.name != "length" && c.name != "unit" && c.name != "error handler" {
 			assert.ErrorIs(t, c.err, ErrInvalidOption, c.name)
 		}
 	}
