@@ -145,7 +145,7 @@ func BenchmarkWriteToSecurity(b *testing.B) {
 				b.StopTimer()
 				d := linkedReport()
 				d.SetObjectStreams(bc.compact)
-				d.SetEncryption(bc.enc)
+				require.NoError(b, d.SetEncryption(bc.enc))
 				buf.Reset()
 				b.StartTimer()
 				_, err := d.WriteTo(&buf)
