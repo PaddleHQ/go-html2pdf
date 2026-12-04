@@ -89,7 +89,7 @@ func (s *Style) Kerning() bool {
 func rootStyle() *Style {
 	return &Style{
 		Display: displayBlock, Position: kwStatic, Float: kwNone, Clear: kwNone, Visibility: "visible",
-		Color: Color{0, 0, 0, 1}, Family: []string{"serif"}, FontSize: 16,
+		Color: Color{A: 1}, Family: []string{"serif"}, FontSize: 16,
 		TextAlign: kwStart, WhiteSpace: kwNormal, TextTransform: kwNone, VAlign: kwBaseline,
 		ListType: "disc", Spacing: [2]float64{0, 0}, Alpha: 1,
 	}
@@ -103,7 +103,7 @@ var fontSizeKeywords = map[string]float64{
 // computeStyle derives an element's computed style from its cascaded
 // declarations and its parent's computed style, with no custom properties
 // inherited.
-func (c *ctx) computeStyle(decl map[string]string, p *Style) *Style {
+func (c *ctx) computeStyle(decl *css.Computed, p *Style) *Style {
 	s, _ := c.computeStyleEnv(decl, p, nil)
 	return s
 }
@@ -114,7 +114,7 @@ func (c *ctx) computeStyle(decl map[string]string, p *Style) *Style {
 //
 // The environment is kept beside the Style rather than in it: a Style is
 // allocated per box and its size sits just under an allocation size class.
-func (c *ctx) computeStyleEnv(decl map[string]string, p *Style, pv *varEnv) (*Style, *varEnv) {
+func (c *ctx) computeStyleEnv(decl *css.Computed, p *Style, pv *varEnv) (*Style, *varEnv) {
 	if p == nil {
 		p = rootStyle()
 	}
@@ -160,21 +160,21 @@ func initialStyle(p *Style) *Style {
 // styleComputer is the state of computeStyleEnv.
 type styleComputer struct {
 	c    *ctx
-	decl map[string]string // the element's cascaded declarations
-	p    *Style            // the parent's computed style
-	s    *Style            // the style being computed
-	env  *varEnv           // the element's custom properties
+	decl *css.Computed // the element's cascaded declarations; nil if none
+	p    *Style        // the parent's computed style
+	s    *Style        // the style being computed
+	env  *varEnv       // the element's custom properties
 	lc   lenCtx
 }
 
 // val returns the declared value of a property, or false if it is not
 // declared or takes the inherited or initial value.
 func (sc *styleComputer) val(name string) (string, bool) {
-	v, ok := sc.decl[name]
-	if ok && css.IsPending(v) {
-		// Invalid at computed-value time: the property is unset.
-		v, ok = css.ResolvePending(name, v, sc.env.lookup)
+	if sc.decl == nil {
+		return "", false
 	}
+	// Invalid at computed-value time leaves ok false: the property is unset.
+	v, ok := sc.decl.Resolve(name, sc.env.lookup)
 	if !ok || v == kwInherit || v == kwInitial || v == "unset" || v == "revert" {
 		return "", false
 	}
@@ -252,18 +252,18 @@ func (sc *styleComputer) keywords() {
 func (sc *styleComputer) colors() {
 	s := sc.s
 	if v, ok := sc.val("color"); ok {
-		if col, ok := ParseColor(v); ok {
+		if col, ok := css.ParseColor(v); ok {
 			s.Color = col
 		}
 	}
 	if v, ok := sc.val("background-color"); ok {
-		if col, ok := ParseColor(v); ok {
+		if col, ok := css.ParseColor(v); ok {
 			s.BgColor = col
 		}
 	}
 	if v, ok := sc.val("opacity"); ok {
-		if f, ok := parseNumber(v); ok {
-			s.Alpha = sc.p.Alpha * clamp(f, 0, 1)
+		if f, ok := numberValue(v); ok {
+			s.Alpha = sc.p.Alpha * min(max(f, 0), 1)
 		}
 	}
 }
@@ -310,7 +310,7 @@ func (sc *styleComputer) fontWeight(v string) {
 
 // numericWeight applies a numeric font-weight.
 func (s *Style) numericWeight(v string) {
-	if n, ok := parseNumber(v); ok && n >= 1 && n <= 1000 {
+	if n, ok := numberValue(v); ok && n >= 1 && n <= 1000 {
 		s.Bold, s.Weight = n >= 600, int16(math.Round(n))
 	}
 }
@@ -320,7 +320,7 @@ func (sc *styleComputer) lineHeight(v string) {
 	s := sc.s
 	if v == kwNormal {
 		s.LH = LineHeight{}
-	} else if f, unit, ok := splitNum(v); ok && unit == "" {
+	} else if f, unit, ok := css.SplitDimension(v); ok && unit == "" {
 		s.LH = LineHeight{1, f}
 	} else if f, ok := mathNumber(v); ok && f >= 0 {
 		s.LH = LineHeight{1, f}
@@ -388,7 +388,7 @@ func (sc *styleComputer) kerning() {
 // verticalAlign computes vertical-align.
 func (sc *styleComputer) verticalAlign() {
 	s := sc.s
-	if sc.decl["vertical-align"] == kwInherit {
+	if sc.decl != nil && sc.decl.Decls["vertical-align"] == kwInherit {
 		s.VAlign, s.VAlignLen = sc.p.VAlign, sc.p.VAlignLen
 	}
 	if v, ok := sc.val("vertical-align"); ok {
