@@ -130,12 +130,24 @@ func metaTagCharset(b []byte) (label string, n int) {
 	if charset == "" && contentType {
 		charset = contentCharset(content)
 	}
-	switch ascii.ToLower(strings.TrimSpace(charset)) {
-	case "utf-16", "utf-16be", "utf-16le":
-		// a document read as ASCII-compatible text cannot be UTF-16
-		return "utf-8", n
+	return prescanLabel(strings.TrimSpace(charset)), n
+}
+
+// prescanLabel applies the HTML prescan's corrections to a label found in a
+// <meta>: any UTF-16 label (a document read as ASCII-compatible text cannot
+// be UTF-16) becomes utf-8, and x-user-defined becomes windows-1252.
+func prescanLabel(label string) string {
+	enc, err := htmlindex.Get(label)
+	if err != nil {
+		return label
 	}
-	return strings.TrimSpace(charset), n
+	switch name, _ := htmlindex.Name(enc); name {
+	case "utf-16be", "utf-16le":
+		return "utf-8"
+	case "x-user-defined":
+		return "windows-1252"
+	}
+	return label
 }
 
 // skipTag returns the length of the tag at the start of b, attributes

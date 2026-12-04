@@ -41,3 +41,14 @@ func TestDecodeText(t *testing.T) {
 	assert.Equal(t, "é", decodeText([]byte("\xef\xbb\xbf\xc3\xa9"), "text/html; charset=iso-8859-1", "", true), "a BOM wins")
 	assert.Equal(t, "é", decodeText([]byte("\xe9"), "", "latin1", false), "the Encoding default")
 }
+
+// Every WHATWG label of UTF-16 found by the prescan means UTF-8, and
+// x-user-defined means windows-1252, as the HTML prescan says.
+func TestMetaCharsetLabelCorrections(t *testing.T) {
+	for _, label := range []string{"utf-16", "utf-16le", "UTF-16BE", "unicode", "ucs-2", "csunicode", "iso-10646-ucs-2", "unicodefffe"} {
+		src := `<meta charset="` + label + `"><p>Hello caf` + "\xc3\xa9</p>"
+		assert.Equal(t, src[:strings.Index(src, "<p>")]+"<p>Hello café</p>", decodeText([]byte(src), "", "", true), label)
+	}
+	assert.Equal(t, `<meta charset="x-user-defined"><p>café</p>`,
+		decodeText([]byte("<meta charset=\"x-user-defined\"><p>caf\xe9</p>"), "", "", true))
+}
