@@ -26,7 +26,7 @@ var (
 	black = [3]int{0, 0, 0}
 )
 
-// probes are shared by TestRasterise, which looks at real pixels where a PDF
+// probes are shared by TestRasterize, which looks at real pixels where a PDF
 // renderer is available, and TestRenderTree, which evaluates the render tree.
 var probes = []probe{
 	{"shapes", 40, 30, [3]int{231, 76, 60}, "plain rect"},
@@ -350,7 +350,7 @@ func paintShape(s *shapeLeaf, m pdf.Matrix, x, y, op float64, blend func(css.Col
 
 // TestRenderTree checks the probes that do not need a renderer against the
 // render tree, so that wrong geometry, winding or clipping fails on every
-// platform and not only where TestRasterise can run.
+// platform and not only where TestRasterize can run.
 func TestRenderTree(t *testing.T) {
 	images := map[string]*Image{}
 	checked := 0
