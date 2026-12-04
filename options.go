@@ -459,8 +459,8 @@ func OutlineDepth(n int) GlobalOption {
 // "Converting untrusted HTML" in the README.
 
 // HTTPTransport sends HTTP requests through rt instead of
-// http.DefaultTransport. Timeout, CustomHeader, Username and Password still
-// apply, as they are handled above the transport. When rt
+// http.DefaultTransport. Timeout, CustomHeader, HTTPUsername and
+// HTTPPassword still apply, as they are handled above the transport. When rt
 // is an *http.Transport it is cloned and Proxy, BypassProxyFor, the SSL
 // client certificate options and BlockPrivateNetworks are applied to the
 // clone; any other RoundTripper is used unchanged and conversion fails if

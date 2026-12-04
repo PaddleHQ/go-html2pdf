@@ -512,11 +512,10 @@ func TestCacheMaxTotalResourceSize(t *testing.T) {
 	s := newImageServer(t)
 	cache := NewCache(1 << 20)
 	page := `<img src="` + s.URL + `/img.png">`
-	limit := []Option{MaxTotalResourceSize(1), LoadMediaErrorHandling(LoadAbort)}
-	_, err := convertCached(page, append(limit, ResourceCache(cache))...)
+	_, err := convertCached(page, ResourceCache(cache), MaxTotalResourceSize(1), LoadMediaErrorHandling(LoadAbort))
 	require.ErrorIs(t, err, ErrLimitExceeded, "a miss counts")
 	mustConvert(t, page, ResourceCache(cache))
-	mustConvert(t, page, append(limit, ResourceCache(cache))...)
+	mustConvert(t, page, ResourceCache(cache), MaxTotalResourceSize(1), LoadMediaErrorHandling(LoadAbort))
 	assert.Equal(t, 2, s.count("/img.png"), "image fetches")
 }
 
