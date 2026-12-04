@@ -388,19 +388,20 @@ const (
 	familyMenlo          = "menlo"
 )
 
-var genericFamilies = map[string][]string{
-	familySansSerif: {familyArial, familyHelvetica, familyLiberationSans, "dejavu sans", "noto sans"},
-	familySerif:     {familyTimesNewRoman, familyTimes, "liberation serif", "dejavu serif", "noto serif"},
-	familyMonospace: {"courier new", familyCourier, familyMenlo, "liberation mono", "dejavu sans mono"},
-}
+// The families each generic family name tries, in order.
+var (
+	sansSerifFamilies = []string{familyArial, familyHelvetica, familyLiberationSans, "dejavu sans", "noto sans"}
+	serifFamilies     = []string{familyTimesNewRoman, familyTimes, "liberation serif", "dejavu serif", "noto serif"}
+	monospaceFamilies = []string{"courier new", familyCourier, familyMenlo, "liberation mono", "dejavu sans mono"}
+)
 
-func init() {
-	for alias, target := range map[string]string{
-		"system-ui": familySansSerif, "ui-sans-serif": familySansSerif, "cursive": familySansSerif,
-		"fantasy": familySansSerif, "ui-monospace": familyMonospace, "ui-serif": familySerif,
-	} {
-		genericFamilies[alias] = genericFamilies[target]
-	}
+// genericFamilies maps the generic family names, and the newer ones that
+// stand for them, to the families they try.
+var genericFamilies = map[string][]string{
+	familySansSerif: sansSerifFamilies, "system-ui": sansSerifFamilies, "ui-sans-serif": sansSerifFamilies,
+	"cursive": sansSerifFamilies, "fantasy": sansSerifFamilies,
+	familySerif: serifFamilies, "ui-serif": serifFamilies,
+	familyMonospace: monospaceFamilies, "ui-monospace": monospaceFamilies,
 }
 
 // Groups of metric-compatible families that stand in for one another.
