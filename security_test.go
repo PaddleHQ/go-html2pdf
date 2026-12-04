@@ -72,6 +72,7 @@ func TestEncryptionErrors(t *testing.T) {
 	d = html2pdf.New(html2pdf.UserPassword("✓"), html2pdf.EncryptionCipher(html2pdf.CipherAES128))
 	d.AddHTML(securityHTML)
 	_, err = d.Bytes()
+	assert.ErrorIs(t, err, html2pdf.ErrInvalidOption, "unencodable AES-128 password")
 	assert.ErrorContains(t, err, "PDFDocEncoding", "unencodable AES-128 password")
 	d = html2pdf.New(html2pdf.UserPassword("u"), html2pdf.EncryptionCipher(html2pdf.Cipher(7)))
 	require.ErrorIs(t, d.Err(), html2pdf.ErrInvalidOption, "unknown cipher accepted")
