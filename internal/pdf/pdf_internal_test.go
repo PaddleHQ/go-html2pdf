@@ -201,11 +201,11 @@ func TestMinimalAndDeterministic(t *testing.T) {
 	_, err := d.WriteTo(io.Discard)
 	require.NoError(t, err)
 	_, err = d.WriteTo(io.Discard)
-	assert.Error(t, err, "second WriteTo should fail")
+	require.ErrorIs(t, err, errWrittenTwice, "second WriteTo")
 	d = New()
 	d.AddPage(10, 10)
 	_, err = d.WriteTo(failWriter{})
-	assert.Error(t, err, "write error not reported")
+	require.ErrorIs(t, err, io.ErrClosedPipe, "write error not reported")
 }
 
 type failWriter struct{}
