@@ -131,3 +131,18 @@ func TestTransportsAreShared(t *testing.T) {
 	assert.Equal(t, int32(2), conns.Load(), "connections after close")
 }
 
+// HTTPUsername and HTTPPassword send HTTP basic authentication.
+func TestHTTPBasicAuth(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		u, p, ok := r.BasicAuth()
+		if !ok || u != "me" || p != "secret" {
+			w.WriteHeader(http.StatusUnauthorized)
+		}
+	}))
+	defer srv.Close()
+	d := New()
+	d.AddPage(srv.URL, HTTPUsername("me"), HTTPPassword("secret"))
+	l, err := newLoader(t.Context(), &d.objects[0].opts, nil)
+	require.NoError(t, err)
+	assert.NoError(t, l.fetch(srv.URL, true).err)
+}
