@@ -20,10 +20,10 @@ import "strings"
 // whose value contains it are dropped, so it cannot clash with a real value.
 const pendingMark = '\x01'
 
-// MaxVarLength bounds the length of a value after var() substitution, so
+// maxVarLength bounds the length of a value after var() substitution, so
 // that nested references cannot expand exponentially. Longer results are
 // invalid at computed-value time.
-const MaxVarLength = 1 << 16
+const maxVarLength = 1 << 16
 
 // maxVarDepth bounds the nesting of var() fallbacks within one value.
 const maxVarDepth = 32
@@ -77,7 +77,7 @@ func Substitute(v string, lookup func(name string) (string, bool)) (string, bool
 		return v, true
 	}
 	var b strings.Builder
-	if !substitute(&b, v, lookup, 0) || b.Len() > MaxVarLength {
+	if !substitute(&b, v, lookup, 0) || b.Len() > maxVarLength {
 		return "", false
 	}
 	return strings.TrimSpace(b.String()), true
@@ -131,7 +131,7 @@ func substituteVar(b *strings.Builder, v string, i int, lookup func(string) (str
 	default:
 		return end, false
 	}
-	if b.Len() > MaxVarLength {
+	if b.Len() > maxVarLength {
 		return end, false
 	}
 	// Keep the substituted tokens from fusing with what follows.

@@ -50,7 +50,7 @@ func TestSubstitute(t *testing.T) {
 }
 
 func TestSubstituteBounded(t *testing.T) {
-	vars := map[string]string{"--big": strings.Repeat("x", MaxVarLength/2+1)}
+	vars := map[string]string{"--big": strings.Repeat("x", maxVarLength/2+1)}
 	_, ok := Substitute("var(--big) var(--big)", lookupIn(vars))
 	assert.False(t, ok, "oversized substitution succeeded")
 	_, ok = Substitute("var(--big)", lookupIn(vars))
