@@ -543,7 +543,20 @@ function run(argv) {
 		}
 		outs = append(outs, out)
 	}
-	assert.Equal(t, outs[0], outs[1], "tagged and untagged text differ")
+	assert.ElementsMatch(t, pdfKitLines(outs[0]), pdfKitLines(outs[1]), "tagged and untagged text differ")
 	assert.Contains(t, outs[1], "Annual report", "unexpected text")
 	assert.Contains(t, outs[1], "row59", "unexpected text")
+}
+
+// pdfKitLines returns the lines of PDFKit's text without the object
+// replacement character it prints for figures: newer PDFKit reads a tagged
+// PDF in its own order, so only the lines themselves can be compared.
+func pdfKitLines(s string) []string {
+	var lines []string
+	for l := range strings.Lines(s) {
+		if l = strings.TrimSpace(strings.ReplaceAll(l, "\uFFFC", "")); l != "" {
+			lines = append(lines, l)
+		}
+	}
+	return lines
 }
