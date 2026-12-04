@@ -4,6 +4,7 @@ import (
 	"math"
 	"strings"
 
+	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 	"github.com/PaddleHQ/go-html2pdf/internal/css"
 )
 
@@ -16,13 +17,27 @@ const (
 
 // LineHeight is a computed line-height: normal, a multiplier, or pixels.
 type LineHeight struct {
-	Kind uint8 // 0 normal, 1 number, 2 px
+	Kind LineHeightKind
 	V    float64
 }
 
+// LineHeightKind says what LineHeight.V holds.
+type LineHeightKind uint8
+
+// The kinds of line-height.
+const (
+	lhNormal LineHeightKind = iota // V is unused
+	lhNumber                       // V multiplies the font size
+	lhPx                           // V is in pixels
+)
+
 // Style is the computed style of an element.
 type Style struct {
-	Display, Position, Float, Clear, Visibility string
+	Display    Display
+	Position   Position
+	Float      Float
+	Clear      Clear
+	Visibility Visibility
 
 	Color, BgColor                   Color
 	BgImage, BgRepeat, BgPos, BgSize string
@@ -35,7 +50,10 @@ type Style struct {
 	Weight int16
 	LH     LineHeight
 
-	TextAlign, WhiteSpace, TextTransform, VAlign string
+	TextAlign     TextAlign
+	WhiteSpace    WhiteSpace
+	TextTransform TextTransform
+	VAlign        VAlign
 	// WebkitAlign is set when text-align was -webkit-left, -webkit-right or
 	// -webkit-center, which also align block children with a definite width.
 	WebkitAlign                  bool
@@ -43,21 +61,19 @@ type Style struct {
 	Deco                         uint8
 	LetterSp, WordSp, TextIndent float64
 	BreakWord                    bool
-	// Kerning (see Style.Kerning): TextRendering is 1 for text-rendering
-	// optimizeLegibility or geometricPrecision, else 0; FontKerning is 0
-	// for font-kerning auto, 1 for normal and 2 for none.
-	TextRendering, FontKerning uint8
+	TextRendering                TextRendering // see Style.Kerning
+	FontKerning                  FontKerning
 
 	Margin, Padding [4]Length // top, right, bottom, left
 	BorderW         [4]float64
-	BorderS         [4]string
+	BorderS         [4]BorderStyle
 	BorderC         [4]Color
 
 	W, H, MinW, MaxW, MinH, MaxH Length
 	BorderBox                    bool
 	Top, Right, Bottom, Left     Length
 
-	ListType string
+	ListType ListStyle
 	Collapse bool
 	Spacing  [2]float64
 
@@ -80,15 +96,15 @@ func (s *Style) FontWeight() int {
 // ignores font-kerning; here font-kerning: normal or none overrides that,
 // auto (the initial value) follows text-rendering.
 func (s *Style) Kerning() bool {
-	return s.FontKerning == 1 || s.FontKerning == 0 && s.TextRendering == 1
+	if s.FontKerning != kerningAuto {
+		return s.FontKerning == kerningNormal
+	}
+	return s.TextRendering == renderingOptimizeLegibility || s.TextRendering == renderingGeometricPrecision
 }
 
 func rootStyle() *Style {
 	return &Style{
-		Display: displayBlock, Position: kwStatic, Float: kwNone, Clear: kwNone, Visibility: "visible",
-		Color: Color{A: 1}, Family: []string{"serif"}, FontSize: 16, Weight: 400,
-		TextAlign: kwStart, WhiteSpace: kwNormal, TextTransform: kwNone, VAlign: kwBaseline,
-		ListType: "disc", Spacing: [2]float64{0, 0}, Alpha: 1,
+		Display: displayBlock, Color: Color{A: 1}, Family: []string{"serif"}, FontSize: 16, Weight: 400, Alpha: 1,
 	}
 }
 
@@ -131,7 +147,6 @@ func (c *ctx) computeStyleEnv(decl *css.Computed, p *Style, pv *varEnv) (*Style,
 // apply: initial values, and the inherited properties of p.
 func initialStyle(p *Style) *Style {
 	s := &Style{
-		Display: displayInline, Position: kwStatic, Float: kwNone, Clear: kwNone, VAlign: kwBaseline,
 		W: autoLen, H: autoLen, MinW: autoLen, MaxW: noneLen, MaxH: noneLen,
 		Top: autoLen, Right: autoLen, Bottom: autoLen, Left: autoLen,
 		RTL: p.RTL,
@@ -142,9 +157,6 @@ func initialStyle(p *Style) *Style {
 		TextIndent: p.TextIndent, BreakWord: p.BreakWord, ListType: p.ListType,
 		TextRendering: p.TextRendering, FontKerning: p.FontKerning,
 		Collapse: p.Collapse, Spacing: p.Spacing, Alpha: p.Alpha,
-	}
-	for i := range s.BorderS {
-		s.BorderS[i] = kwNone
 	}
 	return s
 }
@@ -184,10 +196,13 @@ func (sc *styleComputer) px(name string, dst *float64) {
 	}
 }
 
-// kw reads a keyword property into dst.
-func (sc *styleComputer) kw(name string, dst *string) {
+// keyword reads the keyword property name into dst; a value not in table
+// is invalid and leaves dst unchanged.
+func keyword[T ~uint8](sc *styleComputer, name string, table keywordTable[T], dst *T) {
 	if v, ok := sc.val(name); ok {
-		*dst = v
+		if k, ok := table[v]; ok {
+			*dst = k
+		}
 	}
 }
 
@@ -223,19 +238,20 @@ func (sc *styleComputer) fontSizeValue(v string) (float64, bool) {
 // keywords computes the keyword properties, direction and flexbox.
 func (sc *styleComputer) keywords() {
 	s := sc.s
-	sc.kw("display", &s.Display)
-	sc.kw("position", &s.Position)
-	sc.kw("float", &s.Float)
-	sc.kw("clear", &s.Clear)
-	sc.kw("visibility", &s.Visibility)
+	keyword(sc, "display", displayKeywords, &s.Display)
+	keyword(sc, "position", positionKeywords, &s.Position)
+	keyword(sc, "float", floatKeywords, &s.Float)
+	keyword(sc, "clear", clearKeywords, &s.Clear)
+	keyword(sc, "visibility", visibilityKeywords, &s.Visibility)
 	if v, ok := sc.val("text-align"); ok {
-		s.TextAlign = v
-		s.WebkitAlign = strings.HasPrefix(v, "-webkit-")
+		a, webkit := strings.CutPrefix(v, "-webkit-")
+		if k, ok := textAlignKeywords[a]; ok {
+			s.TextAlign, s.WebkitAlign = k, webkit
+		}
 	}
-	sc.kw("white-space", &s.WhiteSpace)
-	sc.kw("text-transform", &s.TextTransform)
-	sc.kw("list-style-type", &s.ListType)
-	s.TextAlign = strings.TrimPrefix(s.TextAlign, "-webkit-")
+	keyword(sc, "white-space", whiteSpaceKeywords, &s.WhiteSpace)
+	keyword(sc, "text-transform", textTransformKeywords, &s.TextTransform)
+	keyword(sc, "list-style-type", listStyleKeywords, &s.ListType)
 	if v, ok := sc.val("direction"); ok {
 		s.RTL = v == kwRTL
 	}
@@ -297,11 +313,11 @@ func (sc *styleComputer) lineHeight(v string) {
 	if v == kwNormal {
 		s.LH = LineHeight{}
 	} else if f, unit, ok := css.SplitDimension(v); ok && unit == "" {
-		s.LH = LineHeight{1, f}
+		s.LH = LineHeight{lhNumber, f}
 	} else if f, ok := mathNumber(v); ok && f >= 0 {
-		s.LH = LineHeight{1, f}
+		s.LH = LineHeight{lhNumber, f}
 	} else if l, ok := parseLength(v, sc.lc); ok && l.px(s.FontSize) >= 0 {
-		s.LH = LineHeight{2, l.px(s.FontSize)}
+		s.LH = LineHeight{lhPx, l.px(s.FontSize)}
 	}
 }
 
@@ -343,20 +359,15 @@ func decoration(v string) uint8 {
 // kerning computes text-rendering and font-kerning.
 func (sc *styleComputer) kerning() {
 	s := sc.s
+	// SVG's camel-case keywords are matched case-insensitively.
 	if v, ok := sc.val("text-rendering"); ok {
-		s.TextRendering = 0
-		if strings.EqualFold(v, "optimizeLegibility") || strings.EqualFold(v, "geometricPrecision") {
-			s.TextRendering = 1
+		if k, ok := textRenderingKeywords[ascii.ToLower(v)]; ok {
+			s.TextRendering = k
 		}
 	}
 	if v, ok := sc.val("font-kerning"); ok {
-		switch strings.ToLower(v) {
-		case kwAuto:
-			s.FontKerning = 0
-		case kwNormal:
-			s.FontKerning = 1
-		case kwNone:
-			s.FontKerning = 2
+		if k, ok := fontKerningKeywords[ascii.ToLower(v)]; ok {
+			s.FontKerning = k
 		}
 	}
 }
@@ -368,14 +379,11 @@ func (sc *styleComputer) verticalAlign() {
 		s.VAlign, s.VAlignLen = sc.p.VAlign, sc.p.VAlignLen
 	}
 	if v, ok := sc.val("vertical-align"); ok {
-		switch v {
-		case kwBaseline, kwSub, kwSuper, kwTop, kwBottom, kwMiddle, "text-top", "text-bottom":
-			s.VAlign = v
-		default:
-			if l, ok := parseLength(v, sc.lc); ok {
-				s.VAlign = valignLength
-				s.VAlignLen = l.px(s.FontSize)
-			}
+		if k, ok := valignKeywords[v]; ok {
+			s.VAlign = k
+		} else if l, ok := parseLength(v, sc.lc); ok {
+			s.VAlign = valignLength
+			s.VAlignLen = l.px(s.FontSize)
 		}
 	}
 }
