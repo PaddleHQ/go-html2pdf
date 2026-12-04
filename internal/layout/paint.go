@@ -151,7 +151,7 @@ func (p *Painter) image(it *Item) {
 func (p *Painter) ellipse(it *Item) {
 	pg := p.Page
 	if it.Level == 1 {
-		lw := math.Max(it.W/8, 0.5)
+		lw := max(it.W/8, 0.5)
 		pg.SetStrokeColor(it.Color.R, it.Color.G, it.Color.B)
 		p.opacity(it.Color.A)
 		pg.SetLineWidth(lw)
@@ -180,9 +180,9 @@ func ellipse(pg *pdf.Page, x, y, w, h float64) {
 // roundRect adds a rounded rectangle path; r is top-left, top-right,
 // bottom-right, bottom-left.
 func roundRect(pg *pdf.Page, x, y, w, h float64, r [4]float64) {
-	lim := math.Min(w, h) / 2
+	lim := min(w, h) / 2
 	for i := range r {
-		r[i] = clamp(r[i], 0, lim)
+		r[i] = max(0, min(r[i], lim))
 	}
 	k := 1 - kappa
 	pg.MoveTo(x+r[0], y)
@@ -285,10 +285,10 @@ func bgSize(d *Deco, bw, bh float64) (iw, ih float64) {
 	switch size := valueFields(d.Size); {
 	case len(size) == 0:
 	case size[0] == "cover":
-		s := math.Max(bw/iw, bh/ih)
+		s := max(bw/iw, bh/ih)
 		iw, ih = iw*s, ih*s
 	case size[0] == "contain":
-		s := math.Min(bw/iw, bh/ih)
+		s := min(bw/iw, bh/ih)
 		iw, ih = iw*s, ih*s
 	default:
 		iw, ih = explicitBgSize(size, iw, ih, bw, bh)
@@ -377,7 +377,7 @@ func tileRange(repeat bool, start, size, off, tile float64) (lo, hi float64) {
 }
 
 func shade(c Color, f float64) Color {
-	return Color{c.R * f, c.G * f, c.B * f, c.A}
+	return Color{R: c.R * f, G: c.G * f, B: c.B * f, A: c.A}
 }
 
 func (p *Painter) borders(it *Item, d *Deco, rounded bool) {
@@ -412,16 +412,17 @@ func uniformBorder(d *Deco) bool {
 }
 
 // stroke sets up the stroke of a border line.
-func (p *Painter) stroke(c Color, lw float64, style string, alpha float64) {
+func (p *Painter) stroke(c Color, lw float64, style BorderStyle, alpha float64) {
 	pg := p.Page
 	pg.SetStrokeColor(c.R, c.G, c.B)
 	p.opacity(c.A * alpha)
 	pg.SetLineWidth(lw)
 	switch style {
-	case "dashed":
+	case borderDashed:
 		pg.SetDash([]float64{lw * 3, lw * 3}, 0)
-	case "dotted":
+	case borderDotted:
 		pg.SetDash([]float64{lw, lw}, 0)
+	default: // solid line
 	}
 }
 
@@ -433,7 +434,7 @@ func (p *Painter) roundBorder(it *Item, d *Deco) {
 	p.stroke(d.BC[0], bw, d.BS[0], d.Alpha)
 	r := d.Radius
 	for i := range r {
-		r[i] = math.Max(r[i]-bw/2, 0)
+		r[i] = max(r[i]-bw/2, 0)
 	}
 	roundRect(pg, x+bw/2, y+bw/2, w-bw, h-bw, r)
 	pg.Stroke()
@@ -441,18 +442,19 @@ func (p *Painter) roundBorder(it *Item, d *Deco) {
 }
 
 // sideColor returns the color of a border side, shaded for the 3D styles.
-func sideColor(col Color, style string, side int) Color {
+func sideColor(col Color, style BorderStyle, side int) Color {
 	switch style {
-	case "inset":
+	case borderInset:
 		if side == top || side == left {
 			col = shade(col, 0.6)
 		}
-	case "outset":
+	case borderOutset:
 		if side == bottom || side == right {
 			col = shade(col, 0.6)
 		}
-	case "groove", "ridge":
+	case borderGroove, borderRidge:
 		col = shade(col, 0.8)
+	default: // flat
 	}
 	return col
 }
@@ -468,12 +470,12 @@ func (p *Painter) borderSide(d *Deco, side int, ox, ix *[4][2]float64) {
 	a, b := side, (side+1)%4 // corners: top = 0→1, right = 1→2, bottom = 2→3, left = 3→0
 	col = sideColor(col, style, side)
 	switch style {
-	case "dashed", "dotted":
+	case borderDashed, borderDotted:
 		p.stroke(col, bw, style, d.Alpha)
 		pg.Line((ox[a][0]+ix[a][0])/2, (ox[a][1]+ix[a][1])/2, (ox[b][0]+ix[b][0])/2, (ox[b][1]+ix[b][1])/2)
 		pg.SetDash(nil, 0)
 		return
-	case "double":
+	case borderDouble:
 		if bw >= 3 {
 			col.A *= d.Alpha
 			p.fill(col)
@@ -491,6 +493,7 @@ func (p *Painter) borderSide(d *Deco, side int, ox, ix *[4][2]float64) {
 			}
 			return
 		}
+	default: // a solid band, drawn below
 	}
 	col.A *= d.Alpha
 	p.fill(col)
@@ -530,7 +533,7 @@ func (p *Painter) check(it *Item) {
 	pg.StrokeRect(x+0.5, y+0.5, w-1, h-1)
 	if it.On {
 		pg.SetStrokeColor(0.15, 0.15, 0.15)
-		pg.SetLineWidth(math.Max(w/7, 1))
+		pg.SetLineWidth(max(w/7, 1))
 		pg.MoveTo(x+w*0.22, y+h*0.52)
 		pg.LineTo(x+w*0.42, y+h*0.72)
 		pg.LineTo(x+w*0.78, y+h*0.28)
