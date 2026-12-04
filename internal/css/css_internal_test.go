@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // fmtDecls renders declarations as "name:value" pairs sorted by name; an
@@ -292,5 +293,27 @@ func TestSelectorIdentifiers(t *testing.T) {
 	for _, s := range []string{"#a1", `#\31 a`, "td[colspan='2']", "a[x=-y]", "#-a", `a[x="a]b"]`, `p:not([x=")"])`} {
 		_, ok := parseSelector(s)
 		assert.True(t, ok, "%q should be valid", s)
+	}
+}
+
+func TestAttributeValueFolding(t *testing.T) {
+	tests := []struct {
+		sel, val string
+		fold     bool
+	}{
+		{"[lang|=EN]", "en", true},
+		{"[rel=NoFollow]", "nofollow", true},
+		{"[target=_Blank]", "_blank", true},
+		{"[data-k=K]", "K", false},
+		{"[data-k=\"\u212a\" i]", "\u212a", true},
+		{"[title=Ab]", "Ab", false},
+	}
+	for _, tt := range tests {
+		sel, ok := parseSelector(tt.sel)
+		require.True(t, ok, tt.sel)
+		require.Len(t, sel.parts[0].attrs, 1, tt.sel)
+		a := sel.parts[0].attrs[0]
+		assert.Equal(t, tt.val, a.val, tt.sel)
+		assert.Equal(t, tt.fold, a.fold, tt.sel)
 	}
 }
