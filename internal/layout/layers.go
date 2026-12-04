@@ -57,8 +57,12 @@ func (p *Pager) PageOf(y float64) int {
 	if p.pageH <= 0 {
 		return 0
 	}
-	pg := int(math.Floor((y + 0.01) / p.pageH))
-	return min(max(pg, 0), len(p.Pages)-1)
+	// Clamp before converting: int() of NaN, ±Inf or a huge float differs by architecture.
+	pg := math.Floor((y + 0.01) / p.pageH)
+	if !(pg > 0) {
+		return 0
+	}
+	return int(min(pg, float64(len(p.Pages)-1)))
 }
 
 // Place adds a display list item to the pages it reaches: a text run to the
