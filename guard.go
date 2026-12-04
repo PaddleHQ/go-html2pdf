@@ -122,19 +122,30 @@ type guardedTransport struct {
 // goes through.
 type proxyDialKey struct{}
 
-// RoundTrip marks the context of a request that goes through a proxy with
-// the proxy's address. net/http dials with the request's context values, so
-// dialContext exempts the dial of that proxy, made for that request, and no
-// other connection to the same address.
+// proxyChoiceKey is the context key of the proxy (a *proxyChoice) chosen for
+// a request, so that the transport's Proxy function runs once per request.
+type proxyChoiceKey struct{}
+
+type proxyChoice struct{ u *url.URL }
+
+// RoundTrip chooses the proxy of a request once and marks the request's
+// context with it and with the proxy's address. net/http asks tr.Proxy again
+// and dials with the request's context values: the guard's Proxy wrapper
+// returns the recorded choice, so a Proxy function that answers differently
+// each time cannot send the dial elsewhere, and dialContext exempts the dial
+// of that proxy, made for that request, and no other connection to the same
+// address.
 func (t *guardedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if t.Proxy != nil {
 		pu, err := t.Proxy(req)
 		if err != nil {
 			return nil, err //nolint:wrapcheck // the guard's own refusal, or the proxy option's error
 		}
+		ctx := context.WithValue(req.Context(), proxyChoiceKey{}, &proxyChoice{pu})
 		if pu != nil {
-			req = req.WithContext(context.WithValue(req.Context(), proxyDialKey{}, proxyAddr(pu)))
+			ctx = context.WithValue(ctx, proxyDialKey{}, proxyAddr(pu))
 		}
+		req = req.WithContext(ctx)
 	}
 	return t.Transport.RoundTrip(req) //nolint:wrapcheck // the transport's errors, as an unguarded transport returns them
 }
@@ -195,19 +206,100 @@ func (g *netGuard) checkSocketAddr(_ context.Context, _, address string, _ sysca
 // proxy.
 func (g *netGuard) proxy(next func(*http.Request) (*url.URL, error)) func(*http.Request) (*url.URL, error) {
 	return func(req *http.Request) (*url.URL, error) {
+		if c, ok := req.Context().Value(proxyChoiceKey{}).(*proxyChoice); ok {
+			return c.u, nil
+		}
 		pu, err := next(req)
 		if pu == nil || err != nil {
 			return pu, err
 		}
 		host := req.URL.Hostname()
-		if h := ascii.ToLower(strings.TrimSuffix(host, ".")); h == "localhost" || strings.HasSuffix(h, ".localhost") {
+		h := ascii.ToLower(strings.TrimSuffix(host, "."))
+		if h == "localhost" || strings.HasSuffix(h, ".localhost") {
 			return nil, fmt.Errorf("%w: %s", ErrBlockedAddress, host)
 		}
-		if ip, err := netip.ParseAddr(host); err == nil && isPrivateAddr(ip) {
-			return nil, blockedError(ip, "")
+		ip, err := netip.ParseAddr(h)
+		if err != nil {
+			var numeric bool
+			if ip, numeric = parseIPv4Host(h); !numeric {
+				return pu, nil
+			}
+		}
+		if !ip.IsValid() {
+			return nil, fmt.Errorf("%w: %s", ErrBlockedAddress, host)
+		}
+		if isPrivateAddr(ip) {
+			return nil, blockedError(ip, host)
 		}
 		return pu, nil
 	}
+}
+
+// parseIPv4Host parses host as the WHATWG URL parser does when its last
+// label is a number: one to four parts, each decimal, octal (a leading 0) or
+// hexadecimal (0x), the last filling the remaining bytes. The proxy resolves
+// such hosts (127.1, 2130706433, 0x7f000001) as IPv4 addresses. numeric is
+// false for a domain name; a numeric host that does not parse gives an
+// invalid address, which the guard refuses.
+func parseIPv4Host(host string) (ip netip.Addr, numeric bool) {
+	parts := strings.Split(host, ".")
+	if !isNumberLabel(parts[len(parts)-1]) {
+		return netip.Addr{}, false
+	}
+	if len(parts) > 4 {
+		return netip.Addr{}, true
+	}
+	var v uint64
+	for i, p := range parts {
+		n, ok := parseIPv4Part(p)
+		limit := uint64(255)
+		if i == len(parts)-1 {
+			limit = 1<<(8*(5-len(parts))) - 1
+		}
+		if !ok || n > limit {
+			return netip.Addr{}, true
+		}
+		if i < len(parts)-1 {
+			v |= n << (8 * (3 - i))
+		} else {
+			v |= n
+		}
+	}
+	return netip.AddrFrom4([4]byte{byte(v >> 24), byte(v >> 16), byte(v >> 8), byte(v)}), true
+}
+
+// isNumberLabel reports whether a host label is a number to the WHATWG URL
+// parser: all digits, or 0x followed by hexadecimal digits.
+func isNumberLabel(s string) bool {
+	if s == "" {
+		return false
+	}
+	if t, ok := cutHexPrefix(s); ok {
+		return strings.IndexFunc(t, func(r rune) bool { return r >= 0x80 || !ascii.IsHex(byte(r)) }) < 0
+	}
+	return strings.IndexFunc(s, func(r rune) bool { return r >= 0x80 || !ascii.IsDigit(byte(r)) }) < 0
+}
+
+func cutHexPrefix(s string) (string, bool) {
+	if len(s) >= 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X') {
+		return s[2:], true
+	}
+	return s, false
+}
+
+// parseIPv4Part parses one part of a numeric host, as large as 32 bits.
+func parseIPv4Part(s string) (uint64, bool) {
+	base := 10
+	if t, ok := cutHexPrefix(s); ok {
+		if t == "" {
+			return 0, true
+		}
+		s, base = t, 16
+	} else if len(s) > 1 && s[0] == '0' {
+		s, base = s[1:], 8
+	}
+	n, err := strconv.ParseUint(s, base, 32)
+	return n, err == nil
 }
 
 // dialContext is the DialContext of a guarded transport.

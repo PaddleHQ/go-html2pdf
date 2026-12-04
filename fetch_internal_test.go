@@ -153,7 +153,12 @@ func TestBlockPrivateNetworksProxy(t *testing.T) {
 	assert.Contains(t, texts(render(t, d).objs[0], 0), "via proxy", "proxied page")
 	// Private literals and localhost are refused before reaching it.
 	load := loadErr(Proxy(proxy.URL), BlockPrivateNetworks(true))
-	for _, u := range []string{"http://127.0.0.1:9/", "http://169.254.169.254/latest/meta-data/", "http://[::1]/", "http://localhost/", "http://a.localhost/"} {
+	for _, u := range []string{
+		"http://127.0.0.1:9/", "http://169.254.169.254/latest/meta-data/", "http://[::1]/", "http://localhost/", "http://a.localhost/",
+		// IPv4 literals the proxy reads as loopback that netip does not parse
+		"http://127.1:9/", "http://2130706433:9/", "http://0x7f000001:9/", "http://0x7f.0.0.1:9/", "http://0177.0.0.1:9/",
+		"http://0:9/", "http://127.0.0.1.:9/", "http://[::ffff:7f00:1]:9/", "http://1.2.3.4.5:9/", "http://99999999999:9/",
+	} {
 		assert.ErrorIs(t, load(u), ErrBlockedAddress, "%s through proxy", u)
 	}
 	mu.Lock()
@@ -309,4 +314,47 @@ func TestFileSystem(t *testing.T) {
 
 	// Oversized files in the file system are refused too.
 	assert.ErrorIs(t, loadErr(FileSystem(fsys), MaxResourceSize(10))("site/index.html"), ErrResourceTooLarge, "oversized FS file")
+}
+
+// Hosts whose last label is a number are IPv4 addresses, as the WHATWG URL
+// parser and the system resolver read them.
+func TestParseIPv4Host(t *testing.T) {
+	for host, want := range map[string]string{
+		"127.1": "127.0.0.1", "2130706433": "127.0.0.1", "0x7f000001": "127.0.0.1", "0x7F.1": "127.0.0.1",
+		"0177.0.0.1": "127.0.0.1", "0": "0.0.0.0", "10.0x10.1": "10.16.0.1", "1.2.3.0x": "1.2.3.0",
+		"8.8.8.8": "8.8.8.8", "256.1": "invalid IP", "1.2.3.256": "invalid IP", "1.2.3.4.5": "invalid IP",
+		"09": "invalid IP", "a.1": "invalid IP", "4294967296": "invalid IP",
+	} {
+		ip, numeric := parseIPv4Host(host)
+		assert.True(t, numeric, host)
+		assert.Equal(t, want, ip.String(), host)
+	}
+	for _, host := range []string{"example.com", "1.example", "0xg", "x1", "1x"} {
+		_, numeric := parseIPv4Host(host)
+		assert.False(t, numeric, host)
+	}
+}
+
+// The guard asks the transport's Proxy function once per request, so one
+// that rotates between proxies still has the dial of the proxy it chose
+// exempted.
+func TestBlockPrivateNetworksProxyCalledOnce(t *testing.T) {
+	var proxies [2]*httptest.Server
+	for i := range proxies {
+		proxies[i] = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = fmt.Fprint(w, "<p>via proxy</p>")
+		}))
+		t.Cleanup(proxies[i].Close)
+	}
+	var calls atomic.Int32
+	tr := &http.Transport{Proxy: func(*http.Request) (*url.URL, error) {
+		return url.Parse(proxies[calls.Add(1)%2].URL)
+	}}
+	for range 4 {
+		d := New(HTTPTransport(tr), BlockPrivateNetworks(true))
+		d.AddPage("http://example.invalid/")
+		_, err := d.Bytes()
+		require.NoError(t, err)
+	}
+	assert.Equal(t, int32(4), calls.Load(), "Proxy calls")
 }
