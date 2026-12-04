@@ -181,3 +181,25 @@ func TestRootRelativeUnits(t *testing.T) {
 	im = mustParse(t, `<svg font-size="2rem"><rect width="1rem" height="0.5em"/></svg>`)
 	assert.True(t, rectNear(rect{0, 0, 32, 16}, leaves(im)[0].bounds()), "%+v", leaves(im)[0].bounds())
 }
+
+func TestNonFiniteGeometryIsDropped(t *testing.T) {
+	finite := func(m pdf.Matrix) bool {
+		for _, v := range m {
+			if math.IsInf(v, 0) || math.IsNaN(v) {
+				return false
+			}
+		}
+		return true
+	}
+	for _, src := range []string{
+		`<svg width="10" height="10"><rect x="1e308" width="1e308" height="1"/><rect width="1" height="1"/></svg>`,
+		`<svg width="10" height="10"><svg x="1e308" overflow="visible" transform="translate(1e308)"><rect width="1" height="1"/></svg><rect width="1" height="1"/></svg>`,
+		`<svg width="10" height="10"><svg width="1e308" height="1e308" viewBox="0 0 1e-308 1e-308" preserveAspectRatio="none"><rect width="1" height="1"/></svg><rect width="1" height="1"/></svg>`,
+	} {
+		ls := leaves(mustParse(t, src))
+		assert.Len(t, ls, 1, "%s: only the finite rect is kept", src)
+		for _, l := range ls {
+			assert.True(t, finite(l.ctm) && l.path.finite(), "%s: leaf %v", src, l.ctm)
+		}
+	}
+}
