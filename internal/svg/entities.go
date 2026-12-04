@@ -137,19 +137,40 @@ func (d *entityDecl) safe() bool {
 // readEntity reads the entity declaration that follows "<!ENTITY" in s and
 // returns the rest of s.
 func readEntity(s string) (d entityDecl, rest string) {
-	f := strings.Fields(s)
-	if len(f) < 2 || f[0] == "%" || f[1] == "SYSTEM" || f[1] == "PUBLIC" {
+	name, after := nextWord(s)
+	kind, _ := nextWord(after)
+	if kind == "" || name == "%" || kind == "SYSTEM" || kind == "PUBLIC" {
 		return entityDecl{}, s
 	}
-	q := strings.IndexAny(s, `"'`)
+	// The value must be quoted within this declaration; a quote after its
+	// '>' belongs to the next one.
+	head, after, closed := strings.Cut(s, ">")
+	q := strings.IndexAny(head, `"'`)
 	if q < 0 {
-		return entityDecl{stop: true}, s
+		if !closed {
+			return entityDecl{stop: true}, s
+		}
+		return entityDecl{}, after
 	}
 	e := strings.IndexByte(s[q+1:], s[q])
 	if e < 0 {
 		return entityDecl{stop: true}, s
 	}
-	return entityDecl{name: f[0], value: s[q+1 : q+1+e], ok: true}, s[q+1+e:]
+	return entityDecl{name: name, value: s[q+1 : q+1+e], ok: true}, s[q+1+e:]
+}
+
+// nextWord returns the first run of non-white-space bytes in s and what
+// follows it.
+func nextWord(s string) (word, rest string) {
+	i := 0
+	for i < len(s) && ascii.IsSpace(s[i]) {
+		i++
+	}
+	j := i
+	for j < len(s) && !ascii.IsSpace(s[j]) {
+		j++
+	}
+	return s[i:j], s[j:]
 }
 
 // entityExpander copies markup, substituting entity references in text and
