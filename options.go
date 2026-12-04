@@ -72,6 +72,12 @@ func (g *globalOptions) fail(name string, err error) {
 	}
 }
 
+func (p *pageOptions) fail(name string, err error) {
+	if err != nil {
+		p.Err = errors.Join(p.Err, optionError(name, err))
+	}
+}
+
 func or[T comparable](v, def T) T {
 	var zero T
 	if v == zero {
@@ -125,9 +131,14 @@ func BypassProxyFor(hosts ...string) PageOption {
 }
 
 // CustomHeader (--custom-header) adds an HTTP header sent with the page
-// request.
+// request. The name must be an HTTP token and the value must not contain a
+// line break or NUL.
 func CustomHeader(name, value string) PageOption {
-	return func(p *pageOptions) { p.CustomHeaders = append(p.CustomHeaders, nameValue{name, value}) }
+	err := checkHeader(name, value)
+	return func(p *pageOptions) {
+		p.CustomHeaders = append(p.CustomHeaders, nameValue{name, value})
+		p.fail("CustomHeader", err)
+	}
 }
 
 // CustomHeaderPropagation (--custom-header-propagation) sends custom
@@ -158,9 +169,13 @@ func PostFile(name, path string) PageOption {
 	return func(p *pageOptions) { p.PostFiles = append(p.PostFiles, nameValue{name, path}) }
 }
 
-// Proxy (--proxy) sets the proxy to use; "none" disables the environment's
-// proxy.
-func Proxy(proxy string) PageOption { return func(p *pageOptions) { p.Proxy = proxy } }
+// Proxy (--proxy) sets the proxy to use, as [http|https|socks5|socks5h]://
+// [user:password@]host[:port], with http:// when the scheme is left out;
+// "none" disables the environment's proxy.
+func Proxy(proxy string) PageOption {
+	_, err := parseProxy(proxy)
+	return func(p *pageOptions) { p.Proxy = proxy; p.fail("Proxy", err) }
+}
 
 // SSLCrtPath (--ssl-crt-path) sets the client certificate (PEM).
 func SSLCrtPath(path string) PageOption { return func(p *pageOptions) { p.SSLCrtPath = path } }
