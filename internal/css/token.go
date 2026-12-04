@@ -4,6 +4,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 )
 
 // tokKind is the type of a CSS token, as in CSS Syntax Level 3, section 4.
@@ -85,7 +87,7 @@ func consumeToken(s string, i int) (t token, next int) {
 		return token{kind: k}, i + 1
 	}
 	switch {
-	case isSpace(c):
+	case ascii.IsSpace(c):
 		return token{kind: tkWhitespace}, spaceEnd(s, i)
 	case isQuote(c):
 		return consumeString(s, i)
@@ -156,7 +158,7 @@ func consumeEscape(s string, i int) (r rune, next int) {
 	if i >= len(s) {
 		return utf8.RuneError, i
 	}
-	if isHex(s[i]) {
+	if ascii.IsHex(s[i]) {
 		return hexEscape(s, i)
 	}
 	r, size := utf8.DecodeRuneInString(s[i:])
@@ -183,7 +185,7 @@ func numberEnd(s string, i int) int {
 		i++
 	}
 	i = digitsEnd(s, i)
-	if i+1 < len(s) && s[i] == '.' && isDigit(s[i+1]) {
+	if i+1 < len(s) && s[i] == '.' && ascii.IsDigit(s[i+1]) {
 		i = digitsEnd(s, i+1)
 	}
 	return exponentEnd(s, i)
@@ -199,21 +201,21 @@ func exponentEnd(s string, i int) int {
 	if s[k] == '+' || s[k] == '-' {
 		k++
 	}
-	if k < len(s) && isDigit(s[k]) {
+	if k < len(s) && ascii.IsDigit(s[k]) {
 		return digitsEnd(s, k)
 	}
 	return i
 }
 
 func digitsEnd(s string, i int) int {
-	for i < len(s) && isDigit(s[i]) {
+	for i < len(s) && ascii.IsDigit(s[i]) {
 		i++
 	}
 	return i
 }
 
 func spaceEnd(s string, i int) int {
-	for i < len(s) && isSpace(s[i]) {
+	for i < len(s) && ascii.IsSpace(s[i]) {
 		i++
 	}
 	return i
@@ -244,7 +246,7 @@ func consumeURL(s string, i int) (t token, next int) {
 		switch {
 		case c == ')':
 			return token{kind: tkURL, value: b.String()}, i + 1
-		case isSpace(c):
+		case ascii.IsSpace(c):
 			return urlAfterSpace(s, start, i, b.String())
 		case isQuote(c) || c == '(' || nonPrintable(c):
 			return badURL(s, start, i)
@@ -330,7 +332,7 @@ func startsNumber(s string, i int) bool {
 	if i < len(s) && s[i] == '.' {
 		i++
 	}
-	return i < len(s) && isDigit(s[i])
+	return i < len(s) && ascii.IsDigit(s[i])
 }
 
 // validEscape reports whether s[i] starts an escape: a backslash not
@@ -341,7 +343,7 @@ func validEscape(s string, i int) bool {
 
 func isNameStart(c byte) bool { return c|0x20 >= 'a' && c|0x20 <= 'z' || c == '_' || c >= 0x80 }
 
-func isNameByte(c byte) bool { return isNameStart(c) || isDigit(c) || c == '-' }
+func isNameByte(c byte) bool { return isNameStart(c) || ascii.IsDigit(c) || c == '-' }
 
 func isNewline(c byte) bool { return c == '\n' || c == '\r' || c == '\f' }
 
