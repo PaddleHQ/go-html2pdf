@@ -213,11 +213,11 @@ func (c *ctx) metrics(st *Style) (asc, desc, lh float64) {
 	a := f.Ascent() * st.FontSize / 1000
 	d := f.Descent() * st.FontSize / 1000
 	switch st.LH.Kind {
-	case 1:
+	case lhNumber:
 		lh = st.LH.V * st.FontSize
-	case 2:
+	case lhPx:
 		lh = st.LH.V
-	default:
+	case lhNormal:
 		lh = a + d + f.LineGap()*st.FontSize/1000
 	}
 	half := (lh - a - d) / 2
