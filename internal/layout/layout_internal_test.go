@@ -50,6 +50,20 @@ func TestValues(t *testing.T) {
 	}
 }
 
+func TestUnitlessLengthsAreQuirks(t *testing.T) {
+	quirks, strict := lenCtx{em: 10}, lenCtx{em: 10, strict: true}
+	got, ok := parseLength("200", quirks)
+	assert.True(t, ok, "quirks mode takes a number as px")
+	assert.Equal(t, Length{V: 200}, got)
+	_, ok = parseLength("200", strict)
+	assert.False(t, ok, "standards mode wants a unit")
+	for _, in := range []string{"0", "-0", "+0.0", "0px"} {
+		got, ok = parseLength(in, strict)
+		assert.True(t, ok, "parseLength(%q) in standards mode", in)
+		assert.Zero(t, got.V, in)
+	}
+}
+
 func TestOverflowingLengthsAreClamped(t *testing.T) {
 	lc := lenCtx{em: 1e300, rem: 16, vw: 1e300, vh: 100}
 	for in, want := range map[string]Length{
