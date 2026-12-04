@@ -1,6 +1,7 @@
 package html2pdf
 
 import (
+	"encoding/xml"
 	"fmt"
 	"html"
 	"math"
@@ -173,6 +174,14 @@ func (r *run) tocHTML(st *objState) string {
 	return b.String()
 }
 
+// xmlEscape escapes s for an XML attribute value. Unlike html.EscapeString
+// it also escapes the control characters XML does not allow.
+func xmlEscape(s string) string {
+	var b strings.Builder
+	_ = xml.EscapeText(&b, []byte(s)) // a strings.Builder does not fail
+	return b.String()
+}
+
 // outlineXML renders the outline in wkhtmltopdf's --dump-outline format.
 func (r *run) outlineXML() string {
 	var b strings.Builder
@@ -188,7 +197,7 @@ func (r *run) outlineXML() string {
 			if i, ok := index[it]; ok {
 				link, back = fmt.Sprintf("__toc_%d", i), fmt.Sprintf("__tocback_%d", i)
 			}
-			fmt.Fprintf(&b, `%s<item title="%s" page="%d" link="%s" backLink="%s"`, indent, html.EscapeString(it.title), it.page+1, link, back)
+			fmt.Fprintf(&b, `%s<item title="%s" page="%d" link="%s" backLink="%s"`, indent, xmlEscape(it.title), it.page+1, link, back)
 			if len(it.kids) == 0 {
 				b.WriteString("/>\n")
 				continue
