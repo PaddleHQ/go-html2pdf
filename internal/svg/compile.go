@@ -97,6 +97,7 @@ type compiler struct {
 	paths   map[*dom.Node]path
 	active  map[*dom.Node]bool // elements being expanded by use or clip-path
 	styles  map[*dom.Node]*css.Computed
+	inner   map[*node]innerBounds // see contentBounds
 	nodes   int
 	work    int // see defaultMaxWork
 	maxWork int
@@ -320,7 +321,7 @@ func elementTransform(p props) (m pdf.Matrix, has, ok bool) {
 // clipped applies a clip-path value to out; ok is false when the clip
 // leaves nothing visible.
 func (c *compiler) clipped(out *node, value string, vp viewport, depth int) (*node, bool) {
-	clips, ok := c.clipPaths(value, func() (rect, bool) { return contentBounds(out) }, vp, depth)
+	clips, ok := c.clipPaths(value, func() (rect, bool) { return c.contentBounds(out) }, vp, depth)
 	if !ok {
 		return nil, false
 	}
@@ -558,24 +559,67 @@ func (s *style) line() *lineStyle {
 	}
 }
 
+// innerBounds is the bounding box of a node's geometry in its own user
+// space, before its matrix.
+type innerBounds struct {
+	r  rect
+	ok bool
+}
+
 // contentBounds returns the bounding box of a node's geometry in the user
-// space the node is placed in (strokes are not included).
-func contentBounds(n *node) (rect, bool) {
+// space the node is placed in (strokes are not included). Nested clipped
+// elements ask for the bounds of the same subtrees, so each node's inner
+// bounds are kept and reused wherever a matrix maps them exactly.
+func (c *compiler) contentBounds(n *node) (rect, bool) {
+	in := c.innerBoundsOf(n)
+	if !in.ok {
+		return rect{}, false
+	}
 	var b bounds
-	addBounds(&b, n, pdf.Identity, 0)
+	if axisAligned(n.m) {
+		b.addRect(in.r, n.m)
+	} else {
+		c.addBounds(&b, n, pdf.Identity, 0)
+	}
 	return b.rect(), b.ok
 }
 
-func addBounds(b *bounds, n *node, m pdf.Matrix, depth int) {
+func (c *compiler) innerBoundsOf(n *node) innerBounds {
+	if in, ok := c.inner[n]; ok {
+		return in
+	}
+	var b bounds
+	c.addContent(&b, n, pdf.Identity, 0)
+	in := innerBounds{b.rect(), b.ok}
+	c.inner[n] = in
+	return in
+}
+
+// addBounds extends b by n's geometry placed through m.
+func (c *compiler) addBounds(b *bounds, n *node, m pdf.Matrix, depth int) {
 	if depth > maxDepth {
 		return
 	}
 	m = n.m.Mul(m)
+	if in, ok := c.inner[n]; ok && axisAligned(m) {
+		if in.ok {
+			b.addRect(in.r, m)
+		}
+		return
+	}
+	c.addContent(b, n, m, depth)
+}
+
+// addContent extends b by the leaf and kids of n, whose user space m maps
+// into b's. The geometry visited is charged to the work budget.
+func (c *compiler) addContent(b *bounds, n *node, m pdf.Matrix, depth int) {
+	c.work++
 	if s, ok := n.leaf.(*shapeLeaf); ok {
 		b.addPath(s.path, m)
+		c.work += len(s.path)
 	}
 	for _, k := range n.kids {
-		addBounds(b, k, m, depth+1)
+		c.addBounds(b, k, m, depth+1)
 	}
 }
 

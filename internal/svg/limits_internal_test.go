@@ -99,3 +99,16 @@ func TestUseFanOutChargesTiledStops(t *testing.T) {
 	require.NoError(t, err)
 	assert.GreaterOrEqual(t, im.Work(), 100*maxSpreadStops, "100 instances of %d stops", maxSpreadStops)
 }
+
+// Nested objectBoundingBox clips measure the content once, not once per
+// level.
+func TestNestedBoundingBoxClipsMeasureOnce(t *testing.T) {
+	src := func(levels int) string {
+		return `<svg width="10" height="10"><clipPath id="c" clipPathUnits="objectBoundingBox">` +
+			`<rect width=".5" height=".5"/></clipPath>` + strings.Repeat(`<g clip-path="url(#c)">`, levels) +
+			`<path d="M0 0` + strings.Repeat(" c1 1 2 -1 3 0", 20000) + `"/>` + strings.Repeat("</g>", levels) + `</svg>`
+	}
+	shallow := fastestParse(t, src(1))
+	deep := fastestParse(t, src(100))
+	assert.Less(t, deep, 3*shallow+50*time.Millisecond, "100 levels %v, one level %v", deep, shallow)
+}
