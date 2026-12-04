@@ -46,3 +46,45 @@ func TestUseFanOutInvisibleChildrenWorkBudget(t *testing.T) {
 	require.NoError(t, err)
 	assert.LessOrEqual(t, im.Work(), maxWork+20000, "work, want at most about %d", maxWork)
 }
+
+// fanOut returns an SVG whose defs hold leaf as #a0 and levels of ten-way
+// <use> fan-out over it, preceded by head.
+func fanOut(head, leaf string, levels int) string {
+	var sb strings.Builder
+	sb.WriteString("<svg width=10 height=10>" + head + "<defs>" + leaf)
+	for i := 1; i <= levels; i++ {
+		fmt.Fprintf(&sb, "<g id=a%d>%s</g>", i, strings.Repeat(fmt.Sprintf("<use href='#a%d'/>", i-1), 10))
+	}
+	fmt.Fprintf(&sb, "</defs><use href='#a%d'/></svg>", levels)
+	return sb.String()
+}
+
+// fastestParse returns the fastest of three parses of src.
+func fastestParse(t *testing.T, src string) time.Duration {
+	t.Helper()
+	d := time.Duration(1<<63 - 1)
+	for range 3 {
+		start := time.Now()
+		_, err := ParseBytes([]byte(src), Options{})
+		require.NoError(t, err)
+		d = min(d, time.Since(start))
+	}
+	return d
+}
+
+// Selector matching depends on the element, not on the <use> instance: a
+// large style sheet costs once per element, not once per instance.
+func TestUseFanOutCascadesOnce(t *testing.T) {
+	var rules strings.Builder
+	rules.WriteString("<style>")
+	for i := range 3000 {
+		fmt.Fprintf(&rules, ".c%d rect:not(.x%d) { fill: red }\n", i, i)
+	}
+	rules.WriteString("</style>")
+	leaf := "<rect id='a0' width='1' height='1'/>"
+	sheet := fastestParse(t, fanOut(rules.String(), leaf, 1))
+	plain := fastestParse(t, fanOut("<style>rect{fill:red}</style>", leaf, 4))
+	styled := fastestParse(t, fanOut(rules.String(), leaf, 4))
+	assert.Less(t, styled, 2*(sheet+plain)+20*time.Millisecond,
+		"10,000 instances: %v with 3,000 rules, %v with one; 10 instances with 3,000 rules: %v", styled, plain, sheet)
+}
