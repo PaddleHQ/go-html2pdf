@@ -1,6 +1,7 @@
 package font
 
 import (
+	"encoding/binary"
 	"errors"
 	"io"
 )
@@ -12,7 +13,7 @@ func u16(b []byte, i int) uint16 {
 	if i < 0 || i+2 > len(b) {
 		return 0
 	}
-	return uint16(b[i])<<8 | uint16(b[i+1])
+	return binary.BigEndian.Uint16(b[i:])
 }
 
 func i16(b []byte, i int) int16 { return int16(u16(b, i)) }
@@ -21,7 +22,7 @@ func u32(b []byte, i int) uint32 {
 	if i < 0 || i+4 > len(b) {
 		return 0
 	}
-	return uint32(b[i])<<24 | uint32(b[i+1])<<16 | uint32(b[i+2])<<8 | uint32(b[i+3])
+	return binary.BigEndian.Uint32(b[i:])
 }
 
 // reader is a big-endian cursor over a table. The first read past the end
