@@ -79,10 +79,15 @@ func parseFraction(s string) (float64, bool) {
 type unit uint8
 
 const (
-	unitUser unit = iota // user units, px
+	unitUser unit = iota // user units: px, and absolute units converted to px
 	unitPercent
 	unitEm
-	unitEx
+	unitRem
+	unitEx // ex and ch, taken as half an em
+	unitVW
+	unitVH
+	unitVMin
+	unitVMax
 )
 
 // length is a parsed <length>: absolute units are already converted to px.
@@ -91,39 +96,55 @@ type length struct {
 	u unit
 }
 
+// relativeUnits maps the relative units, lower-case, to their unit.
+var relativeUnits = map[string]unit{
+	"%": unitPercent, "em": unitEm, "rem": unitRem, "ex": unitEx, "ch": unitEx,
+	"vw": unitVW, "vh": unitVH, "vmin": unitVMin, "vmax": unitVMax,
+}
+
 func parseLength(s string) (length, bool) {
 	v, u, ok := css.SplitDimension(strings.TrimSpace(s))
 	if !ok {
 		return length{}, false
 	}
-	switch u = ascii.ToLower(u); u {
-	case "":
-		return length{v, unitUser}, true
-	case "%":
-		return length{v, unitPercent}, true
-	case "em", "rem":
-		return length{v, unitEm}, true
-	case "ex", "ch":
-		return length{v, unitEx}, true
-	default:
-		f, ok := css.AbsoluteUnitPx(u)
-		if !ok {
-			return length{}, false
-		}
-		return length{v * f, unitUser}, true
+	u = ascii.ToLower(u)
+	if r, ok := relativeUnits[u]; ok {
+		return length{v, r}, true
 	}
+	if u == "" {
+		return length{v, unitUser}, true
+	}
+	f, ok := css.AbsoluteUnitPx(u)
+	if !ok {
+		return length{}, false
+	}
+	return length{v * f, unitUser}, true
 }
 
-// resolve converts l to user units; ref is what 100% means and em the font
-// size.
-func (l length) resolve(ref, em float64) float64 {
+// lengthBase is what relative lengths resolve against: em is the font size
+// (the parent's, for font-size itself), rem the root element's font size,
+// and vw and vh the size of the outermost viewport.
+type lengthBase struct{ em, rem, vw, vh float64 }
+
+// resolve converts l to user units; ref is what 100% means.
+func (l length) resolve(ref float64, b lengthBase) float64 {
 	switch l.u {
 	case unitPercent:
 		return l.v / 100 * ref
 	case unitEm:
-		return l.v * em
+		return l.v * b.em
+	case unitRem:
+		return l.v * b.rem
 	case unitEx:
-		return l.v * em / 2
+		return l.v * b.em / 2
+	case unitVW:
+		return l.v / 100 * b.vw
+	case unitVH:
+		return l.v / 100 * b.vh
+	case unitVMin:
+		return l.v / 100 * min(b.vw, b.vh)
+	case unitVMax:
+		return l.v / 100 * max(b.vw, b.vh)
 	case unitUser:
 	}
 	return l.v
