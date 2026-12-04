@@ -17,10 +17,18 @@ import (
 type hfState struct {
 	hf     *headerFooter
 	header bool
-	// HTML header/footer
-	src  string
-	base string
-	ld   *loader
+	// HTML header/footer, parsed once and laid out per page
+	doc   *dom.Node
+	slots []hfSlot
+	base  string
+	ld    *loader
+}
+
+// hfSlot is the text of an element of an HTML header or footer that shows
+// the variable name.
+type hfSlot struct {
+	text *dom.Node
+	name string
 }
 
 // hfVars are the names substituted in headers and footers, in the order
@@ -198,11 +206,14 @@ func (r *run) loadHF(st *objState, hs *hfState) (float64, error) {
 		return 0, fmt.Errorf("html2pdf: failed to load %s: %w", hf.HTML, res.err)
 	}
 	hs.ld = ld
-	hs.src = decodeText(res.data, res.contentType, o.Encoding, true)
 	sample := map[string]string{}
 	for _, name := range hfVars {
 		sample[name] = "1"
 	}
+	for _, rep := range o.Replace {
+		sample[ascii.ToLower(rep.Name)] = "1"
+	}
+	hs.doc, hs.slots = parseHF(decodeText(res.data, res.contentType, o.Encoding, true), sample)
 	lr, scale := r.layoutHF(st, hs, sample)
 	if lr.Err != nil {
 		return 0, lr.Err
@@ -210,27 +221,41 @@ func (r *run) loadHF(st *objState, hs *hfState) (float64, error) {
 	return lr.Height * scale, nil
 }
 
-// layoutHF lays out an HTML header or footer for one page. Following the
-// convention of wkhtmltopdf's documentation, elements whose class is a
-// variable name receive that variable's value (there is no JavaScript to
-// read them from the query string).
-func (r *run) layoutHF(st *objState, hs *hfState, vars map[string]string) (res *layout.Result, scale float64) {
-	doc := dom.Parse(hs.src)
+// parseHF parses an HTML header or footer. Following the convention of
+// wkhtmltopdf's documentation, an element whose class is a variable name
+// shows that variable's value (there is no JavaScript to read it from the
+// query string): its content becomes a slot that layoutHF fills per page.
+func parseHF(src string, vars map[string]string) (*dom.Node, []hfSlot) {
+	doc := dom.Parse(src)
+	var slots []hfSlot
 	doc.Walk(func(n *dom.Node) bool {
 		if n.Type != dom.ElementNode {
 			return true
 		}
 		for _, cls := range n.Classes() {
-			if v, ok := vars[ascii.ToLower(cls)]; ok {
-				for _, ch := range n.Children() {
-					n.RemoveChild(ch)
-				}
-				n.AppendChild(dom.NewText(v))
-				return false
+			name := ascii.ToLower(cls)
+			if vars[name] == "" {
+				continue
 			}
+			for _, ch := range n.Children() {
+				n.RemoveChild(ch)
+			}
+			t := dom.NewText("")
+			n.AppendChild(t)
+			slots = append(slots, hfSlot{text: t, name: name})
+			return false
 		}
 		return true
 	})
+	return doc, slots
+}
+
+// layoutHF lays out an HTML header or footer for one page.
+func (r *run) layoutHF(st *objState, hs *hfState, vars map[string]string) (res *layout.Result, scale float64) {
+	for _, sl := range hs.slots {
+		sl.text.Data = vars[sl.name]
+	}
+	doc := hs.doc
 	// wkhtmltopdf prints HTML headers and footers like pages, with the same
 	// smart shrinking (measured: the same 0.8 inner scale as the body).
 	scale, vw := pageScale(&st.o.opts, r.pw-r.ml-r.mr, 0)
