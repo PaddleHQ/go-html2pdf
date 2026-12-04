@@ -510,7 +510,7 @@ func (c *ctx) controlDefaults(st *Style, button bool) {
 	if st.Display == displayInline {
 		st.Display = displayInlineBlock
 	}
-	if !st.hasBorder() && st.BorderS[top] == kwNone {
+	if !st.hasBorder() && st.BorderS[top] == borderNone {
 		controlBorder(st)
 	}
 	if st.Padding == [4]Length{} {
@@ -522,9 +522,9 @@ func (c *ctx) controlDefaults(st *Style, button bool) {
 	}
 	if st.BgColor.A == 0 && !c.cfg.NoBackground {
 		if button {
-			st.BgColor = Color{0.94, 0.94, 0.94, 1}
+			st.BgColor = Color{R: 0.94, G: 0.94, B: 0.94, A: 1}
 		} else {
-			st.BgColor = Color{1, 1, 1, 1}
+			st.BgColor = Color{R: 1, G: 1, B: 1, A: 1}
 		}
 	}
 }
@@ -532,7 +532,7 @@ func (c *ctx) controlDefaults(st *Style, button bool) {
 // controlBorder gives an unstyled form control its native border.
 func controlBorder(st *Style) {
 	for i := range st.BorderW {
-		st.BorderW[i], st.BorderS[i], st.BorderC[i] = 1, "solid", Color{0.46, 0.46, 0.46, 1}
+		st.BorderW[i], st.BorderS[i], st.BorderC[i] = 1, borderSolid, Color{R: 0.46, G: 0.46, B: 0.46, A: 1}
 	}
 	if st.Radius == [4]float64{} {
 		st.Radius = [4]float64{2, 2, 2, 2}
@@ -552,7 +552,7 @@ func (c *ctx) buildControl(b *Box) *Box {
 	var ctl controlText
 	switch n.Tag {
 	case elemInput:
-		typ := strings.ToLower(n.Attr("type"))
+		typ := ascii.ToLower(n.Attr("type"))
 		switch typ {
 		case "hidden", "image", "file", "range", "color":
 			return nil
@@ -562,7 +562,7 @@ func (c *ctx) buildControl(b *Box) *Box {
 		ctl = c.inputText(b, typ)
 	case elemSelect:
 		ctl.text = selectedOption(n)
-		st.WhiteSpace = kwPre
+		st.WhiteSpace = wsPre
 	case elemTextarea:
 		ctl = c.textareaText(b)
 	}
@@ -600,7 +600,7 @@ func (c *ctx) inputText(b *Box, typ string) controlText {
 	default:
 		ctl = c.textInput(b, typ)
 	}
-	b.St.WhiteSpace = kwPre
+	b.St.WhiteSpace = wsPre
 	return ctl
 }
 
@@ -654,7 +654,7 @@ func (c *ctx) textareaText(b *Box) controlText {
 	if ctl.text == "" {
 		ctl.text, ctl.placeholder = n.Attr("placeholder"), true
 	}
-	st.WhiteSpace = kwPreWrap
+	st.WhiteSpace = wsPreWrap
 	if st.W.auto() {
 		st.W = Length{V: attrCount(n, "cols", 20) * st.FontSize * 0.6}
 	}
@@ -683,7 +683,7 @@ func (c *ctx) controlContent(b *Box, ctl controlText) {
 		ts := st
 		if ctl.placeholder {
 			cp := *st
-			cp.Color = Color{0.46, 0.46, 0.46, 1}
+			cp.Color = Color{R: 0.46, G: 0.46, B: 0.46, A: 1}
 			ts = &cp
 		}
 		b.Kids = []*Box{{Kind: KText, St: ts, Text: ctl.text}}
