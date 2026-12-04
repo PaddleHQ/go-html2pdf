@@ -748,9 +748,14 @@ func (l *loader) load(rawURL string, main, contain bool, kind CacheKind) *resour
 	return r
 }
 
-// prefetchWorkers bounds the concurrent loads of one prefetch call; 0
-// disables prefetching (tests use that to compare with sequential loading).
-var prefetchWorkers = 6
+// defaultPrefetchWorkers bounds the concurrent loads of one prefetch call.
+const defaultPrefetchWorkers = 6
+
+// prefetchWorkers returns the bound in force: the PrefetchWorkers test seam
+// when set, where a negative number disables prefetching.
+func (l *loader) prefetchWorkers() int {
+	return max(or(l.g.PrefetchWorkers, defaultPrefetchWorkers), 0)
+}
 
 // prefetch loads sub-resources concurrently into the cache so that the
 // sequential conversion code finds them there. It must only be given URLs
@@ -763,7 +768,7 @@ var prefetchWorkers = 6
 //
 // prefetch returns once every load it started has finished.
 func (l *loader) prefetch(reqs []fetchReq) {
-	if prefetchWorkers <= 0 || l.ctx.Err() != nil {
+	if l.prefetchWorkers() == 0 || l.ctx.Err() != nil {
 		return
 	}
 	var todo []fetchReq
@@ -792,13 +797,13 @@ func (l *loader) prefetchable(u string, kind CacheKind) bool {
 	return isRemote(u) && (kind != CacheFonts || l.preloaded(u) == nil)
 }
 
-// loadAll loads todo on up to prefetchWorkers goroutines, stopping early
+// loadAll loads todo on up to prefetchWorkers() goroutines, stopping early
 // when the conversion's context is done, and returns once every load it
 // started has finished.
 func (l *loader) loadAll(todo []fetchReq) {
 	work := make(chan fetchReq)
 	var wg sync.WaitGroup
-	for range min(prefetchWorkers, len(todo)) {
+	for range min(l.prefetchWorkers(), len(todo)) {
 		wg.Go(func() {
 			for r := range work {
 				l.load(r.url, false, true, r.kind)
