@@ -126,8 +126,6 @@ const (
 	left
 )
 
-var sides = [4]string{"top", "right", "bottom", "left"}
-
 // Kerning reports whether text in the style is kerned. wkhtmltopdf's
 // WebKit kerns (and would form ligatures) only under text-rendering:
 // optimizeLegibility or geometricPrecision, whatever the font size, and
@@ -175,11 +173,11 @@ func (c *ctx) computeStyleEnv(decl *css.Computed, p *Style, pv *varEnv) (*Style,
 	sc.colors()
 	sc.font()
 	sc.text()
-	for i, side := range sides {
+	for i, side := range css.Sides {
 		sc.side(i, side)
 	}
-	for i, corner := range [4]string{"top-left", "top-right", "bottom-right", "bottom-left"} {
-		sc.px("border-"+corner+"-radius", &s.Radius[i])
+	for i, name := range css.RadiusLonghands {
+		sc.px(name, &s.Radius[i])
 	}
 	sc.sizes()
 	sc.table()
