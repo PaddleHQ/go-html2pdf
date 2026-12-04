@@ -18,7 +18,12 @@ func finite(m pdf.Matrix) bool {
 	return true
 }
 
-func (m matrix) det() float64 { return m[0]*m[3] - m[1]*m[2] }
+// singular reports whether m has no inverse, so that it collapses what it
+// transforms.
+func singular(m pdf.Matrix) bool {
+	_, ok := m.Invert()
+	return !ok
+}
 
 // similarity reports whether m scales uniformly (possibly with rotation or
 // reflection), and by how much. Strokes keep their shape under such a
