@@ -38,7 +38,9 @@ func (c *ctx) flexKids(b *Box, x, y float64, register bool) []*Box {
 	return kids
 }
 
-func (b *Box) flexColumn() bool { return b.St.FlexDir == flexColumn || b.St.FlexDir == flexColumnReverse }
+func (b *Box) flexColumn() bool {
+	return b.St.FlexDir == flexColumn || b.St.FlexDir == flexColumnReverse
+}
 
 func (d FlexDirection) reverse() bool { return d == flexRowReverse || d == flexColumnReverse }
 
@@ -299,13 +301,7 @@ func (f *rowLayout) freeSpace(line []*flexItem) (free, autoShare float64) {
 func (f *rowLayout) distribute(free float64, n int) lineSpace {
 	justify := f.st.Justify
 	if f.reverse {
-		switch justify {
-		case flexStart:
-			justify = flexEnd
-		case flexEnd:
-			justify = flexStart
-		default:
-		}
+		justify = mirrored(justify)
 	}
 	var sp lineSpace
 	switch {
@@ -319,6 +315,19 @@ func (f *rowLayout) distribute(free float64, n int) lineSpace {
 		sp.lead = free / 2
 	}
 	return sp
+}
+
+// mirrored returns the justification that packs a reversed line the way
+// a forward line is packed by a.
+func mirrored(a FlexAlign) FlexAlign {
+	switch a {
+	case flexStart:
+		return flexEnd
+	case flexEnd:
+		return flexStart
+	default:
+		return a
+	}
 }
 
 // justifyFree shares positive free space among n items by
@@ -379,15 +388,21 @@ func (f *rowLayout) alignItems(line []*flexItem, lineH float64) {
 		}
 		switch c.alignOf(f.st, ks) {
 		case flexStretch:
-			if ks.H.auto() && it.b.Kind == KBlock && it.b.bgIdx >= 0 && it.b.bgIdx < len(c.items) {
-				c.items[it.b.bgIdx].H += d
-			}
+			c.stretchBackground(it.b, d)
 		case flexCenter:
 			c.shift(it.start, it.end, 0, d/2)
 		case flexEnd:
 			c.shift(it.start, it.end, 0, d)
 		default: // the rest align at the top
 		}
+	}
+}
+
+// stretchBackground grows the background of a stretched flex item b with
+// an auto height by d.
+func (c *ctx) stretchBackground(b *Box, d float64) {
+	if b.St.H.auto() && b.Kind == KBlock && b.bgIdx >= 0 && b.bgIdx < len(c.items) {
+		c.items[b.bgIdx].H += d
 	}
 }
 
