@@ -60,7 +60,7 @@ func TestMathLengths(t *testing.T) {
 		"calc()", "calc(10px, 2px)", "calc(10px", "calc(10px))", "calc(10foo)", "calc(10px +)",
 		"min(1px, 2)", "clamp(1px, 2px)", "calc(1)", "min(2, 3)", "foo(1px)", "calc(var(--x))",
 		"calc(" + strings.Repeat("(", 100) + "1px" + strings.Repeat(")", 100) + ")",
-		"calc(1px)garbage",
+		"calc(1px)garbage", "calc(infpx)", "calc(nan * 1px)", "calc(0x10px)",
 	} {
 		l, ok := parseLength(in, lc)
 		assert.False(t, ok, "parseLength(%q) = %+v, want failure", in, l)
@@ -71,14 +71,14 @@ func TestMathNumbers(t *testing.T) {
 	for in, want := range map[string]float64{
 		"calc(1 + 2)": 3, "calc(3 / 2)": 1.5, "min(1, 0.5)": 0.5, "clamp(0, 2, 1)": 1, "0.5": 0.5, "calc(2 * (1 + 1))": 4,
 	} {
-		got, ok := parseNumber(in)
-		if assert.True(t, ok, "parseNumber(%q)", in) {
-			assert.InDelta(t, want, got, 0.01, "parseNumber(%q)", in)
+		got, ok := numberValue(in)
+		if assert.True(t, ok, "numberValue(%q)", in) {
+			assert.InDelta(t, want, got, 0.01, "numberValue(%q)", in)
 		}
 	}
-	for _, in := range []string{"calc(1px)", "calc(50%)", "x", "calc(1 + 1px)"} {
-		got, ok := parseNumber(in)
-		assert.False(t, ok, "parseNumber(%q) = %v, want failure", in, got)
+	for _, in := range []string{"calc(1px)", "calc(50%)", "x", "calc(1 + 1px)", "inf", "nan", "0x10", "1_0", "1.", "calc(inf)", "calc(0x10)"} {
+		got, ok := numberValue(in)
+		assert.False(t, ok, "numberValue(%q) = %v, want failure", in, got)
 	}
 }
 
