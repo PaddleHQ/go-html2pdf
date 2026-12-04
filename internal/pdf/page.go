@@ -7,14 +7,16 @@ import (
 	"strings"
 )
 
-// matrix is a PDF transformation matrix [a b c d e f].
-type matrix [6]float64
+// Matrix is an affine transformation matrix [a b c d e f], mapping (x, y) to
+// (a·x + c·y + e, b·x + d·y + f) as in PDF and SVG.
+type Matrix [6]float64
 
-var identity = matrix{1, 0, 0, 1, 0, 0}
+// Identity is the matrix that leaves points unchanged.
+var Identity = Matrix{1, 0, 0, 1, 0, 0}
 
-// mul returns the matrix that applies m first and then n.
-func (m matrix) mul(n matrix) matrix {
-	return matrix{
+// Mul returns the matrix that applies m first and then n.
+func (m Matrix) Mul(n Matrix) Matrix {
+	return Matrix{
 		m[0]*n[0] + m[1]*n[2], m[0]*n[1] + m[1]*n[3],
 		m[2]*n[0] + m[3]*n[2], m[2]*n[1] + m[3]*n[3],
 		m[4]*n[0] + m[5]*n[2] + n[4], m[4]*n[1] + m[5]*n[3] + n[5],
@@ -26,13 +28,13 @@ type rgb struct{ r, g, b float64 }
 // gstate mirrors the part of the PDF graphics state the page tracks, so that
 // redundant operators can be skipped and annotations can follow the CTM.
 type gstate struct {
-	ctm                    matrix // user transforms, in top-left space
+	ctm                    Matrix // user transforms, in top-left space
 	fill, stroke           rgb
 	lineWidth              float64
 	fillAlpha, strokeAlpha float64
 }
 
-var initialGState = gstate{ctm: identity, lineWidth: 1, fillAlpha: 1, strokeAlpha: 1}
+var initialGState = gstate{ctm: Identity, lineWidth: 1, fillAlpha: 1, strokeAlpha: 1}
 
 type extGState struct {
 	fill, stroke float64
@@ -106,11 +108,11 @@ func (p *Page) Restore() {
 // Transform concatenates a matrix, expressed in the top-left, y-down space,
 // to the current transformation.
 func (p *Page) Transform(a, b, c, d, e, f float64) {
-	m := matrix{a, b, c, d, e, f}
-	if m == identity {
+	m := Matrix{a, b, c, d, e, f}
+	if m == Identity {
 		return
 	}
-	p.gs.ctm = m.mul(p.gs.ctm)
+	p.gs.ctm = m.Mul(p.gs.ctm)
 	buf := p.begin(80, false)
 	for _, v := range m[:4] {
 		buf = append(appendNum(buf, v, 6), ' ')
