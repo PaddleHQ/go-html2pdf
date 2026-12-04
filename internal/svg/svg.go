@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"cmp"
 	"errors"
+	"fmt"
 	"math"
 	"strings"
 
@@ -79,6 +80,11 @@ type Options struct {
 	// document is loaded once per parse, however many times it is used.
 	// When nil only data: URIs are rendered.
 	LoadImage func(ref ImageRef) ([]byte, error)
+	// Warn receives the problems that leave part of the image undrawn but
+	// do not stop parsing: an *ImageError for each <image> href that
+	// LoadImage fails on or whose data: URI does not decode. When nil they
+	// are dropped.
+	Warn func(err error)
 
 	maxWork int // the work budget, when tests lower it from defaultMaxWork
 }
@@ -97,6 +103,16 @@ type ImageRef struct {
 	// the document being parsed.
 	Depth int
 }
+
+// ImageError is an <image> href whose data could not be obtained.
+type ImageError struct {
+	Ref ImageRef
+	Err error
+}
+
+func (e *ImageError) Error() string { return fmt.Sprintf("svg image %q: %v", e.Ref.Href, e.Err) }
+
+func (e *ImageError) Unwrap() error { return e.Err }
 
 // ParseBytes parses a standalone SVG file. It uses the HTML parser of
 // internal/dom, not an XML parser, so element and attribute names are
