@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"math"
 	"net/url"
@@ -143,8 +144,9 @@ func (d *Document) add(kind objectKind, input, html string, hasHTML bool, opts [
 }
 
 // Err reports the invalid options given to New and to the Add methods, each
-// wrapping ErrInvalidOption, or nil. Converting the document fails with the
-// same error before doing any work.
+// wrapping ErrInvalidOption, and the font files AddFont could not load, or
+// nil. Converting the document fails with the same error before doing any
+// work.
 func (d *Document) Err() error { return errors.Join(d.opts.Err, d.err) }
 
 func objectOpts(opts []PageOption) []TOCObjectOption {
@@ -184,8 +186,25 @@ func (d *Document) AddTOC(opts ...TOCObjectOption) { d.add(kindTOC, "", "", fals
 
 // AddFont makes a TrueType or OpenType font file (.ttf, .otf, .ttc, .otc,
 // .woff, .woff2; TrueType or CFF outlines) available to the document in
-// addition to the system fonts.
-func (d *Document) AddFont(path string) { d.fonts = append(d.fonts, path) }
+// addition to the system fonts, under its own family names. The file is read
+// now: one that cannot be opened or holds no usable font is reported by Err,
+// and converting the document fails with that error.
+func (d *Document) AddFont(path string) {
+	if err := font.NewEmptyCollection().AddFile(path); err != nil {
+		d.err = errors.Join(d.err, fontError(path, err))
+		return
+	}
+	d.fonts = append(d.fonts, path)
+}
+
+// fontError wraps an error from loading the font file path, naming the path
+// unless the error already does.
+func fontError(path string, err error) error {
+	if pe := (*fs.PathError)(nil); errors.As(err, &pe) {
+		return fmt.Errorf("html2pdf: loading font: %w", err)
+	}
+	return fmt.Errorf("html2pdf: loading font %s: %w", path, err)
+}
 
 // Write converts the document and writes the PDF to w.
 func (d *Document) Write(w io.Writer) error { return d.WriteContext(context.Background(), w) }
@@ -534,7 +553,7 @@ func (r *run) setup() error {
 	}
 	for _, f := range r.d.fonts {
 		if err := r.fonts.AddFile(f); err != nil {
-			return fmt.Errorf("html2pdf: loading font %s: %w", f, err)
+			return fontError(f, err)
 		}
 	}
 	return nil
