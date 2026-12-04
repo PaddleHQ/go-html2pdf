@@ -423,11 +423,12 @@ func makePseudo(name, args string, hasArgs, nested bool) (ps pseudoSel, sp [3]ui
 	return ps, sp, false
 }
 
-// makeNot parses the argument of :not(), a single compound selector.
+// makeNot parses the argument of :not(), a single simple selector: as in
+// Selectors 3 and QtWebKit, a compound such as .a.b makes the rule invalid.
 func makeNot(args string) (ps pseudoSel, sp [3]uint32, ok bool) {
 	sub := selParser{s: args, nested: true}
 	c, pe, sp, ok := sub.compound()
-	if !ok || pe != "" || sub.i != len(args) {
+	if !ok || pe != "" || sub.i != len(args) || sp[0]+sp[1]+sp[2] > 1 {
 		return ps, sp, false
 	}
 	return pseudoSel{kind: psNot, not: &c}, sp, true
