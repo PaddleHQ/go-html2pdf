@@ -43,3 +43,60 @@ func TestFontWeight(t *testing.T) {
 		assert.Equal(t, tc.want, got, "font-weight %q under %q", tc.decl, tc.parent)
 	}
 }
+
+func TestKeywordProperties(t *testing.T) {
+	c := &ctx{cfg: Config{Width: 800}, remSize: 16}
+	root := c.computeStyle(nil, nil)
+	parent := c.computeStyle(cascaded(map[string]string{
+		"display": "table-cell", "position": "relative", "float": "left", "clear": "both", "visibility": "hidden",
+		"text-align": "-webkit-center", "white-space": "pre-wrap", "text-transform": "uppercase",
+		"vertical-align": "1em", "list-style-type": "lower-latin",
+	}), root)
+	assert.Equal(t, Style{
+		Display: displayTableCell, Position: posRelative, Float: floatLeft, Clear: clearBoth, Visibility: visHidden,
+		TextAlign: alignCenter, WebkitAlign: true, WhiteSpace: wsPreWrap, TextTransform: transformUppercase,
+		VAlign: valignLength, VAlignLen: 16, ListType: listLowerAlpha,
+	}, Style{
+		Display: parent.Display, Position: parent.Position, Float: parent.Float, Clear: parent.Clear,
+		Visibility: parent.Visibility, TextAlign: parent.TextAlign, WebkitAlign: parent.WebkitAlign,
+		WhiteSpace: parent.WhiteSpace, TextTransform: parent.TextTransform, VAlign: parent.VAlign,
+		VAlignLen: parent.VAlignLen, ListType: parent.ListType,
+	})
+
+	// Inherited properties carry over; the others start from their initial values.
+	child := c.computeStyle(nil, parent)
+	assert.Equal(t, displayInline, child.Display)
+	assert.Equal(t, posStatic, child.Position)
+	assert.Equal(t, floatNone, child.Float)
+	assert.Equal(t, clearNone, child.Clear)
+	assert.Equal(t, valignBaseline, child.VAlign)
+	assert.Equal(t, visHidden, child.Visibility)
+	assert.Equal(t, alignCenter, child.TextAlign)
+	assert.Equal(t, wsPreWrap, child.WhiteSpace)
+	assert.Equal(t, transformUppercase, child.TextTransform)
+	assert.Equal(t, listLowerAlpha, child.ListType)
+
+	// An unknown keyword is an invalid declaration: the property keeps the
+	// value it would have had.
+	bad := c.computeStyle(cascaded(map[string]string{
+		"display": "ruby", "position": "sticky", "float": "inline-start", "visibility": "maybe",
+		"text-align": "-webkit-auto", "white-space": "break-spaces", "list-style-type": "klingon",
+	}), parent)
+	assert.Equal(t, displayInline, bad.Display)
+	assert.Equal(t, posStatic, bad.Position)
+	assert.Equal(t, floatNone, bad.Float)
+	assert.Equal(t, visHidden, bad.Visibility)
+	assert.Equal(t, alignCenter, bad.TextAlign)
+	assert.True(t, bad.WebkitAlign)
+	assert.Equal(t, wsPreWrap, bad.WhiteSpace)
+	assert.Equal(t, listLowerAlpha, bad.ListType)
+
+	for in, want := range map[string]Display{
+		"block": displayBlock, "list-item": displayListItem, "inline-table": displayInlineTable,
+		"table-column": displayNone, "none": displayNone,
+	} {
+		assert.Equal(t, want, c.computeStyle(cascaded(map[string]string{"display": in}), root).Display, in)
+	}
+	assert.Equal(t, "table-row-group", displayTableRowGroup.String())
+	assert.Equal(t, "hidden", visHidden.String())
+}
