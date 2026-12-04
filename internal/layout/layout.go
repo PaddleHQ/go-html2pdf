@@ -428,7 +428,7 @@ func (c *ctx) replacedSize(b *Box, cw float64) (w, h float64) {
 	}
 	w, h = r.specified(b.IW, b.IH)
 	w, h = r.limit(w, h)
-	return math.Max(w, 0), math.Max(h, 0)
+	return max(w, 0), max(h, 0)
 }
 
 // replacedBox holds what the size of a replaced box depends on.
