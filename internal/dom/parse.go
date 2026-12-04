@@ -189,14 +189,33 @@ func (p *parser) markupComment(rest string) {
 		p.pos += 6
 		body = ""
 	default:
-		if e := strings.Index(body, "-->"); e >= 0 {
-			p.pos += 4 + e + 3
+		if e, n := commentEnd(body); e >= 0 {
+			p.pos += 4 + e + n
 			body = body[:e]
 		} else {
 			p.pos = len(p.src)
 		}
 	}
 	p.comment(body)
+}
+
+// commentEnd returns the index of the first "-->" or "--!>" in body, which
+// both end a comment, and the length of that terminator; e is -1 if neither occurs.
+func commentEnd(body string) (e, n int) {
+	for i := 0; ; {
+		k := strings.Index(body[i:], "--")
+		if k < 0 {
+			return -1, 0
+		}
+		i += k
+		switch {
+		case strings.HasPrefix(body[i+2:], ">"):
+			return i, 3
+		case strings.HasPrefix(body[i+2:], "!>"):
+			return i, 4
+		}
+		i++
+	}
 }
 
 // markupCDATA consumes the CDATA section that starts rest as text.

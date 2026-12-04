@@ -97,6 +97,8 @@ func TestParseBody(t *testing.T) {
 		{"comment", `<p>a<!-- c -->b</p>`, `body(p("a" <!-- c --> "b"))`},
 		{"empty comments", `a<!----><!-->x<!--->y`, `body("a" <!----> <!----> "x" <!----> "y")`},
 		{"unterminated comment", `a<!-- oops`, `body("a" <!-- oops-->)`},
+		{"comment ended by bang", `<p>a<!-- c --!>visible<p>after`, `body(p("a" <!-- c --> "visible") p("after"))`},
+		{"comment dashes before end", `a<!-- x --- y ---->b`, `body("a" <!-- x --- y ----> "b")`},
 		{"cdata", `<p><![CDATA[a <b> &amp;]]></p>`, `body(p("a <b> &amp;"))`},
 		{"processing instruction", `<?xml version="1.0"?><p>x</p>`, `body(p("x"))`},
 		{"void", `<p>a<br>b<img src=x.png></p><hr>`, `body(p("a" br "b" img[src="x.png"]) hr)`},
