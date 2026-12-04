@@ -46,6 +46,10 @@ type Options struct {
 	// custom properties by their "--name". "color" is the value of
 	// currentColor.
 	Inherited map[string]string
+	// RootFontSize is the font size in px of the document's root element,
+	// which rem refers to, for an inline <svg>. When it is 0 the <svg> is
+	// the root.
+	RootFontSize float64
 }
 
 // ParseBytes parses a standalone SVG file. It uses the HTML parser of
@@ -184,7 +188,7 @@ func Parse(root *dom.Node, o Options) (*Image, error) {
 	im.clip = !overflowVisible(p)
 	vp := viewport{vb.w, vb.h}
 	c.initial.outer = viewport{w, h}
-	st := rootStyle(computeStyle(c.initial, p, vp))
+	st := computeStyle(c.initial, p, vp)
 	g := c.group(root, st, vp, 0)
 	if len(g.kids) == 0 {
 		return im, nil
@@ -198,14 +202,6 @@ func Parse(root *dom.Node, o Options) (*Image, error) {
 
 // initialFontSize is the font size of the root element's parent: medium.
 const initialFontSize = 16
-
-// rootStyle returns the root element's style st with rem set to its font
-// size.
-func rootStyle(st *style) *style {
-	rs := *st
-	rs.rootFontSize = rs.fontSize
-	return &rs
-}
 
 // privateCascade builds a cascade from the <style> elements inside root. It
 // is nil when there are none.
@@ -244,6 +240,11 @@ func newCompiler(root *dom.Node, o Options) *compiler {
 	p := props{n: dom.NewElement(tagSVG), css: &css.Computed{Decls: o.Inherited}}
 	p.vars, p.ownVars = inheritVars(o.Inherited, nil)
 	c.initial = computeStyle(base, p, viewport{})
+	if o.RootFontSize > 0 {
+		c.initial.rootFontSize = o.RootFontSize
+	} else {
+		c.initial.rootNext = true
+	}
 	return c
 }
 
