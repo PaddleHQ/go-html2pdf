@@ -41,11 +41,10 @@ func enclosingTable(cell *dom.Node) *dom.Node {
 // tableBorder returns the pixel width requested by a table's border
 // attribute; a valueless or unparseable attribute means 1.
 func tableBorder(t *dom.Node) int {
-	v, ok := t.Attrs["border"]
-	if !ok {
+	if !t.HasAttr("border") {
 		return 0
 	}
-	if n, ok := intAttr(v); ok {
+	if n, ok := intAttr(t.Attr("border")); ok {
 		return n
 	}
 	return 1
@@ -89,7 +88,7 @@ func (h *hintList) tableHints(n *dom.Node) {
 		h.box("border-", "-style", "solid")
 		h.box("border-", "-color", "gray")
 	}
-	if v, ok := intAttr(n.Attrs["cellspacing"]); ok {
+	if v, ok := intAttr(n.Attr("cellspacing")); ok {
 		h.add("border-spacing", strconv.Itoa(v)+"px")
 	}
 }
@@ -109,7 +108,7 @@ func (h *hintList) cellHints(n *dom.Node) {
 		h.box("border-", "-style", "solid")
 		h.box("border-", "-color", "gray")
 	}
-	if v, ok := intAttr(t.Attrs["cellpadding"]); ok {
+	if v, ok := intAttr(t.Attr("cellpadding")); ok {
 		h.box("padding-", "", strconv.Itoa(v)+"px")
 	}
 }
