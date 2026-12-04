@@ -47,8 +47,8 @@ func ampFont(t *testing.T, nGlyphs int) []byte {
 func TestSubsetLocaAmplificationIsBounded(t *testing.T) {
 	data := ampFont(t, 4001)
 	c := NewEmptyCollection()
-	require.NoError(t, c.AddData(data, "", false, false))
-	f := c.Match([]string{"Amp"}, false, false)
+	require.NoError(t, c.AddData(data, "", 400, false))
+	f := c.Match([]string{"Amp"}, 400, false)
 	sub, err := f.Subset(map[uint16]bool{2: true})
 	require.NoError(t, err)
 	assert.LessOrEqual(t, len(sub), 4*len(data), "subset of a %d-byte font is %d bytes", len(data), len(sub))
@@ -64,8 +64,8 @@ func TestSubsetAcceptsWhatLoadAccepts(t *testing.T) {
 	put16(data, maxp+4, u16(data, maxp+4)-1)
 
 	c := NewEmptyCollection()
-	require.NoError(t, c.AddData(data, "", false, false))
-	f := c.Match([]string{"Clamp"}, false, false)
+	require.NoError(t, c.AddData(data, "", 400, false))
+	f := c.Match([]string{"Clamp"}, 400, false)
 	require.Equal(t, "Clamp", f.Family())
 	_, err = f.Subset(map[uint16]bool{f.GlyphID('A'): true})
 	require.NoError(t, err)
