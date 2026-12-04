@@ -30,11 +30,11 @@ func TestWOFF2TripletVectors(t *testing.T) {
 		{126, []byte{0x01, 0x00, 0x00, 0x20}, -256, 32},
 		{127, []byte{0xFF, 0xFF, 0xFF, 0xFF}, 65535, 65535},
 	} {
-		r := &woff2Reader{b: tc.data}
+		r := newReader(tc.data)
 		dx, dy := tripletDecode(tc.flag, r)
 		assert.Equal(t, tc.dx, dx, "flag %d: dx", tc.flag)
 		assert.Equal(t, tc.dy, dy, "flag %d: dy", tc.flag)
-		assert.NoError(t, r.err, "flag %d", tc.flag)
+		assert.NoError(t, r.err(), "flag %d", tc.flag)
 		assert.Equal(t, len(tc.data), r.pos, "flag %d: bytes consumed", tc.flag)
 	}
 }
