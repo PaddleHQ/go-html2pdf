@@ -219,7 +219,7 @@ func (pp *pathParser) step() bool {
 // further coordinates. It reports false when the data cannot continue.
 func (pp *pathParser) nextCommand() bool {
 	c := pp.d[pp.i]
-	isCmd := c|0x20 >= 'a' && c|0x20 <= 'z' && c|0x20 != 'e'
+	isCmd := ascii.IsLetter(c) && c|0x20 != 'e'
 	switch {
 	case isCmd:
 		pp.cmd = c
