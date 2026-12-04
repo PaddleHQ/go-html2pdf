@@ -4,6 +4,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -108,4 +109,28 @@ func TestStandaloneFileVariants(t *testing.T) {
 		require.NoError(t, err, name)
 		assert.Len(t, leaves(im), 2, "%s: a self-closed shape and its sibling", name)
 	}
+}
+
+func TestMalformedEntityKeepsTheNextDeclaration(t *testing.T) {
+	out := prepare(`<!DOCTYPE svg [<!ENTITY bad noquote><!ENTITY good "G">]><svg><text>[&bad;][&good;]</text></svg>`, newShared(testOptions))
+	assert.Contains(t, out, "<text>[&bad;][G]</text>")
+}
+
+// Each declaration reads only its own tokens, not the rest of the subset.
+func TestEntityDeclarationsReadOnlyTheirOwnTokens(t *testing.T) {
+	src := func(junk int) string {
+		return "<!DOCTYPE svg [" + strings.Repeat(`<!ENTITY e "v">`, 64) + strings.Repeat("a ", junk) +
+			"]><svg width='1' height='1'/>"
+	}
+	fastest := func(s string) time.Duration {
+		d := time.Duration(1<<63 - 1)
+		for range 3 {
+			start := time.Now()
+			prepare(s, newShared(testOptions))
+			d = min(d, time.Since(start))
+		}
+		return d
+	}
+	none, junk := fastest(src(0)), fastest(src(1<<19))
+	assert.Less(t, junk, 50*time.Millisecond+none, "1 MiB of junk %v, none %v", junk, none)
 }
