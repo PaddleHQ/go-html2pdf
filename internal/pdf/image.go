@@ -177,7 +177,7 @@ func fit(w, h, maxW, maxH int) (fw, fh int) {
 		scale = float64(maxW) / float64(w)
 	}
 	if maxH > 0 && h > maxH {
-		scale = math.Min(scale, float64(maxH)/float64(h))
+		scale = min(scale, float64(maxH)/float64(h))
 	}
 	if scale == 1 {
 		return w, h
