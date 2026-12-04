@@ -359,51 +359,19 @@ type Page struct {
 	Items []layout.Item
 }
 
-// Paginate distributes a layout result over pages of pageH px, the way the
-// converter does. With pageH 0 everything is on one page.
+// Paginate distributes a layout result over pages of pageH px with
+// layout.Pager, as the converter does. With pageH 0 everything is on one page.
 func Paginate(res *layout.Result, pageH float64) []Page {
-	n := 1
-	if pageH > 0 {
-		n = max(1, int(math.Ceil((res.Height-0.5)/pageH)))
-	}
-	pages := make([]Page, n)
-	for i := range pages {
-		pages[i].Index = i + 1
-	}
-	pager := layout.NewPager(n)
-	pageOf := func(y float64) int {
-		if pageH <= 0 {
-			return 0
-		}
-		return min(max(int(math.Floor((y+0.01)/pageH)), 0), n-1)
-	}
+	pager := layout.NewPager(int(layout.PageCount(res.Height, pageH)), pageH)
 	for i := range res.Items {
-		it := res.Items[i]
-		if !pager.Clip(it) {
-			place(pager, it, pageOf)
-		}
+		pager.Place(res.Items[i])
 	}
 	pager.Close()
+	pages := make([]Page, len(pager.Pages))
 	for i := range pages {
-		pages[i].Items = pager.Pages[i]
+		pages[i] = Page{Index: i + 1, Items: pager.Pages[i]}
 	}
 	return pages
-}
-
-// place adds an item to the page or pages it falls on.
-func place(pager *layout.Pager, it layout.Item, pageOf func(y float64) int) {
-	switch it.Kind {
-	case layout.INone:
-	case layout.IAnchor, layout.IHeading:
-		pager.Add(pageOf(it.Y), it)
-	case layout.IText:
-		pager.Add(pageOf(it.Base-0.02), it)
-	default:
-		p0, p1 := pageOf(it.Y), pageOf(it.Y+math.Max(it.H, 0.02)-0.02)
-		for p := p0; p <= p1; p++ {
-			pager.Add(p, it)
-		}
-	}
 }
 
 // Dump renders pages of display list items as text.
