@@ -112,8 +112,8 @@ type Document struct {
 	defaults []PageOption
 	err      error // invalid page options, joined
 
-	objects []*object
-	fonts   []string
+	objects   []*object
+	fontFaces []*font.Face // the faces of AddFont's files, read once
 	// newFonts replaces font.NewCollection; tests use it to keep system
 	// fonts out of the result.
 	newFonts func() *font.Collection
@@ -190,11 +190,12 @@ func (d *Document) AddTOC(opts ...TOCObjectOption) { d.add(kindTOC, "", "", fals
 // now: one that cannot be opened or holds no usable font is reported by Err,
 // and converting the document fails with that error.
 func (d *Document) AddFont(path string) {
-	if err := font.NewEmptyCollection().AddFile(path); err != nil {
+	faces, err := font.ScanFile(path)
+	if err != nil {
 		d.err = errors.Join(d.err, fontError(path, err))
 		return
 	}
-	d.fonts = append(d.fonts, path)
+	d.fontFaces = append(d.fontFaces, faces...)
 }
 
 // fontError wraps an error from loading the font file path, naming the path
@@ -551,11 +552,7 @@ func (r *run) setup() error {
 	if r.d.newFonts != nil {
 		r.fonts = r.d.newFonts()
 	}
-	for _, f := range r.d.fonts {
-		if err := r.fonts.AddFile(f); err != nil {
-			return fontError(f, err)
-		}
-	}
+	r.fonts.AddFaces(r.d.fontFaces)
 	return nil
 }
 
