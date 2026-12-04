@@ -3,6 +3,7 @@ package svg
 import (
 	"strings"
 
+	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 	"github.com/PaddleHQ/go-html2pdf/internal/dom"
 	"github.com/PaddleHQ/go-html2pdf/internal/pdf"
 )
@@ -91,11 +92,8 @@ func coord(n *dom.Node, name string, ref float64, st *style, def float64) float6
 }
 
 // skipped lists elements that never render by themselves.
-var skipped = map[string]bool{
-	"defs": true, tagSymbol: true, "clippath": true, "mask": true, tagLinearGradient: true, tagRadialGradient: true,
-	"pattern": true, "marker": true, "filter": true, "title": true, "desc": true, "metadata": true, "style": true,
-	"script": true, "foreignobject": true, "stop": true,
-}
+var skipped = ascii.Words(tagSymbol + " " + tagLinearGradient + " " + tagRadialGradient +
+	" defs clippath mask pattern marker filter title desc metadata style script foreignobject stop")
 
 // element compiles one element (and its subtree) into a render node. It
 // returns nil when there is nothing to draw.
@@ -104,7 +102,7 @@ func (c *compiler) element(n *dom.Node, parent *style, vp viewport, depth int) *
 		return nil
 	}
 	tag := tagOf(n)
-	if skipped[tag] {
+	if skipped.Has(tag) {
 		return nil
 	}
 	p := c.props(n)
