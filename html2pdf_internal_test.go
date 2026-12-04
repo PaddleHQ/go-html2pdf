@@ -48,7 +48,7 @@ func texts(st *objState, page int) string {
 }
 
 func TestFromHTML(t *testing.T) {
-	data, err := FromHTML("<h1>Hello</h1><p>World</p>")
+	data, err := FromHTML(t.Context(), "<h1>Hello</h1><p>World</p>")
 	require.NoError(t, err)
 	assert.Equal(t, 1, pdfPages(t, data))
 }
