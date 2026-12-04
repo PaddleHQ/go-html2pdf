@@ -46,9 +46,9 @@ var ErrXSLNotSupported = errors.New("html2pdf: custom TOC XSL style sheets are n
 
 // ErrLimitExceeded is returned, wrapped with the name of the limit, when a
 // document needs more resources than a hard limit allows: see MaxPages,
-// MaxBoxes, MaxImagePixels and MaxTotalImagePixels. Test for it with
-// errors.Is.
-var ErrLimitExceeded = errors.New("html2pdf: limit exceeded")
+// MaxBoxes, MaxImagePixels, MaxTotalImagePixels and MaxTotalResourceSize.
+// Test for it with errors.Is.
+var ErrLimitExceeded = errors.New("limit exceeded")
 
 // PanicError is returned when the conversion panics, which is a bug in the
 // package. The panic is contained so that a malformed document cannot crash
@@ -82,7 +82,7 @@ var (
 )
 
 func limitError(what string, limit int64) error {
-	return fmt.Errorf("%w: %s (limit %d)", ErrLimitExceeded, what, limit)
+	return fmt.Errorf("html2pdf: %w: %s (limit %d)", ErrLimitExceeded, what, limit)
 }
 
 type objectKind uint8
@@ -256,7 +256,7 @@ type run struct {
 	log *slog.Logger
 	now time.Time
 
-	transports transports // shared by every loader of the conversion
+	net netShared // shared by every loader of the conversion
 
 	pw, ph         float64 // page size, points
 	mt, mr, mb, ml float64 // margins, points
@@ -300,6 +300,10 @@ func (r *run) fail(err error) {
 // recorded limit error or the cancellation of the context.
 func (r *run) stop() error {
 	if r.err != nil {
+		return r.err
+	}
+	if total := or(r.g.MaxTotalResourceSize, DefaultMaxTotalResourceSize); r.net.fetched.Load() > total {
+		r.err = limitError("bytes fetched", total)
 		return r.err
 	}
 	if err := r.ctx.Err(); err != nil {
@@ -350,7 +354,7 @@ func (d *Document) writeContext(ctx context.Context, w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	defer r.transports.close()
+	defer r.net.transports.close()
 	if _, err := r.pdf.WriteTo(ctxWriter{ctx, w, d.opts.PanicHook}); err != nil {
 		if ctx.Err() != nil {
 			return fmt.Errorf("html2pdf: conversion stopped: %w", ctx.Err())
@@ -381,7 +385,7 @@ func (d *Document) render(ctx context.Context) (*run, error) {
 		// On an error or a panic nothing writes the PDF, so release the
 		// connections here; writeContext closes them after a success.
 		if !done {
-			r.transports.close()
+			r.net.transports.close()
 		}
 	}()
 	if err := r.convert(); err != nil {
@@ -495,7 +499,7 @@ func (r *run) loadObjects() error {
 		if o.kind == kindTOC && o.toc.XSLStyleSheet != "" {
 			return ErrXSLNotSupported
 		}
-		ld, err := newLoader(r.ctx, r.g, &o.opts, &r.transports)
+		ld, err := newLoader(r.ctx, r.g, &o.opts, &r.net)
 		if err != nil {
 			return err
 		}
