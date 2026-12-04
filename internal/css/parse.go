@@ -40,7 +40,7 @@ const maxNesting = 32
 // Parse parses a stylesheet. It never fails: anything it cannot parse is
 // skipped following CSS error-recovery rules.
 func Parse(src string, o Options) *Sheet {
-	src = strings.TrimPrefix(src, "\xEF\xBB\xBF")
+	src = normalizeNewlines(strings.TrimPrefix(src, "\xEF\xBB\xBF"))
 	p := &parser{s: stripComments(src), o: o, sheet: &Sheet{}}
 	p.rules(0)
 	return p.sheet

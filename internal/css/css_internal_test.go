@@ -353,6 +353,19 @@ func TestBlockNesting(t *testing.T) {
 	assert.Equal(t, "color:red; x:(})", fmtDecls(ParseDeclarations("x:(}); color:red", "")))
 }
 
+// A CR LF after a backslash in a string is one line continuation, so it
+// neither ends the string nor swallows the rules after it.
+func TestSheetNewlines(t *testing.T) {
+	for _, nl := range []string{"\n", "\r\n", "\r", "\f"} {
+		s := Parse("p { content: \"long \\"+nl+"text\"; color: red }"+nl+"q { width: 5px }"+nl, Options{})
+		got := make([]string, 0, len(s.rules))
+		for _, r := range s.rules {
+			got = append(got, fmtDecls(r.decls))
+		}
+		assert.Equal(t, []string{`color:red; content:"long text"`, "width:5px"}, got, "newline %q", nl)
+	}
+}
+
 func TestImports(t *testing.T) {
 	s := Parse(`
 		@charset "utf-8";
