@@ -166,8 +166,12 @@ func Logger(l *slog.Logger) GlobalOption {
 // NoCollate (--no-collate) does not collate when printing multiple copies.
 func NoCollate(v bool) GlobalOption { return func(g *globalOptions) { g.NoCollate = v } }
 
-// Copies (--copies) sets the number of copies (default 1).
-func Copies(n int) GlobalOption { return func(g *globalOptions) { g.Copies = n } }
+// Copies (--copies) sets the number of copies (default 1). Zero restores the
+// default.
+func Copies(n int) GlobalOption {
+	err := checkNotNegative(float64(n))
+	return func(g *globalOptions) { g.Copies = n; g.fail("Copies", err) }
+}
 
 // DPI (--dpi) sets the layout resolution (default 96). As in wkhtmltopdf it
 // does not change the size of the output: CSS pixels are mapped to the page
@@ -193,12 +197,21 @@ func checkMargin(s string) error {
 func Grayscale(v bool) GlobalOption { return func(g *globalOptions) { g.Grayscale = v } }
 
 // ImageDPI (--image-dpi) scales embedded images down to this resolution
-// (default 600).
-func ImageDPI(dpi int) GlobalOption { return func(g *globalOptions) { g.ImageDPI = dpi } }
+// (default 600). Zero restores the default.
+func ImageDPI(dpi int) GlobalOption {
+	err := checkNotNegative(float64(dpi))
+	return func(g *globalOptions) { g.ImageDPI = dpi; g.fail("ImageDPI", err) }
+}
 
-// ImageQuality (--image-quality) sets the JPEG quality of recompressed
-// images (default 94).
-func ImageQuality(q int) GlobalOption { return func(g *globalOptions) { g.ImageQuality = q } }
+// ImageQuality (--image-quality) sets the JPEG quality, 1 to 100, of
+// recompressed images (default 94). Zero restores the default.
+func ImageQuality(q int) GlobalOption {
+	err := checkNotNegative(float64(q))
+	if q > 100 {
+		err = fmt.Errorf("%w: %d (at most 100)", errOutOfRange, q)
+	}
+	return func(g *globalOptions) { g.ImageQuality = q; g.fail("ImageQuality", err) }
+}
 
 // LowQuality (--lowquality) generates a smaller, lower quality PDF.
 func LowQuality(v bool) GlobalOption { return func(g *globalOptions) { g.LowQuality = v } }
