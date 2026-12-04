@@ -45,7 +45,7 @@ func (p *path) ClosePath() { *p = append(*p, seg{kind: segClose}) }
 func ellipsePath(cx, cy, rx, ry float64) path {
 	var p path
 	pdf.Ellipse(&p, cx, cy, rx, ry)
-	return p
+	return p.finiteOrNil()
 }
 
 // rectPath builds a rectangle with optional rounded corners; radii are
@@ -54,6 +54,19 @@ func rectPath(x, y, w, h, rx, ry float64) path {
 	r := [2]float64{min(max(rx, 0), w/2), min(max(ry, 0), h/2)}
 	var p path
 	pdf.RoundedRect(&p, x, y, w, h, pdf.CornerRadii{r, r, r, r})
+	return p.finiteOrNil()
+}
+
+// finiteOrNil drops a shape whose coordinates overflowed: the PDF writer would
+// write ±Inf as a clamped number and draw an edge far off the page.
+func (p path) finiteOrNil() path {
+	for _, s := range p {
+		for _, v := range [...]float64{s.x1, s.y1, s.x2, s.y2, s.x, s.y} {
+			if math.IsInf(v, 0) || math.IsNaN(v) {
+				return nil
+			}
+		}
+	}
 	return p
 }
 
