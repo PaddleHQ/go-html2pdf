@@ -8,8 +8,6 @@
 package layout
 
 import (
-	"math"
-	"strconv"
 	"strings"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/css"
@@ -40,43 +38,10 @@ type Length struct {
 // lenCtx carries what is needed to resolve relative units.
 type lenCtx struct{ em, rem, vw, vh float64 }
 
-func splitNum(s string) (f float64, unit string, ok bool) {
-	i := numPrefixLen(s)
-	if i == 0 {
-		return 0, "", false
-	}
-	f, err := strconv.ParseFloat(s[:i], 64)
-	if err != nil {
-		return 0, "", false
-	}
-	return f, s[i:], true
-}
-
-// numPrefixLen returns the length of the number at the start of s.
-func numPrefixLen(s string) int {
-	i := 0
-	for i < len(s) && isNumByte(s[i]) {
-		i++
-	}
-	// allow exponent only when followed by a digit ("1e3"), so "1em" stays a unit
-	if i < len(s)-1 && s[i] == 'e' && isDigit(s[i+1]) {
-		i++
-		for i < len(s) && isDigit(s[i]) {
-			i++
-		}
-	}
-	return i
-}
-
-func isDigit(b byte) bool { return b >= '0' && b <= '9' }
-
-func isNumByte(b byte) bool { return b == '+' || b == '-' || b == '.' || isDigit(b) }
-
 // parseLength parses a length or percentage (not keywords), including the
 // math functions calc(), min(), max() and clamp().
 func parseLength(s string, lc lenCtx) (Length, bool) {
-	s = strings.TrimSpace(s)
-	f, unit, ok := splitNum(s)
+	f, unit, ok := css.SplitDimension(strings.TrimSpace(s))
 	if !ok {
 		return Length{}, false
 	}
@@ -91,29 +56,10 @@ func unitLength(f float64, unit string, lc lenCtx) (Length, bool) {
 	case "%":
 		return Length{V: f, U: UPct}, true
 	}
-	if l, ok := absoluteLength(f, unit); ok {
-		return l, true
+	if px, ok := css.AbsoluteUnitPx(unit); ok {
+		return Length{V: f * px}, true
 	}
 	return relativeLength(f, unit, lc)
-}
-
-// absoluteLength resolves f in an absolute unit other than px.
-func absoluteLength(f float64, unit string) (Length, bool) {
-	switch unit {
-	case "pt":
-		return Length{V: f * 96 / 72}, true
-	case "pc":
-		return Length{V: f * 16}, true
-	case "in":
-		return Length{V: f * 96}, true
-	case "cm":
-		return Length{V: f * 96 / 2.54}, true
-	case "mm":
-		return Length{V: f * 96 / 25.4}, true
-	case "q":
-		return Length{V: f * 96 / 101.6}, true
-	}
-	return Length{}, false
 }
 
 // relativeLength resolves f in a font- or viewport-relative unit.
@@ -130,9 +76,9 @@ func relativeLength(f float64, unit string, lc lenCtx) (Length, bool) {
 	case "vh":
 		return Length{V: f * lc.vh / 100}, true
 	case "vmin":
-		return Length{V: f * math.Min(lc.vw, lc.vh) / 100}, true
+		return Length{V: f * min(lc.vw, lc.vh) / 100}, true
 	case "vmax":
-		return Length{V: f * math.Max(lc.vw, lc.vh) / 100}, true
+		return Length{V: f * max(lc.vw, lc.vh) / 100}, true
 	}
 	return Length{}, false
 }
