@@ -120,7 +120,7 @@ func TestWOFF2CompressionRatio(t *testing.T) {
 	for (48+len(body))%4 != 0 {
 		body = append(body, 0)
 	}
-	hdr := be("wOF2", uint32(0x00010000), uint32(48+len(body)), 1, 0, uint32(n+28),
+	hdr := be("wOF2", uint32(sigTrueType), uint32(48+len(body)), 1, 0, uint32(n+28),
 		uint32(len(comp)), 1, 0, uint32(0), uint32(0), uint32(0), uint32(0), uint32(0))
 	_, err := unwrapFont(append(hdr, body...))
 	assert.ErrorIs(t, err, errLarge)
@@ -140,7 +140,7 @@ func TestAssembledFontsHaveValidChecksums(t *testing.T) {
 	head := make([]byte, 54)
 	put32(head, 8, 0xDEADBEEF)
 	put16(head, 18, 1000)
-	checkSFNT(t, assembleSFNT(0x00010000, []sfntTable{{tagHead, head}, {tagMaxp, make([]byte, 6)}}))
+	checkSFNT(t, assembleSFNT(sigTrueType, []sfntTable{{tagHead, head}, {tagMaxp, make([]byte, 6)}}))
 
 	c := NewEmptyCollection()
 	require.NoError(t, c.AddData(testFont(4, "Sum", false, false), "", 400, false))

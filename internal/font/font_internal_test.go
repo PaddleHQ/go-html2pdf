@@ -747,5 +747,5 @@ func buildSFNT(tables map[string][]byte) []byte {
 	for tag, data := range tables {
 		list = append(list, sfntTable{tag, data})
 	}
-	return assembleSFNT(0x00010000, list)
+	return assembleSFNT(sigTrueType, list)
 }
