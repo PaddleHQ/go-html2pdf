@@ -84,10 +84,28 @@ func TestFallbackWeights(t *testing.T) {
 	}
 }
 
-func TestStyledSetsAreBounded(t *testing.T) {
-	s := systemSet(fakeFace("arial", "Regular", 400))
+// TestFallbackStylesAreBounded checks that every weight from 1 to 1000
+// sorts the system faces for at most 20 styles and that the process-wide
+// cache of decisions stays bounded.
+func TestFallbackStylesAreBounded(t *testing.T) {
+	sys := systemWith(fakeFace("arial", "Regular", 400))
+	c := &Collection{system: sys}
 	for w := 1; w <= 1000; w++ {
-		require.NotNil(t, s.styled(w, false))
+		c.Fallback('A', w, false)
+		c.Fallback('A', w, true)
 	}
-	assert.Len(t, s.styleSets, maxStyledSets)
+	s := sys()
+	assert.LessOrEqual(t, len(s.styleSets), 20)
+	assert.LessOrEqual(t, len(s.fallbacks), 20)
+	for r := range rune(maxFallbacks + 10) {
+		c.Fallback(0x10000+r, 400, false)
+	}
+	assert.LessOrEqual(t, len(s.fallbacks), maxFallbacks)
+	assert.LessOrEqual(t, len(c.fallbacks), maxFallbacks)
+}
+
+func TestFallbackWeightRounding(t *testing.T) {
+	for in, want := range map[int]int{-5: 100, 1: 100, 149: 100, 150: 200, 449: 400, 450: 500, 951: 1000, 5000: 1000} {
+		assert.Equal(t, want, fallbackWeight(in), "fallbackWeight(%d)", in)
+	}
 }
