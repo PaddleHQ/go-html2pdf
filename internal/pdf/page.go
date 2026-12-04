@@ -129,7 +129,9 @@ func (p *Page) Scale(sx, sy float64) { p.Transform(sx, 0, 0, sy, 0, 0) }
 // ClipRect intersects the clip region with a rectangle.
 func (p *Page) ClipRect(x, y, w, h float64) { p.opNums("re W n", x, y, w, h) }
 
-func clamp01(v float64) float64 {
+// Clamp01 limits v to the range 0..1 of color components and opacities; NaN
+// becomes 0.
+func Clamp01(v float64) float64 {
 	if !(v > 0) {
 		return 0
 	}
@@ -140,7 +142,7 @@ func clamp01(v float64) float64 {
 }
 
 func (p *Page) color(r, g, b float64) rgb {
-	c := rgb{clamp01(r), clamp01(g), clamp01(b)}
+	c := rgb{Clamp01(r), Clamp01(g), Clamp01(b)}
 	if p.doc.gray {
 		l := math.Round((0.299*c.r+0.587*c.g+0.114*c.b)*1000) / 1000
 		c = rgb{l, l, l}
@@ -178,7 +180,7 @@ func (p *Page) SetStrokeColor(r, g, b float64) {
 
 // SetOpacity sets the fill and stroke alpha (0..1).
 func (p *Page) SetOpacity(fill, stroke float64) {
-	fill, stroke = clamp01(fill), clamp01(stroke)
+	fill, stroke = Clamp01(fill), Clamp01(stroke)
 	if fill == p.gs.fillAlpha && stroke == p.gs.strokeAlpha {
 		return
 	}
