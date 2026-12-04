@@ -504,7 +504,7 @@ func TestObjectStreamsManyObjects(t *testing.T) {
 }
 
 func TestObjectStreamsPDFA(t *testing.T) {
-	face := sansFace(false, false)
+	face := sansFace(400, false)
 	if face == nil {
 		t.Skip("no embeddable system font")
 	}
@@ -529,7 +529,7 @@ func TestObjectStreamsEncryptedReproducibleStructure(t *testing.T) {
 	// The encryption dictionary is never inside an object stream.
 	d := secureDoc(t)
 	d.SetObjectStreams(true)
-	d.SetEncryption(&Encryption{UserPassword: "u"})
+	require.NoError(t, d.SetEncryption(&Encryption{UserPassword: "u"}))
 	r, err := openPDF(render(t, d), "u")
 	require.NoError(t, err)
 	e := r.xref[r.encID]
@@ -567,7 +567,7 @@ func TestOutputFeatureCombinations(t *testing.T) {
 			if c.pdfa > 0 {
 				require.NoError(t, d.SetPDFA(c.pdfa))
 			}
-			d.SetEncryption(c.enc)
+			require.NoError(t, d.SetEncryption(c.enc))
 			d.SetObjectStreams(c.compact)
 			d.AddPage(100, 100).LinkURI(0, 0, 10, 10, "https://example.com/x")
 			d.AddOutline(nil, "Outline", 0, 0)
