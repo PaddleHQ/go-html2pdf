@@ -2,6 +2,7 @@ package css
 
 import (
 	"net/url"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -20,6 +21,34 @@ func hexDigit(c byte) int {
 
 func hasPrefixFold(s, prefix string) bool {
 	return len(s) >= len(prefix) && strings.EqualFold(s[:len(prefix)], prefix)
+}
+
+// ScanNumber reads the CSS <number> that starts at s[i]: an optional sign,
+// digits with an optional fraction (".5" but not "1."), and an optional
+// exponent that needs a digit, so "1em" is 1 followed by the unit em. It
+// returns the value and the index just past the number; ok is false if no
+// number starts at s[i] or it overflows.
+func ScanNumber(s string, i int) (v float64, next int, ok bool) {
+	if i >= len(s) || !startsNumber(s, i) {
+		return 0, i, false
+	}
+	j := numberEnd(s, i)
+	v, err := strconv.ParseFloat(s[i:j], 64)
+	if err != nil {
+		return 0, i, false
+	}
+	return v, j, true
+}
+
+// SplitDimension splits s, a number directly followed by an optional unit
+// or "%", into the number and the rest of s as written. ok is false if s
+// does not start with a number.
+func SplitDimension(s string) (v float64, unit string, ok bool) {
+	v, j, ok := ScanNumber(s, 0)
+	if !ok {
+		return 0, "", false
+	}
+	return v, s[j:], true
 }
 
 // unescape decodes CSS backslash escapes.
