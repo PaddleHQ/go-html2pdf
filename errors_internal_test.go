@@ -96,9 +96,11 @@ func TestInvalidPageOptions(t *testing.T) {
 	d := New(Proxy("socks5://proxy:1080"), CustomHeader("X-Token", "a b"))
 	d.AddPage("a.html", Proxy("none"), Proxy("proxy.example:3128"), LoadErrorHandling(LoadSkip), LoadMediaErrorHandling(LoadAbort),
 		Encoding("Latin1"), Zoom(1.5), MinimumFontSize(8), HeaderFontSize(9), FooterSpacing(-2))
+	d.AddTOC(TOCLevelIndentation("2.5em"), TOCLevelIndentation("10%"), TOCLevelIndentation("12"), TOCTextSizeShrink(0.9))
 	assert.NoError(t, d.Err())
 
 	d = New(Proxy("ftp://proxy"))
+	d.AddTOC(TOCLevelIndentation("1em;} body {display:none"), TOCTextSizeShrink(-0.5))
 	d.AddPage("a.html")
 	d.AddPage("b.html", CustomHeader("Bad Name", "v"), CustomHeader("X", "a\r\nInjected: 1"), Proxy("http://"),
 		LoadErrorHandling(LoadSkip+1), Encoding("klingon"), Zoom(math.NaN()), MinimumFontSize(-1),
@@ -106,11 +108,13 @@ func TestInvalidPageOptions(t *testing.T) {
 	err := d.Err()
 	for _, want := range []error{
 		ErrInvalidOption, errProxyScheme, errHeaderName, errHeaderValue, errProxyHost, errUnknownErrorHandler,
-		errUnknownEncoding, errOutOfRange,
+		errUnknownEncoding, errOutOfRange, errInvalidLength,
 	} {
 		assert.ErrorIs(t, err, want)
 	}
-	for _, name := range []string{"HeaderFontSize", "FooterFontSize", "HeaderSpacing", "FooterSpacing"} {
+	for _, name := range []string{
+		"HeaderFontSize", "FooterFontSize", "HeaderSpacing", "FooterSpacing", "TOCLevelIndentation", "TOCTextSizeShrink",
+	} {
 		assert.ErrorContains(t, err, name)
 	}
 	assert.Equal(t, 1, strings.Count(err.Error(), "ftp"), "the default's error is reported once")
