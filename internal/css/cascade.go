@@ -41,6 +41,7 @@ type ruleIndex struct {
 	any                  []*entry
 	sets                 *classSets // shared by the indexes of a cascade; may be nil
 	sibs                 *siblingScans
+	quirks               bool // class and id names compare ASCII case-insensitively
 }
 
 func newRuleIndex() *ruleIndex {
@@ -57,16 +58,18 @@ func (ix *ruleIndex) add(e *entry) {
 		// a part reached through a descendant or child combinator is an
 		// ancestor of the subject
 		if comb := parts[i-1].comb; (comb == ' ' || comb == '>') && !parts[i].never {
-			e.anc |= compoundBits(&parts[i])
+			e.anc |= compoundBits(&parts[i], ix.quirks)
 		}
 	}
 	c := &parts[0]
 	switch {
 	case c.never:
 	case c.id != "":
-		ix.byID[c.id] = append(ix.byID[c.id], e)
+		id := foldName(c.id, ix.quirks)
+		ix.byID[id] = append(ix.byID[id], e)
 	case len(c.classes) > 0:
-		ix.byClass[c.classes[0]] = append(ix.byClass[c.classes[0]], e)
+		cl := foldName(c.classes[0], ix.quirks)
+		ix.byClass[cl] = append(ix.byClass[cl], e)
 	case c.tag != "":
 		ix.byTag[c.tag] = append(ix.byTag[c.tag], e)
 	default:
@@ -76,18 +79,27 @@ func (ix *ruleIndex) add(e *entry) {
 
 // compoundBits returns the filter bits (see keyBit) of the tag, id and
 // classes that a compound requires.
-func compoundBits(p *compound) uint64 {
+func compoundBits(p *compound, quirks bool) uint64 {
 	var bits uint64
 	if p.tag != "" {
 		bits |= keyBit('t', p.tag)
 	}
 	if p.id != "" {
-		bits |= keyBit('#', p.id)
+		bits |= keyBit('#', foldName(p.id, quirks))
 	}
 	for _, cl := range p.classes {
-		bits |= keyBit('.', cl)
+		bits |= keyBit('.', foldName(cl, quirks))
 	}
 	return bits
+}
+
+// foldName returns a class or id name as compared in quirks mode, where
+// QtWebKit lower-cases both the selectors and the element's names.
+func foldName(s string, quirks bool) string {
+	if quirks {
+		return ascii.ToLower(s)
+	}
+	return s
 }
 
 // cascadeOrder orders entries by origin, then specificity, then source order.
@@ -103,9 +115,9 @@ func cascadeOrder(a, b *entry) int {
 // order (see cascadeOrder). Callers pass a scratch slice to avoid allocating.
 // anc is n's ancestor filter (see Cascade.ancestorBits).
 func (ix *ruleIndex) matches(n *dom.Node, anc uint64, out []*entry) []*entry {
-	m := matchCtx{sets: ix.sets, sibs: ix.sibs}
+	m := matchCtx{sets: ix.sets, sibs: ix.sibs, quirks: ix.quirks}
 	if id := n.Attr("id"); id != "" && len(ix.byID) > 0 {
-		out = appendMatches(out, ix.byID[id], &m, n, anc)
+		out = appendMatches(out, ix.byID[foldName(id, ix.quirks)], &m, n, anc)
 	}
 	if class := n.Attr("class"); class != "" && len(ix.byClass) > 0 {
 		out = ix.appendClassMatches(out, class, &m, n, anc)
@@ -142,10 +154,11 @@ func (ix *ruleIndex) appendClassMatches(out []*entry, class string, m *matchCtx,
 	for name := range ascii.Fields(class) {
 		start := off + strings.Index(class[off:], name)
 		off = start + len(name)
-		if ix.byClass[name] == nil || repeatedClass(tested, class[:start], name) {
+		key := foldName(name, ix.quirks)
+		if ix.byClass[key] == nil || repeatedClass(tested, foldName(class[:start], ix.quirks), key) {
 			continue
 		}
-		out = appendMatches(out, ix.byClass[name], m, n, anc)
+		out = appendMatches(out, ix.byClass[key], m, n, anc)
 	}
 	return out
 }
@@ -178,6 +191,7 @@ type Cascade struct {
 	before, after *ruleIndex
 	results       resultCache
 	bits          map[*dom.Node]uint64 // ancestorBits by element, memoized
+	quirks        bool
 }
 
 // keyBit hashes a tag (kind 't'), id ('#') or class ('.') to one bit of a
@@ -210,10 +224,10 @@ func (c *Cascade) ancestorBits(n *dom.Node) uint64 {
 	for _, p := range slices.Backward(chain) {
 		bits |= keyBit('t', p.Tag)
 		if id := p.Attr("id"); id != "" {
-			bits |= keyBit('#', id)
+			bits |= keyBit('#', foldName(id, c.quirks))
 		}
 		for cl := range ascii.Fields(p.Attr("class")) {
-			bits |= keyBit('.', cl)
+			bits |= keyBit('.', foldName(cl, c.quirks))
 		}
 		c.bits[p] = bits
 	}
@@ -230,6 +244,17 @@ func NewCascade() *Cascade {
 	return c
 }
 
+// SetQuirks makes class and id selectors match ASCII case-insensitively,
+// as QtWebKit does in a quirks-mode document. Call it before Add.
+func (c *Cascade) SetQuirks(quirks bool) {
+	c.quirks = quirks
+	for _, ix := range [3]*ruleIndex{c.main, c.before, c.after} {
+		ix.quirks = quirks
+	}
+	c.main.sets.quirks = quirks
+	c.reset()
+}
+
 // manyClassBytes is the length of class attribute above which class
 // selectors are tested against a memoized set of the names rather than by
 // scanning the attribute, which would make an element with K classes
@@ -238,7 +263,8 @@ const manyClassBytes = 256
 
 // classSets memoizes the class names of elements with long class lists.
 type classSets struct {
-	m map[*dom.Node]map[string]struct{}
+	m      map[*dom.Node]map[string]struct{}
+	quirks bool // names are stored lower-cased
 }
 
 // of returns the set of n's class names.
@@ -250,7 +276,7 @@ func (cs *classSets) of(n *dom.Node) map[string]struct{} {
 		}
 		set = map[string]struct{}{}
 		for cl := range ascii.Fields(n.Attr("class")) {
-			set[cl] = struct{}{}
+			set[foldName(cl, cs.quirks)] = struct{}{}
 		}
 		cs.m[n] = set
 	}
