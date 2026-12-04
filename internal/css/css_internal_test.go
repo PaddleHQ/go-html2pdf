@@ -296,6 +296,18 @@ func TestSelectorIdentifiers(t *testing.T) {
 	}
 }
 
+// :not() takes one simple selector; QtWebKit drops a rule with more.
+func TestNotTakesASimpleSelector(t *testing.T) {
+	for _, s := range []string{"p:not(.a.b)", "p:not(div.a)", "p:not(#a#a)", "p:not(a[href])", "p:not(.a:first-child)"} {
+		_, ok := parseSelector(s)
+		assert.False(t, ok, "%q should be invalid", s)
+	}
+	for _, s := range []string{"p:not(div)", "p:not(*)", "p:not(*.a)", "p:not([x])", "p:not(:first-child)", "p:not(#a)"} {
+		_, ok := parseSelector(s)
+		assert.True(t, ok, "%q should be valid", s)
+	}
+}
+
 func TestAttributeValueFolding(t *testing.T) {
 	tests := []struct {
 		sel, val string
