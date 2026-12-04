@@ -14,7 +14,7 @@ import (
 // style sheets and the style attribute win over presentation attributes.
 type props struct {
 	n       *dom.Node
-	css     map[string]string
+	css     *css.Computed     // the cascaded declarations, or nil
 	vars    map[string]string // computed custom properties in effect
 	ownVars bool              // the element declares custom properties
 }
@@ -22,14 +22,13 @@ type props struct {
 // get returns a property's value with var() substituted. A declaration that
 // is invalid once substituted leaves the property unset.
 func (p props) get(name string) string {
-	if v, ok := p.css[name]; ok {
-		if !css.IsPending(v) {
+	if p.css != nil {
+		if _, declared := p.css.Decls[name]; declared {
+			v, _ := p.css.Resolve(name, lookupIn(p.vars))
 			return strings.TrimSpace(v)
 		}
-		r, _ := css.ResolvePending(name, v, lookupIn(p.vars))
-		return strings.TrimSpace(r)
 	}
-	return strings.TrimSpace(p.n.Attrs[name])
+	return strings.TrimSpace(p.n.Attr(name))
 }
 
 // lookupIn returns a var() lookup over a set of computed custom properties.
@@ -139,12 +138,12 @@ func computeStyle(parent *style, p props, vp viewport) *style {
 	r.fraction("fill-opacity", &s.fillOpacity)
 	r.fraction("stroke-opacity", &s.strokeOpacity)
 	r.flag("fill-rule", &s.evenOdd, isEvenOdd)
-	r.length("stroke-width", vp.diag(), s.fontSize, &s.strokeWidth, false)
+	r.length("stroke-width", vp.diag(), s.lengths(), &s.strokeWidth, false)
 	r.keyword("stroke-linecap", lineCaps, &s.lineCap)
 	r.keyword("stroke-linejoin", lineJoins, &s.lineJoin)
 	r.miterLimit(&s.miterLimit)
-	r.dashes(vp.diag(), s.fontSize, &s.dash)
-	r.length("stroke-dashoffset", vp.diag(), s.fontSize, &s.dashOffset, true)
+	r.dashes(vp.diag(), s.lengths(), &s.dash)
+	r.length("stroke-dashoffset", vp.diag(), s.lengths(), &s.dashOffset, true)
 	r.paintOrder(&s.strokeFirst)
 	r.flag("visibility", &s.visible, isVisible)
 
@@ -205,12 +204,11 @@ func (r *styleReader) fontSize(dst *float64, parent *style) {
 	}
 }
 
-// length sets dst from a length property; ref is what 100% means and em
-// the font size.
-func (r *styleReader) length(name string, ref, em float64, dst *float64, allowNegative bool) {
+// length sets dst from a length property; ref is what 100% means.
+func (r *styleReader) length(name string, ref float64, b lengthBase, dst *float64, allowNegative bool) {
 	if v, ok := r.get(name); ok {
 		if l, ok := parseLength(v); ok && (allowNegative || l.v >= 0) {
-			*dst = l.resolve(ref, em)
+			*dst = l.resolve(ref, b)
 		}
 	}
 }
@@ -265,14 +263,14 @@ func (r *styleReader) miterLimit(dst *float64) {
 	}
 }
 
-func (r *styleReader) dashes(ref, em float64, dst *[]float64) {
+func (r *styleReader) dashes(ref float64, b lengthBase, dst *[]float64) {
 	v, ok := r.get("stroke-dasharray")
 	if !ok {
 		return
 	}
 	if v == keywordNone {
 		*dst = nil
-	} else if d, ok := parseDashes(v, ref, em); ok {
+	} else if d, ok := parseDashes(v, ref, b); ok {
 		*dst = d
 	}
 }
@@ -299,7 +297,7 @@ func isDashSep(r rune) bool { return r == ',' || r == ' ' || r == '\t' || r == '
 
 // parseDashes parses stroke-dasharray. Negative entries make the value
 // invalid; a list summing to zero means a solid line.
-func parseDashes(v string, ref, em float64) ([]float64, bool) {
+func parseDashes(v string, ref float64, b lengthBase) ([]float64, bool) {
 	fields := strings.FieldsFunc(v, isDashSep)
 	if len(fields) == 0 || len(fields) > 1024 {
 		return nil, false
@@ -311,7 +309,7 @@ func parseDashes(v string, ref, em float64) ([]float64, bool) {
 		if !ok || l.v < 0 {
 			return nil, false
 		}
-		d := l.resolve(ref, em)
+		d := l.resolve(ref, b)
 		out = append(out, d)
 		sum += d
 	}
