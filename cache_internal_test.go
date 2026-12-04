@@ -506,6 +506,20 @@ func TestCacheFailures(t *testing.T) {
 	assert.Equal(t, 2, s.count("/slow.png"), "timed out image fetches")
 }
 
+// A response served from the cache is not read again, so it does not count
+// against MaxTotalResourceSize; a fetch that misses does.
+func TestCacheMaxTotalResourceSize(t *testing.T) {
+	s := newImageServer(t)
+	cache := NewCache(1 << 20)
+	page := `<img src="` + s.URL + `/img.png">`
+	limit := []Option{MaxTotalResourceSize(1), LoadMediaErrorHandling(LoadAbort)}
+	_, err := convertCached(page, append(limit, ResourceCache(cache))...)
+	require.ErrorIs(t, err, ErrLimitExceeded, "a miss counts")
+	mustConvert(t, page, ResourceCache(cache))
+	mustConvert(t, page, append(limit, ResourceCache(cache))...)
+	assert.Equal(t, 2, s.count("/img.png"), "image fetches")
+}
+
 func TestCacheMaxResourceSize(t *testing.T) {
 	s := newImageServer(t)
 	cache := NewCache(1 << 20)
