@@ -9,6 +9,7 @@ import (
 	"time"
 
 	html2pdf "github.com/PaddleHQ/go-html2pdf"
+	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 )
 
 // Errors of flag arguments. Each is wrapped with the text that completes the
@@ -117,7 +118,7 @@ func pairF[O any](f func(name, value string) O) conv[O] {
 func oneOf[O any](f func(string) O, values ...string) conv[O] {
 	return conv[O]{1, func(v []string) (O, error) {
 		for _, ok := range values {
-			if strings.EqualFold(v[0], ok) {
+			if ascii.ToLower(v[0]) == ascii.ToLower(ok) {
 				return f(v[0]), nil
 			}
 		}
@@ -169,7 +170,7 @@ func bypassProxyOption(s string) html2pdf.PageOption { return html2pdf.BypassPro
 // logLevelFlag is --log-level: the least severe message printed on stderr.
 func logLevelFlag() flagSpec {
 	return flagSpec{arity: 1, scope: scopeGlobal, fn: func(j *job, _ string, v []string) error {
-		l, ok := logLevels[strings.ToLower(v[0])]
+		l, ok := logLevels[ascii.ToLower(v[0])]
 		if !ok {
 			return fmt.Errorf("%w none, error, warn, info, got %q", errExpectedOneOf, v[0])
 		}
@@ -224,7 +225,7 @@ var handlingNames = map[string]html2pdf.ErrorHandling{
 
 func handlingF(f func(html2pdf.ErrorHandling) html2pdf.PageOption) conv[html2pdf.PageOption] {
 	return conv[html2pdf.PageOption]{1, func(v []string) (html2pdf.PageOption, error) {
-		h, ok := handlingNames[strings.ToLower(v[0])]
+		h, ok := handlingNames[ascii.ToLower(v[0])]
 		if !ok {
 			return nil, fmt.Errorf("%w abort, ignore, skip, got %q", errExpectedOneOf, v[0])
 		}
@@ -243,7 +244,7 @@ var permissionNames = map[string]html2pdf.Permission{
 func permissionsF(v []string) (html2pdf.GlobalOption, error) {
 	var p html2pdf.Permission
 	for name := range strings.SplitSeq(v[0], ",") {
-		bit, ok := permissionNames[strings.ToLower(strings.TrimSpace(name))]
+		bit, ok := permissionNames[ascii.ToLower(strings.TrimSpace(name))]
 		if !ok {
 			return nil, fmt.Errorf("%w %q (expected print, print-high-quality, modify, copy, annotate, fill-forms, "+
 				"accessibility, assemble, all or none)", errUnknownPermission, name)
@@ -254,7 +255,7 @@ func permissionsF(v []string) (html2pdf.GlobalOption, error) {
 }
 
 func cipherF(v []string) (html2pdf.GlobalOption, error) {
-	switch strings.ToLower(v[0]) {
+	switch ascii.ToLower(v[0]) {
 	case "aes-256", "aes256":
 		return html2pdf.EncryptionCipher(html2pdf.CipherAES256), nil
 	case "aes-128", "aes128":
@@ -267,7 +268,7 @@ func cipherF(v []string) (html2pdf.GlobalOption, error) {
 var pdfaLevels = map[string]html2pdf.PDFALevel{valueNone: html2pdf.PDFANone, "2b": html2pdf.PDFA2b, "3b": html2pdf.PDFA3b}
 
 func pdfaF(v []string) (html2pdf.GlobalOption, error) {
-	l, ok := pdfaLevels[strings.ToLower(v[0])]
+	l, ok := pdfaLevels[ascii.ToLower(v[0])]
 	if !ok {
 		return nil, fmt.Errorf("%w 2b, 3b, none, got %q", errExpectedOneOf, v[0])
 	}
