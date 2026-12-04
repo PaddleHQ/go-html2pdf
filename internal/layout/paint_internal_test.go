@@ -109,7 +109,7 @@ func TestPaintRects(t *testing.T) {
 		Item{Kind: IRect, X: 10, Y: 20, W: 30, H: 40, Color: red},
 		Item{Kind: IRect, X: 0, Y: 0, W: 10, H: 10, Color: Color{R: 1, A: 0.5}},
 		Item{Kind: IRect, X: 0, Y: 0, W: 0, H: 10, Color: red}, // empty: nothing
-		Item{Kind: IRect, X: 0, Y: 0, W: 10, H: 10, Color: red, Deco: &Deco{Radius: [4]float64{2, 2, 2, 2}, Alpha: 1}},
+		Item{Kind: IRect, X: 0, Y: 0, W: 10, H: 10, Color: red, Deco: &Deco{Radius: circular(2), Alpha: 1}},
 		Item{Kind: INone, W: 10, H: 10, Color: blue},
 	)
 	assert.Equal(t, `1 0 0 rg
@@ -155,7 +155,7 @@ func TestPaintBorders(t *testing.T) {
 
 	// a rounded uniform border is stroked along the middle of the band
 	d := side(borderSolid)
-	d.Radius = [4]float64{10, 10, 10, 10}
+	d.Radius = circular(10)
 	got := newPaintTest(t).content(Item{Kind: IRect, W: 100, H: 50, Deco: d})
 	assert.Contains(t, got, "3 w\n10 1.5 m\n90 1.5 l\n")
 	assert.Contains(t, got, "S\n")
@@ -163,7 +163,7 @@ func TestPaintBorders(t *testing.T) {
 	// a rounded border wider than half the box covers all of it
 	d = side(borderSolid)
 	d.BW = [4]float64{50, 50, 50, 50}
-	d.Radius = [4]float64{5, 5, 5, 5}
+	d.Radius = circular(5)
 	got = newPaintTest(t).content(Item{Kind: IRect, W: 50, H: 50, Deco: d})
 	assert.Contains(t, got, "50 w\n5 0 m\n")
 	assert.NotContains(t, got, "S\n")
@@ -277,7 +277,7 @@ func TestPaintBackgroundImages(t *testing.T) {
 	assert.Equal(t, 4, tiles(Deco{IW: 10, IH: 10, Repeat: "repeat-x"}, 40, 30), "repeat-x")
 	assert.Equal(t, 3, tiles(Deco{IW: 10, IH: 10, Repeat: "repeat-y"}, 40, 30), "repeat-y")
 	assert.Equal(t, 1, tiles(Deco{IW: 10, IH: 10, Repeat: "no-repeat"}, 40, 30), "no-repeat")
-	assert.Equal(t, 1, tiles(Deco{IW: 10, IH: 10, Repeat: "no-repeat", Radius: [4]float64{4, 4, 4, 4}}, 40, 30), "rounded clip")
+	assert.Equal(t, 1, tiles(Deco{IW: 10, IH: 10, Repeat: "no-repeat", Radius: circular(4)}, 40, 30), "rounded clip")
 	assert.Equal(t, 0, tiles(Deco{IW: 1, IH: 1}, 1000, 1000), "more than 4000 tiles are skipped")
 	assert.Equal(t, 0, tiles(Deco{IW: 10, IH: 10, BW: [4]float64{20, 20, 20, 20}}, 40, 30), "no padding box")
 
@@ -343,4 +343,10 @@ func TestPaintStops(t *testing.T) {
 	got := pt.content(items...)
 	assert.Equal(t, 2, polls)
 	assert.Equal(t, 2*checkEvery-1, strings.Count(got, " re f"), "items painted before the second poll")
+}
+
+// circular returns the radii of four circular corners of radius r.
+func circular(r float64) [4][2]float64 {
+	c := [2]float64{r, r}
+	return [4][2]float64{c, c, c, c}
 }
