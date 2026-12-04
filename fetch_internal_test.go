@@ -57,7 +57,7 @@ func TestTimeout(t *testing.T) {
 		for _, f := range c.opts {
 			f(&o)
 		}
-		l, err := newLoader(t.Context(), &o, nil)
+		l, err := newLoader(t.Context(), &globalOptions{}, &o, nil)
 		require.NoError(t, err)
 		assert.Equal(t, c.want, l.client.Timeout, "client timeout")
 	}
@@ -162,7 +162,7 @@ func TestHTTPTransport(t *testing.T) {
 	render(t, d)
 	assert.Equal(t, []string{"http://example.invalid/x"}, rt.urls, "custom transport")
 	// Transport-level options cannot be applied to an opaque RoundTripper.
-	for _, o := range []PageOption{BlockPrivateNetworks(true), Proxy("proxy:3128"), SSLCrtPath("c.pem")} {
+	for _, o := range []Option{BlockPrivateNetworks(true), Proxy("proxy:3128"), SSLCrtPath("c.pem")} {
 		assert.Error(t, loadErr(HTTPTransport(rt), o)("http://example.invalid/"), "want error combining a custom RoundTripper with a transport option")
 	}
 
