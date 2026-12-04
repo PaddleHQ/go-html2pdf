@@ -185,10 +185,8 @@ func (c *ctx) buildElement(n *dom.Node, ps *Style, env buildEnv) *Box {
 	return b
 }
 
-// uncenterText keeps a table centered by <center> or align=center from
-// passing the centring on to its text: <center> and align=center center a
-// table as a box; like browsers in quirks mode, its text does not inherit
-// the centring.
+// uncenterText stops a table centered by <center> or align=center from
+// centering its text, as browsers do in quirks mode.
 func uncenterText(st *Style, decl *css.Computed) {
 	if _, own := decl.Decls["text-align"]; !own {
 		st.TextAlign = alignLeft
