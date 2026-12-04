@@ -158,6 +158,14 @@ func checkNotNegative(v float64) error {
 	return nil
 }
 
+// checkFinite checks a number that may be negative.
+func checkFinite(v float64) error {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return fmt.Errorf("%w: %v", errOutOfRange, v)
+	}
+	return nil
+}
+
 // checkEncoding checks an Encoding label; "" is the default.
 func checkEncoding(label string) error {
 	if label == "" {
@@ -563,8 +571,11 @@ func HeaderRight(s string) PageOption { return func(p *pageOptions) { p.Header.R
 func HeaderFontName(name string) PageOption { return func(p *pageOptions) { p.Header.FontName = name } }
 
 // HeaderFontSize (--header-font-size) sets the header font size in points
-// (default 12).
-func HeaderFontSize(pt float64) PageOption { return func(p *pageOptions) { p.Header.FontSize = pt } }
+// (default 12). Zero restores the default.
+func HeaderFontSize(pt float64) PageOption {
+	err := checkNotNegative(pt)
+	return func(p *pageOptions) { p.Header.FontSize = pt; p.fail("HeaderFontSize", err) }
+}
 
 // HeaderHTML (--header-html) uses an HTML document (URL or file) as header.
 func HeaderHTML(url string) PageOption { return func(p *pageOptions) { p.Header.HTML = url } }
@@ -574,7 +585,10 @@ func HeaderLine(v bool) PageOption { return func(p *pageOptions) { p.Header.Line
 
 // HeaderSpacing (--header-spacing) sets the space between header and content
 // in mm (default 0).
-func HeaderSpacing(mm float64) PageOption { return func(p *pageOptions) { p.Header.Spacing = mm } }
+func HeaderSpacing(mm float64) PageOption {
+	err := checkFinite(mm)
+	return func(p *pageOptions) { p.Header.Spacing = mm; p.fail("HeaderSpacing", err) }
+}
 
 // FooterLeft (--footer-left) sets the left footer text.
 func FooterLeft(s string) PageOption { return func(p *pageOptions) { p.Footer.Left = s } }
@@ -589,8 +603,11 @@ func FooterRight(s string) PageOption { return func(p *pageOptions) { p.Footer.R
 func FooterFontName(name string) PageOption { return func(p *pageOptions) { p.Footer.FontName = name } }
 
 // FooterFontSize (--footer-font-size) sets the footer font size in points
-// (default 12).
-func FooterFontSize(pt float64) PageOption { return func(p *pageOptions) { p.Footer.FontSize = pt } }
+// (default 12). Zero restores the default.
+func FooterFontSize(pt float64) PageOption {
+	err := checkNotNegative(pt)
+	return func(p *pageOptions) { p.Footer.FontSize = pt; p.fail("FooterFontSize", err) }
+}
 
 // FooterHTML (--footer-html) uses an HTML document (URL or file) as footer.
 func FooterHTML(url string) PageOption { return func(p *pageOptions) { p.Footer.HTML = url } }
@@ -600,7 +617,10 @@ func FooterLine(v bool) PageOption { return func(p *pageOptions) { p.Footer.Line
 
 // FooterSpacing (--footer-spacing) sets the space between footer and content
 // in mm (default 0).
-func FooterSpacing(mm float64) PageOption { return func(p *pageOptions) { p.Footer.Spacing = mm } }
+func FooterSpacing(mm float64) PageOption {
+	err := checkFinite(mm)
+	return func(p *pageOptions) { p.Footer.Spacing = mm; p.fail("FooterSpacing", err) }
+}
 
 // LayoutMediaQueries evaluates width, height, aspect-ratio and orientation
 // media queries, and their device- forms, against the page's content box
