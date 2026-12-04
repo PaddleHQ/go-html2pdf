@@ -169,11 +169,9 @@ func parsePost(b []byte) (postTable, error) {
 	return p, r.err()
 }
 
-func put16(b []byte, i int, v uint16) { b[i], b[i+1] = byte(v>>8), byte(v) }
+func put16(b []byte, i int, v uint16) { binary.BigEndian.PutUint16(b[i:], v) }
 
-func put32(b []byte, i int, v uint32) {
-	b[i], b[i+1], b[i+2], b[i+3] = byte(v>>24), byte(v>>16), byte(v>>8), byte(v)
-}
+func put32(b []byte, i int, v uint32) { binary.BigEndian.PutUint32(b[i:], v) }
 
 type tableRec struct{ offset, length uint32 }
 
