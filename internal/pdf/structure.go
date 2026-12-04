@@ -10,11 +10,71 @@ import (
 // Tagged PDF: the logical structure tree (ISO 32000-1 14.7, 14.8). Marked
 // content ties page content to elements by MCID; the ParentTree maps back.
 
-// StructElem is an element of the structure tree. An element of type "" is a
-// transparent group: it is not written and its kids take its place.
+// StructType is the type of a structure element: one of the standard
+// structure types of ISO 32000-1 14.8.4, or StructGroup.
+type StructType string
+
+// StructGroup makes a transparent group: an element that is not written,
+// whose kids take its place.
+const StructGroup StructType = ""
+
+// Standard structure types (ISO 32000-1 14.8.4).
+const (
+	StructDocument   StructType = "Document"
+	StructPart       StructType = "Part"
+	StructArt        StructType = "Art"
+	StructSect       StructType = "Sect"
+	StructDiv        StructType = "Div"
+	StructBlockQuote StructType = "BlockQuote"
+	StructCaption    StructType = "Caption"
+	StructTOC        StructType = "TOC"
+	StructTOCI       StructType = "TOCI"
+	StructIndex      StructType = "Index"
+	StructNonStruct  StructType = "NonStruct"
+	StructPrivate    StructType = "Private"
+	StructP          StructType = "P"
+	StructH          StructType = "H"
+	StructH1         StructType = "H1"
+	StructH2         StructType = "H2"
+	StructH3         StructType = "H3"
+	StructH4         StructType = "H4"
+	StructH5         StructType = "H5"
+	StructH6         StructType = "H6"
+	StructL          StructType = "L"
+	StructLI         StructType = "LI"
+	StructLbl        StructType = "Lbl"
+	StructLBody      StructType = "LBody"
+	StructTable      StructType = "Table"
+	StructTR         StructType = "TR"
+	StructTH         StructType = "TH"
+	StructTD         StructType = "TD"
+	StructTHead      StructType = "THead"
+	StructTBody      StructType = "TBody"
+	StructTFoot      StructType = "TFoot"
+	StructSpan       StructType = "Span"
+	StructQuote      StructType = "Quote"
+	StructNote       StructType = "Note"
+	StructReference  StructType = "Reference"
+	StructBibEntry   StructType = "BibEntry"
+	StructCode       StructType = "Code"
+	StructLink       StructType = "Link"
+	StructAnnot      StructType = "Annot"
+	StructRuby       StructType = "Ruby"
+	StructRB         StructType = "RB"
+	StructRT         StructType = "RT"
+	StructRP         StructType = "RP"
+	StructWarichu    StructType = "Warichu"
+	StructWT         StructType = "WT"
+	StructWP         StructType = "WP"
+	StructFigure     StructType = "Figure"
+	StructFormula    StructType = "Formula"
+	StructForm       StructType = "Form"
+)
+
+// StructElem is an element of the structure tree.
 type StructElem struct {
-	typ    string
-	group  bool // a transparent group (typ is "")
+	typ    StructType
+	group  bool // a transparent group (typ is StructGroup)
 	parent *StructElem
 	kids   []structKid
 	alt    string
@@ -93,7 +153,7 @@ func (d *Document) SetTagged(on bool) error {
 	}
 	d.tags.on = on
 	if on && d.tags.root == nil {
-		d.tags.root = &StructElem{typ: "Document", live: true}
+		d.tags.root = &StructElem{typ: StructDocument, live: true}
 	}
 	return nil
 }
@@ -102,22 +162,22 @@ func (d *Document) SetTagged(on bool) error {
 func (d *Document) Tagged() bool { return d.tags.on }
 
 // AddStructElem appends a structure element of the given standard type to
-// parent's kids; a nil parent means the /Document root. An empty type makes
-// a transparent group (see StructElem). It returns nil when tagging is off.
-func (d *Document) AddStructElem(parent *StructElem, typ string) *StructElem {
+// parent's kids; a nil parent means the /Document root. StructGroup makes a
+// transparent group. It returns nil when tagging is off.
+func (d *Document) AddStructElem(parent *StructElem, typ StructType) *StructElem {
 	if !d.tags.on {
 		return nil
 	}
 	if parent == nil {
 		parent = d.tags.root
 	}
-	e := &StructElem{typ: typ, group: typ == "", parent: parent}
+	e := &StructElem{typ: typ, group: typ == StructGroup, parent: parent}
 	parent.kids = append(parent.kids, elemKid(e))
 	return e
 }
 
-// Type returns the element's structure type ("" for a group).
-func (e *StructElem) Type() string { return e.typ }
+// Type returns the element's structure type.
+func (e *StructElem) Type() StructType { return e.typ }
 
 // SetAlt sets the alternate description (/Alt) of the element.
 func (e *StructElem) SetAlt(s string) { e.alt = s }
@@ -125,12 +185,26 @@ func (e *StructElem) SetAlt(s string) { e.alt = s }
 // SetLang sets the natural language (/Lang) of the element's content.
 func (e *StructElem) SetLang(s string) { e.lang = s }
 
-// SetTableAttrs sets the Table attributes of a table cell: Scope (Row,
-// Column or Both; "" for none) and the row and column spans (1 for none).
-func (e *StructElem) SetTableAttrs(scope string, rowSpan, colSpan int) {
+// TableScope is the Scope attribute of a table header cell.
+type TableScope uint8
+
+// Table header scopes; ScopeNone writes no Scope.
+const (
+	ScopeNone TableScope = iota
+	ScopeRow
+	ScopeColumn
+	ScopeBoth
+)
+
+// scopeNames are the Scope values, indexed by TableScope.
+var scopeNames = [...]string{ScopeRow: "Row", ScopeColumn: "Column", ScopeBoth: "Both"}
+
+// SetTableAttrs sets the Table attributes of a table cell: its scope and
+// its row and column spans (1 for none).
+func (e *StructElem) SetTableAttrs(scope TableScope, rowSpan, colSpan int) {
 	var b strings.Builder
-	if scope == "Row" || scope == "Column" || scope == "Both" {
-		b.WriteString(" /Scope /" + scope)
+	if scope != ScopeNone && int(scope) < len(scopeNames) {
+		b.WriteString(" /Scope /" + scopeNames[scope])
 	}
 	if rowSpan > 1 {
 		b.WriteString(" /RowSpan " + strconv.Itoa(rowSpan))
@@ -174,7 +248,7 @@ func (p *Page) BeginTagged(e *StructElem, actualText string) {
 	p.mcids = append(p.mcids, owner)
 	e.kids = append(e.kids, markedKid(p, mcid))
 	e.markLive()
-	s := name(owner.typ) + " << /MCID " + strconv.Itoa(mcid)
+	s := name(string(owner.typ)) + " << /MCID " + strconv.Itoa(mcid)
 	if actualText != "" {
 		s += " /ActualText " + textString(actualText) // in a content stream, which is encrypted whole
 	}
@@ -182,20 +256,31 @@ func (p *Page) BeginTagged(e *StructElem, actualText string) {
 	p.op(s + " >> BDC")
 }
 
+// ArtifactKind is the kind of an artifact sequence.
+type ArtifactKind uint8
+
+// Artifact kinds: plain, or the header or footer pagination artifacts.
+const (
+	ArtifactPlain ArtifactKind = iota
+	ArtifactHeader
+	ArtifactFooter
+)
+
 // BeginArtifact starts a marked-content sequence of artifacts: content that
-// is not part of the logical structure. subtype "Header" or "Footer" makes
-// it a pagination artifact of that kind. It does nothing when tagging is
-// off.
-func (p *Page) BeginArtifact(subtype string) {
+// is not part of the logical structure. It does nothing when tagging is off.
+func (p *Page) BeginArtifact(kind ArtifactKind) {
 	if !p.doc.tags.on {
 		return
 	}
 	p.marked++
-	if subtype == "Header" || subtype == "Footer" {
-		p.op("/Artifact << /Type /Pagination /Subtype /" + subtype + " >> BDC")
-		return
+	switch kind {
+	case ArtifactHeader:
+		p.op("/Artifact << /Type /Pagination /Subtype /Header >> BDC")
+	case ArtifactFooter:
+		p.op("/Artifact << /Type /Pagination /Subtype /Footer >> BDC")
+	default:
+		p.op("/Artifact BMC")
 	}
-	p.op("/Artifact BMC")
 }
 
 // EndMarked ends the innermost marked-content sequence. Unbalanced calls are
@@ -215,7 +300,7 @@ func (p *Page) TagBBox(e *StructElem, x, y, w, h float64) {
 		return
 	}
 	e = e.real()
-	if e.typ != "Figure" || e.bbox != nil {
+	if e.typ != StructFigure || e.bbox != nil {
 		return
 	}
 	r := p.rect(x, y, w, h)
@@ -351,7 +436,9 @@ func (t *tagState) annotKey(e *StructElem) int {
 
 // tableParts are the elements kept, even without content, inside a table
 // that has content, so that its rows and columns stay intact.
-var tableParts = map[string]bool{"THead": true, "TBody": true, "TFoot": true, "TR": true, "TH": true, "TD": true}
+var tableParts = map[StructType]bool{
+	StructTHead: true, StructTBody: true, StructTFoot: true, StructTR: true, StructTH: true, StructTD: true,
+}
 
 func keepTable(e *StructElem, inTable bool) {
 	if inTable && tableParts[e.typ] {
@@ -360,7 +447,7 @@ func keepTable(e *StructElem, inTable bool) {
 	if !e.live {
 		return
 	}
-	in := e.typ == "Table" || (inTable && (tableParts[e.typ] || e.group))
+	in := e.typ == StructTable || (inTable && (tableParts[e.typ] || e.group))
 	for _, k := range e.kids {
 		if k.kind == kidElem {
 			keepTable(k.elem, in)
@@ -426,7 +513,7 @@ func (d *Document) writeStructure(w *pdfWriter) string {
 func writeElem(w *pdfWriter, e, parent *StructElem) {
 	kids := writtenKids(nil, e)
 	var b strings.Builder
-	fmt.Fprintf(&b, "<< /S %s /P %s", name(e.typ), ref(parent.id))
+	fmt.Fprintf(&b, "<< /S %s /P %s", name(string(e.typ)), ref(parent.id))
 	pg := firstMarkedPage(kids) // the element's /Pg
 	if pg != nil {
 		b.WriteString(" /Pg " + ref(pg.id))
