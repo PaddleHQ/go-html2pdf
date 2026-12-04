@@ -105,6 +105,9 @@ type globalOptions struct {
 	// BlockPrivateNetworks refuses, to let a loopback test server through.
 	BlockedAddr func(netip.AddrPort) bool
 
+	// SVGWorkLimit is a test seam: when set it replaces maxSVGWork.
+	SVGWorkLimit int
+
 	// PanicHook is a test seam: when set it runs at the start of every
 	// conversion, before each page is painted and after each write of the
 	// PDF, to inject panics.
