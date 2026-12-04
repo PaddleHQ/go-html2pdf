@@ -933,6 +933,7 @@ func (c *ctx) blockifyFlexItem(k *Box) {
 			k.Kind = KBlock
 			c.fixup(k)
 		}
+	default: // already block-level
 	}
 }
 
