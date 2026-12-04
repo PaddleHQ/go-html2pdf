@@ -297,6 +297,33 @@ func TestCSSString(t *testing.T) {
 	assert.Equal(t, "�", cssString(`"\0"`, attr), "NUL escape")
 }
 
+func TestInlineSVGGetsParentAndRootFontSize(t *testing.T) {
+	doc := dom.Parse(`<html style="font-size:20px"><body><p style="font-size:10px;color:red"><svg></svg></p></body></html>`)
+	cas := css.NewCascade()
+	cas.Add(css.DefaultUA(), css.OriginUA)
+	var inherited map[string]string
+	var root float64
+	r := Layout(doc, Config{
+		Width: 400, Fonts: font.NewEmptyCollection(), Cascade: cas,
+		InlineSVG: func(_ *dom.Node, inh map[string]string, rootFontSize float64) (string, float64, float64, bool) {
+			inherited, root = inh, rootFontSize
+			return "svg1", 30, 15, true
+		},
+	})
+	assert.InDelta(t, 20, root, 1e-9, "root font size")
+	assert.Equal(t, "10px", inherited["font-size"], "parent font size")
+	assert.Equal(t, "rgba(255,0,0,1)", inherited["color"], "parent color")
+	var img []Item
+	for i := range r.Items {
+		if r.Items[i].Kind == IImage {
+			img = append(img, r.Items[i])
+		}
+	}
+	require.Len(t, img, 1, "image items")
+	assert.Equal(t, "svg1", img[0].URL)
+	assert.InDelta(t, 30, img[0].W, 1e-9, "image width")
+}
+
 // In quirks mode QtWebKit drops the user-agent sheet's quirky margins (the
 // top margin of headings, paragraphs and lists, the bottom margin of
 // paragraphs) at the start and end of the body or a table cell. Author
