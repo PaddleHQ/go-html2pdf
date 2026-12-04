@@ -95,11 +95,6 @@ func rootStyle() *Style {
 	}
 }
 
-var fontSizeKeywords = map[string]float64{
-	"xx-small": 9, "x-small": 10, "small": 13, "medium": 16, "large": 18,
-	"x-large": 24, "xx-large": 32, "xxx-large": 48,
-}
-
 // computeStyle derives an element's computed style from its cascaded
 // declarations and its parent's computed style, with no custom properties
 // inherited.
@@ -213,12 +208,13 @@ func (sc *styleComputer) fontSize() {
 // fontSizeValue resolves a font-size value.
 func (sc *styleComputer) fontSizeValue(v string) (float64, bool) {
 	p := sc.p
-	switch {
-	case fontSizeKeywords[v] > 0:
-		return fontSizeKeywords[v], true
-	case v == "smaller":
+	if px, ok := css.FontSizeKeyword(v); ok {
+		return px, true
+	}
+	switch v {
+	case "smaller":
 		return p.FontSize / 1.2, true
-	case v == "larger":
+	case "larger":
 		return p.FontSize * 1.2, true
 	}
 	if l, ok := parseLength(v, sc.lc); ok && l.px(p.FontSize) >= 0 {
