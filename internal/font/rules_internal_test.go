@@ -423,6 +423,29 @@ func TestFaceRuleSources(t *testing.T) {
 	}
 }
 
+// A source that gives no usable font reports why through Failed; the one
+// that loads does not.
+func TestFaceRuleSourceFailed(t *testing.T) {
+	notFound := errors.New("404")
+	errs := map[string]error{}
+	src := func(name string, s Source) Source {
+		s.URL = name
+		s.Failed = func(err error) { errs[name] = err }
+		return s
+	}
+	c := NewEmptyCollection()
+	c.AddRule(FaceRule{Family: "F"},
+		src("load", Source{Load: func() ([]byte, error) { return nil, notFound }}),
+		src("junk", Source{Load: func() ([]byte, error) { return []byte("junk"), nil }}),
+		src("decoded", Source{Decoded: func() (*Decoded, error) { return nil, notFound }}),
+		src("good", Source{Load: func() ([]byte, error) { return latinSubset(), nil }}))
+	assert.Equal(t, "SynthLatin-Regular", psName(c.Select([]string{"F"}, 400, false).Primary()))
+	require.Len(t, errs, 3, "failures %v", errs)
+	assert.ErrorIs(t, errs["load"], notFound)
+	assert.Error(t, errs["junk"])
+	assert.ErrorIs(t, errs["decoded"], notFound)
+}
+
 func TestFaceRuleConcurrent(t *testing.T) {
 	c, latinLoads, extLoads := googleSubsets(t)
 	var wg sync.WaitGroup
