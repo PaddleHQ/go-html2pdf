@@ -72,10 +72,6 @@ type viewport struct{ w, h float64 }
 // vertical, such as a circle's radius.
 func (v viewport) diag() float64 { return math.Sqrt((v.w*v.w + v.h*v.h) / 2) }
 
-var fontSizeKeywords = map[string]float64{
-	"xx-small": 9, "x-small": 10, "small": 13, "medium": 16, "large": 18, "x-large": 24, "xx-large": 32, "xxx-large": 48,
-}
-
 // computeStyle derives an element's inherited properties from its parent's.
 // The parent is returned unchanged when the element sets none of them.
 func computeStyle(parent *style, p props) *style {
@@ -126,13 +122,15 @@ func (r *styleReader) fontSize(dst *float64, parent *style) {
 	if !ok {
 		return
 	}
-	switch {
-	case v == "larger":
+	if px, ok := css.FontSizeKeyword(v); ok {
+		*dst = px
+		return
+	}
+	switch v {
+	case "larger":
 		*dst = parentSize * 1.2
-	case v == "smaller":
+	case "smaller":
 		*dst = parentSize / 1.2
-	case fontSizeKeywords[v] != 0:
-		*dst = fontSizeKeywords[v]
 	default:
 		if l, ok := parseLength(v); ok && l.v >= 0 {
 			*dst = l.resolve(parentSize, parent.lengths())
