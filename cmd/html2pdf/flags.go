@@ -356,7 +356,7 @@ var sections = []section{
 		{"--quiet", "-q", "", "Be less verbose; same as --log-level none", quietFlag()},
 		{
 			"--read-args-from-stdin", "", "",
-			"Read command line arguments from stdin, one conversion per line",
+			"Read command line arguments from stdin, one conversion per line, until one fails",
 			action("stdin-args"),
 		},
 		{"--readme", "", "", helpNotSupported, action("readme")},
