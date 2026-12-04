@@ -1,0 +1,87 @@
+package dom
+
+import "strings"
+
+// quirksPublicPrefixes are the starts of the public identifiers that put a
+// document in quirks mode, after the HTML standard's list; a prefix here
+// stands for every listed identifier that starts with it.
+var quirksPublicPrefixes = []string{
+	"+//silmaril//dtd html pro v0r11 19970101//",
+	"-//as//dtd html 3.0 aswedit + extensions//",
+	"-//advasoft ltd//dtd html 3.0 aswedit + extensions//",
+	"-//ietf//dtd html",
+	"-//metrius//dtd metrius presentational//",
+	"-//microsoft//dtd internet explorer ",
+	"-//netscape comm. corp.//dtd ",
+	"-//o'reilly and associates//dtd html ",
+	"-//sq//dtd html 2.0 hotmetal + extensions//",
+	"-//softquad",
+	"-//spyglass//dtd html 2.0 extended//",
+	"-//sun microsystems corp.//dtd hotjava ",
+	"-//w3c//dtd html 3",
+	"-//w3c//dtd html 4.0 frameset//",
+	"-//w3c//dtd html 4.0 transitional//",
+	"-//w3c//dtd html experimental ",
+	"-//w3c//dtd w3 html//",
+	"-//w3o//dtd w3 html 3.0//",
+	"-//webtechs//dtd mozilla html",
+}
+
+// doctypeQuirks reports whether a doctype puts the document in quirks mode.
+// d is the doctype after "<!doctype", up to its '>'.
+func doctypeQuirks(d string) bool {
+	d = strings.TrimLeft(strings.ToLower(d), " \t\n\r\f")
+	name, rest := d, ""
+	if i := strings.IndexAny(d, " \t\n\r\f"); i >= 0 {
+		name, rest = d[:i], d[i:]
+	}
+	if name != "html" {
+		return true
+	}
+	pub, sys, hasSys := doctypeIDs(rest)
+	switch {
+	case pub == "-//w3o//dtd w3 html strict 3.0//en//", pub == "-/w3c/dtd html 4.0 transitional/en", pub == "html",
+		sys == "http://www.ibm.com/data/dtd/v11/ibmxhtml1-transitional.dtd":
+		return true
+	case !hasSys && (strings.HasPrefix(pub, "-//w3c//dtd html 4.01 frameset//") ||
+		strings.HasPrefix(pub, "-//w3c//dtd html 4.01 transitional//")):
+		return true
+	}
+	for _, p := range quirksPublicPrefixes {
+		if strings.HasPrefix(pub, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// doctypeIDs returns the public and system identifiers after a doctype's
+// name.
+func doctypeIDs(s string) (pub, sys string, hasSys bool) {
+	s = strings.TrimLeft(s, " \t\n\r\f")
+	switch {
+	case strings.HasPrefix(s, "public"):
+		var ok bool
+		if pub, s, ok = quotedID(s[len("public"):]); ok {
+			sys, _, hasSys = quotedID(s)
+		}
+	case strings.HasPrefix(s, "system"):
+		sys, _, hasSys = quotedID(s[len("system"):])
+	}
+	return pub, sys, hasSys
+}
+
+// quotedID reads the quoted identifier at the start of s, after white
+// space, returning it and the rest of s. An unterminated one runs to the
+// end of s.
+func quotedID(s string) (id, rest string, ok bool) {
+	s = strings.TrimLeft(s, " \t\n\r\f")
+	if s == "" || s[0] != '"' && s[0] != '\'' {
+		return "", s, false
+	}
+	end := strings.IndexByte(s[1:], s[0])
+	if end < 0 {
+		return s[1:], "", true
+	}
+	return s[1 : 1+end], s[2+end:], true
+}
