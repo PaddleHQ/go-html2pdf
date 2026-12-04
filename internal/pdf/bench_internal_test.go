@@ -70,7 +70,7 @@ func BenchmarkReport(b *testing.B) {
 	for _, bc := range []struct {
 		name string
 		emb  *font.Face
-	}{{"standard", nil}, {"embedded", sansFace(false, false)}} {
+	}{{"standard", nil}, {"embedded", sansFace(400, false)}} {
 		if bc.name == "embedded" && bc.emb == nil {
 			continue
 		}
