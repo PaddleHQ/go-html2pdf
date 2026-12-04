@@ -719,7 +719,7 @@ func (l *blockLayout) decorate() {
 	if b.bgIdx >= 0 {
 		c.items[b.bgIdx] = c.boxItem(st, l.x, l.y, l.w+l.hx, l.h)
 	}
-	if b.MarkerKind != 0 && st.Visibility != kwHidden {
+	if b.MarkerKind != 0 && st.Visibility != visHidden {
 		c.marker(b, l.start, l.contentX, l.contentY, l.w)
 	}
 	if b.Anchor != "" || b.Heading > 0 {
