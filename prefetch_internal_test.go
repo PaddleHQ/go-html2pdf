@@ -170,7 +170,7 @@ func TestPrefetchMatchesSequential(t *testing.T) {
 				}
 			}
 			assert.Equal(t, seq.log, con.log, "log, want the sequential one")
-			assert.True(t, con.pdf == seq.pdf, "PDF differs from the sequential conversion")
+			assert.Equal(t, seq.pdf, con.pdf, "PDF differs from the sequential conversion")
 			// media="only screen and (max-width: 600px)" applies to the
 			// default 0px-wide viewport, but not to print.
 			wantNarrow := 1
@@ -203,7 +203,7 @@ func TestPrefetchWallTime(t *testing.T) {
 	for p, n := range con.hits {
 		assert.Equal(t, 1, n, "%s requests", p)
 	}
-	assert.True(t, con.pdf == seq.pdf, "PDF differs from the sequential conversion")
+	assert.Equal(t, seq.pdf, con.pdf, "PDF differs from the sequential conversion")
 }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
