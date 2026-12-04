@@ -1,6 +1,7 @@
 package svg
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
@@ -529,6 +530,8 @@ func (l *textLayout) emit(bt *bidiText, run *bidiRun) {
 // that paint something.
 func (c *compiler) paintRuns(runs []textRun, vp viewport) *node {
 	g := c.newNode()
+	// Overflowing sizes and spacings leave runs nothing can place.
+	runs = slices.DeleteFunc(runs, func(r textRun) bool { return !allFinite(r.t.x, r.t.y, r.t.width, r.t.box().h) })
 	bbox := func() (rect, bool) {
 		var b bounds
 		for _, r := range runs {
