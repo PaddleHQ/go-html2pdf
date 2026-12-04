@@ -10,10 +10,10 @@ import (
 // object streams (/Type /ObjStm) and the cross-reference table is replaced
 // by a compressed cross-reference stream (/Type /XRef).
 
-// objStmMax is the number of objects per object stream. Larger streams
+// maxObjStmObjects is the number of objects per object stream. Larger streams
 // compress slightly better but make a viewer inflate more to reach one
 // object; 100 is what qpdf and most writers use.
-const objStmMax = 100
+const maxObjStmObjects = 100
 
 // SetObjectStreams turns compact output on or off. It is off by default,
 // and has no effect when compression is off (SetCompression(false)).
@@ -40,7 +40,7 @@ func (w *pdfWriter) addToObjStm(id int, body string) {
 	s.offs = append(s.offs, s.body.Len())
 	s.body.WriteString(body)
 	s.body.WriteByte('\n')
-	if len(s.ids) >= objStmMax {
+	if len(s.ids) >= maxObjStmObjects {
 		w.flushObjStm()
 	}
 }
