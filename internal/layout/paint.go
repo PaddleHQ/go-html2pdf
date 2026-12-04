@@ -196,24 +196,20 @@ func ellipseIn(pg *pdf.Page, x, y, w, h float64) bool {
 	return true
 }
 
-// roundRect adds a rectangle with circular corners of radii r (top-left,
-// top-right, bottom-right, bottom-left) to the path and reports whether it
-// did: an empty rectangle adds nothing.
-func roundRect(pg *pdf.Page, x, y, w, h float64, r [4]float64) bool {
+// roundRect adds a rectangle with elliptical corners of radii r (see
+// Deco.Radius) to the path and reports whether it did: an empty rectangle
+// adds nothing.
+func roundRect(pg *pdf.Page, x, y, w, h float64, r [4][2]float64) bool {
 	if !(w > 0) || !(h > 0) {
 		return false
 	}
-	var cr pdf.CornerRadii
-	for i, v := range r {
-		cr[i] = [2]float64{v, v}
-	}
-	pdf.RoundedRect(pg, x, y, w, h, cr)
+	pdf.RoundedRect(pg, x, y, w, h, r)
 	return true
 }
 
 func (p *Painter) rect(it *Item) {
 	d := it.Deco
-	rounded := d != nil && d.Radius != [4]float64{}
+	rounded := d != nil && d.Radius != [4][2]float64{}
 	p.background(it, rounded)
 	if d == nil {
 		return
@@ -439,7 +435,7 @@ func (p *Painter) roundBorder(it *Item, d *Deco) {
 	p.stroke(d.BC[0], bw, d.BS[0], d.Alpha)
 	r := d.Radius
 	for i := range r {
-		r[i] = max(r[i]-bw/2, 0)
+		r[i] = [2]float64{max(r[i][0]-bw/2, 0), max(r[i][1]-bw/2, 0)}
 	}
 	if w > bw && h > bw {
 		roundRect(pg, x+bw/2, y+bw/2, w-bw, h-bw, r)
