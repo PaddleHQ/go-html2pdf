@@ -35,6 +35,7 @@ func TestValues(t *testing.T) {
 	lengths := map[string]Length{
 		"12px": {V: 12}, "2em": {V: 20}, "1rem": {V: 16}, "50%": {V: 50, U: UPct},
 		"1in": {V: 96}, "72pt": {V: 96}, "10vw": {V: 20}, "0": {},
+		"1e1px": {V: 10}, "1E1px": {V: 10}, "5e-1em": {V: 5}, "+.5in": {V: 48}, "4q": {V: 3.78},
 	}
 	for in, want := range lengths {
 		got, ok := parseLength(in, lc)
@@ -42,5 +43,9 @@ func TestValues(t *testing.T) {
 			assert.InDelta(t, want.V, got.V, 0.01, "parseLength(%q) value", in)
 			assert.Equal(t, want.U, got.U, "parseLength(%q) unit", in)
 		}
+	}
+	for _, in := range []string{"nanpx", "infpx", "0x10px", "1.px", "px", "1e999px", "3furlongs"} {
+		_, ok := parseLength(in, lc)
+		assert.False(t, ok, "parseLength(%q)", in)
 	}
 }
