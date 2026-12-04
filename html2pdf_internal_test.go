@@ -97,8 +97,13 @@ func TestHTTP(t *testing.T) {
 			w.Header().Set("Content-Type", "text/html; charset=iso-8859-1")
 			_, _ = w.Write([]byte("<p>caf\xe9</p>"))
 		default:
+			var ok bool
+			if got.user, got.pass, ok = r.BasicAuth(); !ok {
+				w.Header().Set("WWW-Authenticate", `Basic realm="t"`)
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
 			got.header = r.Header.Get("X-Test")
-			got.user, got.pass, _ = r.BasicAuth()
 			got.method = r.Method
 			got.field = r.FormValue("f")
 			w.Header().Set("Content-Type", "text/html")
