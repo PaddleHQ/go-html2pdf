@@ -189,7 +189,6 @@ type objState struct {
 	url     string
 	doc     *dom.Node
 	cascade *css.Cascade
-	quirks  bool // the document renders in quirks mode
 
 	scale float64 // points per CSS pixel
 	vw    float64 // viewport width in px
@@ -446,7 +445,6 @@ func (r *run) load(st *objState) (bool, error) {
 		}
 	}
 	st.doc = dom.Parse(src)
-	st.quirks = quirksMode(src)
 	return true, nil
 }
 
@@ -1040,89 +1038,11 @@ func (r *run) dest(st *objState, name string) (page int, y float64, ok bool) {
 // page tall, so a short document still fills its page.
 func (r *run) canvasHeight(st *objState, local int) float64 {
 	docH := st.res.Height
-	if st.quirks {
-		docH = math.Max(docH, st.pageH)
+	if st.doc.Quirks() {
+		docH = max(docH, st.pageH)
 	}
-	h := math.Min(docH-float64(local)*st.pageH, st.pageH)
-	return math.Max(h, 0) * st.scale
-}
-
-// quirksMode reports whether an HTML document renders in quirks mode: it
-// has no doctype, or one of the legacy public identifiers that the HTML
-// specification (§13.2.6.4.1) puts in quirks mode, matched by prefix.
-// Limited-quirks doctypes, such as XHTML 1.0 Transitional, count as
-// standards mode.
-func quirksMode(src string) bool {
-	s, ok := skipComments(strings.TrimLeft(strings.TrimPrefix(src, "\uFEFF"), " \t\r\n"))
-	if !ok {
-		return true
-	}
-	f, ok := doctypeFields(s)
-	if !ok || len(f) == 0 || f[0] != "html" {
-		return true
-	}
-	if len(f) < 3 || f[1] != "public" {
-		return false
-	}
-	rest := strings.Join(f[2:], " ")
-	q := rest[0]
-	if q != '"' && q != '\'' {
-		return false
-	}
-	pub, sys, _ := strings.Cut(rest[1:], string(q))
-	return quirksPublicID(pub, strings.TrimSpace(sys) != "")
-}
-
-// skipComments returns s after the comments it starts with, or false if
-// one of them is not closed.
-func skipComments(s string) (string, bool) {
-	for strings.HasPrefix(s, "<!--") {
-		end := strings.Index(s, "-->")
-		if end < 0 {
-			return "", false
-		}
-		s = strings.TrimLeft(s[end+3:], " \t\r\n")
-	}
-	return s, true
-}
-
-// doctypeFields returns the lower-case fields of the doctype s starts
-// with, or false if it does not start with a complete one.
-func doctypeFields(s string) ([]string, bool) {
-	if len(s) < 9 || !strings.EqualFold(s[:9], "<!doctype") {
-		return nil, false
-	}
-	end := strings.IndexByte(s, '>')
-	if end < 0 {
-		return nil, false
-	}
-	return strings.Fields(strings.ToLower(s[9:end])), true
-}
-
-// quirksPublicIDs are the prefixes of the public identifiers that put a
-// document in quirks mode (HTML §13.2.6.4.1), lower case.
-var quirksPublicIDs = []string{
-	"+//silmaril//dtd html pro v0r11 19970101//", "-//as//dtd html 3.0 aswedit + extensions//",
-	"-//advasoft ltd//dtd html 3.0 aswedit + extensions//", "-//ietf//dtd html", "-//metrius//",
-	"-//microsoft//dtd internet explorer", "-//netscape comm. corp.//", "-//o'reilly and associates//",
-	"-//softquad", "-//spyglass//", "-//sq//dtd html 2.0 hotmetal + extensions//", "-//sun microsystems corp.//",
-	"-//w3c//dtd html 3", "-//w3c//dtd html 4.0 frameset//", "-//w3c//dtd html 4.0 transitional//",
-	"-//w3c//dtd html experimental", "-//w3c//dtd w3 html//", "-//w3o//dtd w3 html 3.0//", "-//webtechs//",
-}
-
-// quirksPublicID reports whether a doctype with public identifier pub,
-// and a system identifier if hasSystem, puts a document in quirks mode.
-func quirksPublicID(pub string, hasSystem bool) bool {
-	if pub == "html" || strings.HasPrefix(pub, "-//w3o//dtd w3 html strict 3.0//en//") {
-		return true
-	}
-	for _, p := range quirksPublicIDs {
-		if strings.HasPrefix(pub, p) {
-			return true
-		}
-	}
-	return !hasSystem && (strings.HasPrefix(pub, "-//w3c//dtd html 4.01 frameset//") ||
-		strings.HasPrefix(pub, "-//w3c//dtd html 4.01 transitional//"))
+	h := min(docH-float64(local)*st.pageH, st.pageH)
+	return max(h, 0) * st.scale
 }
 
 func (r *run) paintPage(pg *pdf.Page, st *objState, local int, first bool) {
