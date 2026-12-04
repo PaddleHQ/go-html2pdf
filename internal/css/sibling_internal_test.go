@@ -42,9 +42,7 @@ func TestSiblingScanMemo(t *testing.T) {
 			}
 			return true
 		})
-		c.main.sibs.mu.Lock()
 		memo := len(c.main.sibs.m)
-		c.main.sibs.mu.Unlock()
 		assert.LessOrEqual(t, memo, 2*(n+1), "%s: memo entries", src)
 	}
 }

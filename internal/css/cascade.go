@@ -3,7 +3,6 @@ package css
 import (
 	"cmp"
 	"slices"
-	"sync"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 	"github.com/PaddleHQ/go-html2pdf/internal/dom"
@@ -181,8 +180,8 @@ func repeatedClass(tested map[string]bool, before, name string) bool {
 }
 
 // Cascade resolves the declarations that apply to an element from a set of
-// stylesheets. It is safe for concurrent Compute calls once all sheets have
-// been added.
+// stylesheets. It memoizes per element and per result without locking, so
+// it is not safe for concurrent use: each conversion builds its own.
 type Cascade struct {
 	base          string
 	order         int
@@ -190,9 +189,7 @@ type Cascade struct {
 	main          *ruleIndex
 	before, after *ruleIndex
 	results       resultCache
-
-	mu   sync.Mutex
-	bits map[*dom.Node]uint64 // ancestorBits by element, memoised
+	bits          map[*dom.Node]uint64 // ancestorBits by element, memoized
 }
 
 // keyBit hashes a tag (kind 't'), id ('#') or class ('.') to one bit of a
@@ -209,8 +206,6 @@ func keyBit(kind byte, s string) uint64 {
 // element ancestors. A rule whose required bits are not all present cannot
 // match; collisions only cost a full match.
 func (c *Cascade) ancestorBits(n *dom.Node) uint64 {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	if c.bits == nil {
 		c.bits = map[*dom.Node]uint64{}
 	}
@@ -273,15 +268,11 @@ const manyClassBytes = 256
 
 // classSets memoises the class names of elements with long class lists.
 type classSets struct {
-	mu sync.Mutex
-	m  map[*dom.Node]map[string]struct{}
+	m map[*dom.Node]map[string]struct{}
 }
 
-// of returns the set of n's class names. The set is never modified once
-// built, so it may be read without the lock.
+// of returns the set of n's class names.
 func (cs *classSets) of(n *dom.Node) map[string]struct{} {
-	cs.mu.Lock()
-	defer cs.mu.Unlock()
 	set, ok := cs.m[n]
 	if !ok {
 		if cs.m == nil {
@@ -299,8 +290,7 @@ func (cs *classSets) of(n *dom.Node) map[string]struct{} {
 // matchCtx.siblingScan). The result does not depend on the subject, so
 // each sibling is scanned once per rule instead of once per later sibling.
 type siblingScans struct {
-	mu sync.Mutex
-	m  map[siblingScanKey]matchResult
+	m map[siblingScanKey]matchResult
 }
 
 type siblingScanKey struct {
@@ -310,15 +300,11 @@ type siblingScanKey struct {
 }
 
 func (ss *siblingScans) get(k siblingScanKey) (matchResult, bool) {
-	ss.mu.Lock()
-	defer ss.mu.Unlock()
 	r, ok := ss.m[k]
 	return r, ok
 }
 
 func (ss *siblingScans) put(keys []siblingScanKey, r matchResult) {
-	ss.mu.Lock()
-	defer ss.mu.Unlock()
 	if ss.m == nil {
 		ss.m = map[siblingScanKey]matchResult{}
 	}
