@@ -29,18 +29,18 @@ const (
 	// UCalc is V pixels plus P percent of the base, from calc().
 	UCalc
 	// UExpr is a math expression that can only be evaluated once the
-	// percentage base is known, such as min(100%, 600px); V indexes the
-	// interned expressions (see internExpr).
+	// percentage base is known, such as min(100%, 600px).
 	UExpr
 )
 
 // Length is a resolved CSS length: pixels, a percentage, auto, none, or the
 // result of a math function that still depends on the percentage base.
-// It is kept to 16 bytes as every Style holds many.
+// Every Style holds many, so it stays small.
 type Length struct {
-	V float64
-	P float32 // UCalc: the percentage part
-	U Unit
+	V    float64
+	P    float32 // UCalc: the percentage part
+	U    Unit
+	expr *mathNode // UExpr: the expression, never modified once parsed
 }
 
 // px resolves the length against a percentage base; auto and none give 0.
@@ -53,8 +53,8 @@ func (l Length) px(base float64) float64 {
 	case UCalc:
 		return l.V + float64(l.P)*base/100
 	case UExpr:
-		if n := exprAt(int(l.V)); n != nil {
-			return n.eval(base)
+		if l.expr != nil {
+			return l.expr.eval(base)
 		}
 	default: // auto and none
 	}
