@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/signal"
 	"runtime/debug"
@@ -22,11 +23,13 @@ import (
 	html2pdf "github.com/PaddleHQ/go-html2pdf"
 )
 
-// Exit statuses.
+// Exit statuses, as wkhtmltopdf's.
 const (
-	exitOK         = 0
-	exitError      = 1 // the conversion failed
-	exitUsageError = 2 // the command line is wrong
+	exitOK           = 0
+	exitError        = 1 // the conversion failed
+	exitUsageError   = 1 // the command line is wrong
+	exitNotFound     = 2 // a document's server answered 404 Not Found
+	exitUnauthorized = 3 // a document's server answered 401 Unauthorized
 )
 
 func main() {
@@ -161,10 +164,36 @@ func (e *env) convert(ctx context.Context, j *job) int {
 	} else {
 		err = d.WriteFileContext(ctx, j.output)
 	}
+	status := exitOK
 	if err != nil {
-		return e.failure(err)
+		status = e.failure(err)
 	}
-	return exitOK
+	return exitStatus(ctx, status, err, log)
+}
+
+// exitStatus is wkhtmltopdf's exit status for a conversion that ended with
+// err and status: an HTTP error loading a document gives 2 for 404, 3 for
+// 401 and 1 for any other status, even when --load-error-handling let the
+// conversion go on.
+func exitStatus(ctx context.Context, status int, err error, log *logHandler) int {
+	code := log.httpStatus()
+	var he *html2pdf.HTTPError
+	if code == 0 && errors.As(err, &he) {
+		code = he.StatusCode
+	}
+	switch code {
+	case 0:
+		return status
+	case http.StatusNotFound:
+		status = exitNotFound
+	case http.StatusUnauthorized:
+		status = exitUnauthorized
+	default:
+		status = exitError
+	}
+	log.print(ctx, slog.LevelError,
+		fmt.Sprintf("Exit with code %d due to http error: %d %s", status, code, http.StatusText(code)))
+	return status
 }
 
 // failure reports a conversion that failed. An option value only the
