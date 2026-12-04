@@ -535,8 +535,9 @@ func controlBorder(st *Style) {
 	for i := range st.BorderW {
 		st.BorderW[i], st.BorderS[i], st.BorderC[i] = 1, borderSolid, Color{R: 0.46, G: 0.46, B: 0.46, A: 1}
 	}
-	if st.Radius == [4]float64{} {
-		st.Radius = [4]float64{2, 2, 2, 2}
+	if !st.rounded() {
+		corner := [2]Length{{V: 2}, {V: 2}}
+		st.Radius = [4][2]Length{corner, corner, corner, corner}
 	}
 }
 
