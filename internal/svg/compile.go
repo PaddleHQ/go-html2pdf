@@ -176,6 +176,9 @@ func (c *compiler) place(out *node, p props, opacity float64) *node {
 	}
 	if hasTransform {
 		out.m = out.m.Mul(transform)
+		if !finite(out.m) {
+			return nil
+		}
 	}
 	if opacity != 1 {
 		if out.opacity != 1 {
@@ -242,6 +245,9 @@ func (c *compiler) viewportElement(n *dom.Node, st *style, vp viewport, depth in
 		}
 		inner.m = viewBoxMatrix(vb, parseAspect(n.Attr("preserveaspectratio")), box)
 		innerVP = viewport{vb.w, vb.h}
+	}
+	if !finite(inner.m) {
+		return nil
 	}
 	c.children(inner, n, st, innerVP, depth)
 	if len(inner.kids) == 0 {
