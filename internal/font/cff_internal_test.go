@@ -528,6 +528,56 @@ func TestCFFSharedPrivateIsRefused(t *testing.T) {
 	assert.LessOrEqual(t, mb, uint64(16), "parsing a %d KB CFF table allocated %d MB", len(b)>>10, mb)
 }
 
+// sharedPrivateCFF builds a CID-keyed CFF table with one glyph and nFD font
+// dicts that all point at one n-byte Private DICT of one-byte operators.
+func sharedPrivateCFF(nFD, n int) []byte {
+	names := cffIndex([][]byte{[]byte("X")})
+	strs, gsubrs := cffIndex(nil), cffIndex(nil)
+	css := cffIndex([][]byte{{14}})
+	fdSelect := []byte{0, 0}
+	build := func(csOff, fdaOff, fdsOff, privOff int) (top, fda []byte) {
+		t := append(appendCFFInt(appendCFFInt(appendCFFInt(nil, 391), 392), 0), 12, 30)
+		t = append(appendCFFInt5(t, csOff), opCharStrings)
+		t = append(appendCFFInt5(t, fdaOff), 12, 36)
+		t = append(appendCFFInt5(t, fdsOff), 12, 37)
+		dicts := make([][]byte, nFD)
+		for i := range dicts {
+			dicts[i] = append(appendCFFInt5(appendCFFInt5(nil, n), privOff), opPrivate)
+		}
+		return cffIndex([][]byte{t}), cffIndex(dicts)
+	}
+	top, fda := build(0, 0, 0, 0)
+	csOff := 4 + len(names) + len(top) + len(strs) + len(gsubrs)
+	fdsOff := csOff + len(css)
+	fdaOff := fdsOff + len(fdSelect)
+	privOff := fdaOff + len(fda)
+	top, fda = build(csOff, fdaOff, fdsOff, privOff)
+	out := []byte{1, 0, 4, 4}
+	for _, p := range [][]byte{names, top, strs, gsubrs, css, fdSelect, fda} {
+		out = append(out, p...)
+	}
+	return append(out, bytes.Repeat([]byte{14}, n)...)
+}
+
+// Font dicts that share one large Private DICT must not make the parser
+// decode it once each: a 35 KB font used to allocate 2 GB here.
+func TestCFFSharedPrivateDictIsCharged(t *testing.T) {
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	_, err := parseCFF(sharedPrivateCFF(256, 32<<10))
+	runtime.ReadMemStats(&after)
+	require.ErrorIs(t, err, errCFF)
+	mb := (after.TotalAlloc - before.TotalAlloc) >> 20
+	assert.LessOrEqual(t, mb, uint64(16), "allocated %d MB", mb)
+
+	// A few font dicts sharing a small Private DICT are fine, and parse it once.
+	c, err := parseCFF(sharedPrivateCFF(4, 16))
+	require.NoError(t, err)
+	require.Len(t, c.privates, 4)
+	assert.Same(t, &c.privates[0].dict[0], &c.privates[3].dict[0], "a shared Private DICT is parsed once")
+}
+
 // Every glyph calls a binary tree of subroutines that runs close to the
 // per-glyph budget; the total budget bounds the whole subset.
 func TestCFFScanBudgetIsPerSubset(t *testing.T) {
