@@ -254,6 +254,7 @@ func newCompiler(root *dom.Node, o Options) *compiler {
 		paths:   map[*dom.Node]path{},
 		active:  map[*dom.Node]bool{},
 		styles:  map[*dom.Node]*css.Computed{},
+		inner:   map[*node]innerBounds{},
 	}
 	indexIDs(root, c.ids)
 	if c.cascade == nil {

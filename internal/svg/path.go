@@ -515,6 +515,12 @@ func (b *bounds) add(x, y float64) {
 	b.y0, b.y1 = min(b.y0, y), max(b.y1, y)
 }
 
+func (b *bounds) addRect(r rect, m pdf.Matrix) {
+	for _, c := range [4][2]float64{{r.x, r.y}, {r.x + r.w, r.y}, {r.x, r.y + r.h}, {r.x + r.w, r.y + r.h}} {
+		b.add(m.Apply(c[0], c[1]))
+	}
+}
+
 func (b *bounds) rect() rect { return rect{b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0} }
 
 // bbox returns the bounding box of p; ok is false when p has no points.
