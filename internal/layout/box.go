@@ -3,6 +3,7 @@ package layout
 import (
 	"strings"
 
+	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 	"github.com/PaddleHQ/go-html2pdf/internal/dom"
 )
 
@@ -95,11 +96,7 @@ type buildEnv struct {
 	vars   *varEnv // custom properties of the parent element
 }
 
-func isSpace(s string) bool {
-	return strings.Trim(s, " \t\r\n\f") == ""
-}
-
-func (c *ctx) anon(p *Style, display string) *Box {
+func (c *ctx) anon(p *Style, display Display) *Box {
 	st := c.style(nil, p)
 	st.Display = display
 	return &Box{Kind: KBlock, St: st, bgIdx: -1}
@@ -162,7 +159,7 @@ func anchorOf(n *dom.Node) string {
 	if id := n.Attr("id"); id != "" {
 		return id
 	}
-	if n.Tag == "a" && n.Attr("name") != "" {
+	if n.Tag == elemA && n.Attr("name") != "" {
 		return n.Attr("name")
 	}
 	return ""
@@ -304,7 +301,7 @@ func flushRun(kids []*Box, run *Box) []*Box {
 
 func runHasContent(run *Box) bool {
 	for _, k := range run.Kids {
-		if (k.Kind != KText || !isSpace(k.Text)) && !k.outOfFlow() {
+		if (k.Kind != KText || !ascii.IsAllSpace(k.Text)) && !k.outOfFlow() {
 			return true
 		}
 	}
