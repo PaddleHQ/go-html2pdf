@@ -38,7 +38,10 @@ func sampleArgs(name string, n int) []string {
 		return []string{"print,copy"}
 	case "--encryption":
 		return []string{"aes-128"}
-	case "--max-resource-size", "--cache-size", "--timeout", "--copies", "--dpi", "--image-dpi",
+	case "--pdfa":
+		return []string{"2b"}
+	case "--max-pages", "--max-boxes", "--max-image-pixels", "--max-total-image-pixels", "--max-total-resource-size",
+		"--max-resource-size", "--cache-size", "--timeout", "--copies", "--dpi", "--image-dpi",
 		"--image-quality", "--outline-depth", "--page-offset", "--minimum-font-size",
 		"--javascript-delay", "--zoom", "--footer-font-size", "--header-font-size",
 		"--footer-spacing", "--header-spacing", "--toc-text-size-shrink":
@@ -253,6 +256,8 @@ func TestParseArgsErrors(t *testing.T) {
 		{"bad log level", []string{"--log-level", "loud", "a.html", "out.pdf"}, "invalid argument for --log-level"},
 		{"bad handler", []string{"a.html", "--load-error-handling", "explode", "out.pdf"}, "invalid argument for --load-error-handling"},
 		{"bad timeout", []string{"a.html", "--timeout", "soon", "out.pdf"}, "invalid argument for --timeout"},
+		{"bad pdfa", []string{"--pdfa", "1b", "a.html", "out.pdf"}, "invalid argument for --pdfa"},
+		{"bad limit", []string{"--max-pages", "many", "a.html", "out.pdf"}, "invalid argument for --max-pages"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
