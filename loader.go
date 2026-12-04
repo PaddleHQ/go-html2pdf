@@ -36,13 +36,21 @@ const (
 	defaultTimeout         = 30 * time.Second
 )
 
-// ErrResourceTooLarge is returned (wrapped) for a document or resource
-// larger than MaxResourceSize.
-var ErrResourceTooLarge = errors.New("html2pdf: resource exceeds the maximum size")
+// The errors of loading a document or resource. The conversion's error,
+// or the message it logs, wraps them after the name of what failed to load.
+var (
+	// ErrResourceTooLarge is the error of a document or resource larger
+	// than MaxResourceSize.
+	ErrResourceTooLarge = errors.New("resource exceeds the maximum size")
 
-// ErrBlockedAddress is returned (wrapped) when BlockPrivateNetworks refuses
-// a connection to a loopback, private, link-local or unspecified address.
-var ErrBlockedAddress = errors.New("html2pdf: connection to a private network address blocked")
+	// ErrBlockedAddress is the error of a connection BlockPrivateNetworks
+	// refuses.
+	ErrBlockedAddress = errors.New("connection to a private network address blocked")
+
+	// ErrLocalFileBlocked is the error of a local file that a document may
+	// not read without EnableLocalFileAccess or Allow.
+	ErrLocalFileBlocked = errors.New("access to local files is blocked (set EnableLocalFileAccess or Allow)")
+)
 
 // The errors of a load are not prefixed: the conversion wraps them in a
 // message naming the document or resource that failed.
@@ -51,8 +59,8 @@ var (
 	errNeedsHTTPTransport = errors.New("Proxy, BypassProxyFor, SSLCrtPath, SSLKeyPath and BlockPrivateNetworks " +
 		"need an *http.Transport")
 	errGuardDialHooks    = errors.New("BlockPrivateNetworks cannot be enforced with Dial, DialTLS or DialTLSContext set")
-	errInvalidPort       = errors.New("html2pdf: invalid port in")
-	errNoAddresses       = errors.New("html2pdf: no addresses for")
+	errInvalidPort       = errors.New("invalid port in")
+	errNoAddresses       = errors.New("no addresses for")
 	errUnsupportedScheme = errors.New("unsupported URL scheme")
 )
 
@@ -597,8 +605,6 @@ const (
 	schemeFile  = "file"
 )
 
-var errBlocked = errors.New("access to local files is blocked (set EnableLocalFileAccess or Allow)")
-
 func (l *loader) localAllowed(name string) bool {
 	if !l.local {
 		return false
@@ -663,7 +669,7 @@ func (l *loader) allowedRoots(name string) iter.Seq2[string, string] {
 // does not block because of O_NONBLOCK.
 func (l *loader) openLocal(name string, main bool) (fs.File, error) {
 	if !main && !l.localAllowed(name) {
-		return nil, errBlocked
+		return nil, ErrLocalFileBlocked
 	}
 	if l.opts.FS != nil {
 		return l.openFS(name, main)
@@ -675,7 +681,7 @@ func (l *loader) openLocal(name string, main bool) (fs.File, error) {
 		f, err := os.OpenFile(name, os.O_RDONLY|oNonblock, 0) //nolint:gosec // G304: local file access is enabled
 		return regularFile(f, err)
 	}
-	err := errBlocked
+	err := ErrLocalFileBlocked
 	for dir, rel := range l.allowedRoots(name) {
 		f, rerr := openInRoot(dir, rel)
 		if rerr == nil {
