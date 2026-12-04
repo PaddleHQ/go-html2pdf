@@ -212,7 +212,7 @@ func (r *run) prepareHF(st *objState, hf *headerFooter, header bool) (hs *hfStat
 // points, laid out with sample values for the variables.
 func (r *run) loadHF(st *objState, hs *hfState) (float64, error) {
 	o, hf := &st.o.opts, hs.hf
-	ld, err := newLoader(r.ctx, o, &r.transports)
+	ld, err := newLoader(r.ctx, r.g, o, &r.transports)
 	if err != nil {
 		return 0, err
 	}

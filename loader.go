@@ -48,10 +48,9 @@ var ErrBlockedAddress = errors.New("html2pdf: connection to a private network ad
 // message naming the document or resource that failed.
 var (
 	errInternalLoad       = errors.New("internal error loading")
-	errNeedsHTTPTransport = errors.New("html2pdf: Proxy, BypassProxyFor, SSLCrtPath, SSLKeyPath and BlockPrivateNetworks " +
-		"need an HTTPTransport that is an *http.Transport")
-	errGuardDialHooks = errors.New("html2pdf: BlockPrivateNetworks cannot be enforced on an HTTPTransport " +
-		"with Dial, DialTLS or DialTLSContext set")
+	errNeedsHTTPTransport = errors.New("Proxy, BypassProxyFor, SSLCrtPath, SSLKeyPath and BlockPrivateNetworks " +
+		"need an *http.Transport")
+	errGuardDialHooks    = errors.New("BlockPrivateNetworks cannot be enforced with Dial, DialTLS or DialTLSContext set")
 	errInvalidPort       = errors.New("html2pdf: invalid port in")
 	errNoAddresses       = errors.New("html2pdf: no addresses for")
 	errUnsupportedScheme = errors.New("unsupported URL scheme")
@@ -81,6 +80,7 @@ type resource struct {
 // used by the conversion goroutine only.
 type loader struct {
 	ctx    context.Context //nolint:containedctx // a loader serves one conversion and fetches within its context
+	g      *globalOptions
 	opts   *pageOptions
 	local  bool // the main document is a local file or in-memory HTML
 	client *http.Client
@@ -107,9 +107,9 @@ type cacheEntry struct {
 // newLoader returns the loader of one object. Its HTTP transport comes from
 // tr, shared with the other objects of the conversion; a nil tr builds one
 // for this loader alone.
-func newLoader(ctx context.Context, opts *pageOptions, tr *transports) (*loader, error) {
-	l := &loader{ctx: ctx, opts: opts, cache: map[string]*cacheEntry{}}
-	rt, err := tr.get(opts)
+func newLoader(ctx context.Context, g *globalOptions, opts *pageOptions, tr *transports) (*loader, error) {
+	l := &loader{ctx: ctx, g: g, opts: opts, cache: map[string]*cacheEntry{}}
+	rt, err := tr.get(g, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -143,9 +143,9 @@ func keyOf(opts *pageOptions) transportKey {
 }
 
 // get returns the transport for opts, building it on first use.
-func (t *transports) get(opts *pageOptions) (http.RoundTripper, error) {
+func (t *transports) get(g *globalOptions, opts *pageOptions) (http.RoundTripper, error) {
 	if t == nil {
-		return newTransport(opts)
+		return newTransport(g, opts)
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -153,7 +153,7 @@ func (t *transports) get(opts *pageOptions) (http.RoundTripper, error) {
 	if rt, ok := t.m[k]; ok {
 		return rt, nil
 	}
-	rt, err := newTransport(opts)
+	rt, err := newTransport(g, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -182,15 +182,15 @@ func (t *transports) close() {
 // it is cloned and the proxy, client certificate and private network options
 // are applied to the clone. Any other RoundTripper is used as is and cannot
 // be combined with those options.
-func newTransport(opts *pageOptions) (http.RoundTripper, error) {
+func newTransport(g *globalOptions, opts *pageOptions) (http.RoundTripper, error) {
 	base := http.DefaultTransport
-	if opts.Transport != nil {
-		base = opts.Transport
+	if g.Transport != nil {
+		base = g.Transport
 	}
 	tr, ok := base.(*http.Transport)
 	if !ok {
-		if needsHTTPTransport(opts) {
-			return nil, errNeedsHTTPTransport
+		if g.BlockPrivateNetworks || needsHTTPTransport(opts) {
+			return nil, optionError("HTTPTransport", errNeedsHTTPTransport)
 		}
 		return base, nil
 	}
@@ -201,9 +201,9 @@ func newTransport(opts *pageOptions) (http.RoundTripper, error) {
 	if err := setClientCert(tr, opts); err != nil {
 		return nil, err
 	}
-	if opts.BlockPrivateNetworks {
-		if err := guardTransport(tr, opts.Transport != nil); err != nil {
-			return nil, err
+	if g.BlockPrivateNetworks {
+		if err := guardTransport(tr, g.Transport != nil); err != nil {
+			return nil, optionError("HTTPTransport", err)
 		}
 	}
 	return tr, nil
@@ -255,7 +255,7 @@ func isTokenChar(r rune) bool {
 // needsHTTPTransport reports whether opts set options that only an
 // *http.Transport can apply.
 func needsHTTPTransport(opts *pageOptions) bool {
-	return opts.Proxy != "" || len(opts.BypassProxyFor) > 0 || opts.SSLCrtPath != "" || opts.SSLKeyPath != "" || opts.BlockPrivateNetworks
+	return opts.Proxy != "" || len(opts.BypassProxyFor) > 0 || opts.SSLCrtPath != "" || opts.SSLKeyPath != ""
 }
 
 // setProxy applies the Proxy and BypassProxyFor options to tr.
@@ -568,8 +568,8 @@ func readLimited(r io.Reader, limit int64) ([]byte, error) {
 func closeQuietly(c io.Closer) { _ = c.Close() }
 
 func (l *loader) maxSize() int64 {
-	if l.opts.MaxResourceSize > 0 {
-		return l.opts.MaxResourceSize
+	if l.g.MaxResourceSize > 0 {
+		return l.g.MaxResourceSize
 	}
 	return defaultMaxResourceSize
 }

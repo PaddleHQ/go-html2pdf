@@ -467,7 +467,7 @@ func (r *run) loadObjects() error {
 		if o.kind == kindTOC && o.toc.XSLStyleSheet != "" {
 			return ErrXSLNotSupported
 		}
-		ld, err := newLoader(r.ctx, &o.opts, &r.transports)
+		ld, err := newLoader(r.ctx, r.g, &o.opts, &r.transports)
 		if err != nil {
 			return err
 		}

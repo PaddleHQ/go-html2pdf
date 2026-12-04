@@ -92,6 +92,11 @@ type globalOptions struct {
 	NoOutline    bool
 	OutlineDepth int
 
+	// The network policy, global so that no object can loosen it.
+	Transport            http.RoundTripper
+	BlockPrivateNetworks bool
+	MaxResourceSize      int64
+
 	Logger *slog.Logger
 
 	// PanicHook is a test seam: when set it runs at the start of every
@@ -141,11 +146,8 @@ type pageOptions struct {
 	LayoutMediaQueries      bool // no wkhtmltopdf equivalent
 
 	// Fetch controls without a wkhtmltopdf equivalent.
-	Timeout              time.Duration // 0: default; < 0: none
-	Transport            http.RoundTripper
-	FS                   fs.FS
-	BlockPrivateNetworks bool
-	MaxResourceSize      int64
+	Timeout time.Duration // 0: default; < 0: none
+	FS      fs.FS
 
 	Header  headerFooter
 	Footer  headerFooter
@@ -432,6 +434,43 @@ func NoOutline(v bool) GlobalOption { return func(g *globalOptions) { g.NoOutlin
 func OutlineDepth(n int) GlobalOption {
 	err := checkNotNegative(float64(n))
 	return func(g *globalOptions) { g.OutlineDepth = n; g.fail("OutlineDepth", err) }
+}
+
+// The following global options set the network policy of a conversion,
+// for services that convert untrusted HTML. They have no wkhtmltopdf
+// equivalent, and are global so that no object can loosen them; see
+// "Converting untrusted HTML" in the README.
+
+// HTTPTransport sends HTTP requests through rt instead of
+// http.DefaultTransport. Timeout, CustomHeader, Username and Password still
+// apply, as they are handled above the transport. When rt
+// is an *http.Transport it is cloned and Proxy, BypassProxyFor, the SSL
+// client certificate options and BlockPrivateNetworks are applied to the
+// clone; any other RoundTripper is used unchanged and conversion fails if
+// one of those options is also set.
+func HTTPTransport(rt http.RoundTripper) GlobalOption {
+	return func(g *globalOptions) { g.Transport = rt }
+}
+
+// BlockPrivateNetworks refuses HTTP connections to loopback, private
+// (RFC 1918, RFC 6598 and IPv6 unique local), link-local (including
+// 169.254.169.254) and unspecified addresses, protecting services that
+// convert untrusted HTML against server-side request forgery. The check is
+// made on the resolved address of every connection, including those made
+// for redirects. When a proxy is in use the proxy resolves and connects to
+// the destination, so only requests whose host is localhost or a blocked IP
+// literal are refused; the proxy must enforce the policy for host names.
+func BlockPrivateNetworks(v bool) GlobalOption {
+	return func(g *globalOptions) { g.BlockPrivateNetworks = v }
+}
+
+// MaxResourceSize sets the largest document or resource, in bytes, that is
+// read from the network or from a file (default 256 MiB). Loading a larger
+// one fails with an error wrapping ErrResourceTooLarge. Zero restores the
+// default.
+func MaxResourceSize(n int64) GlobalOption {
+	err := checkNotNegative(float64(n))
+	return func(g *globalOptions) { g.MaxResourceSize = n; g.fail("MaxResourceSize", err) }
 }
 
 // ---------------------------------------------------------------------------
@@ -723,9 +762,8 @@ func FooterSpacing(mm float64) PageOption {
 // should not apply to a full-width page.
 func LayoutMediaQueries(v bool) PageOption { return func(p *pageOptions) { p.LayoutMediaQueries = v } }
 
-// The following page options control how documents and resources are
-// fetched. They have no wkhtmltopdf equivalent; see "Converting untrusted
-// HTML" in the README.
+// The following page options control how a page's documents and resources
+// are fetched. They have no wkhtmltopdf equivalent.
 
 // Timeout limits the time taken by each HTTP request, from connecting to
 // reading the whole response body (default 30s). Zero or a negative
@@ -740,17 +778,6 @@ func Timeout(d time.Duration) PageOption {
 	}
 }
 
-// HTTPTransport sends HTTP requests through rt instead of
-// http.DefaultTransport. Timeout, CustomHeader, Username and Password still
-// apply, as they are handled above the transport. When rt
-// is an *http.Transport it is cloned and Proxy, BypassProxyFor, the SSL
-// client certificate options and BlockPrivateNetworks are applied to the
-// clone; any other RoundTripper is used unchanged and conversion fails if
-// one of those options is also set.
-func HTTPTransport(rt http.RoundTripper) PageOption {
-	return func(p *pageOptions) { p.Transport = rt }
-}
-
 // FileSystem reads local documents and resources from fsys instead of the
 // operating system's file system. Bare paths given to AddPage, AddCover,
 // HeaderHTML, FooterHTML, UserStyleSheet and BaseURL, and the paths of file:
@@ -760,24 +787,6 @@ func HTTPTransport(rt http.RoundTripper) PageOption {
 // takes folders of fsys. PostFile, the SSL options, DumpOutline and AddFont
 // keep using the operating system's file system.
 func FileSystem(fsys fs.FS) PageOption { return func(p *pageOptions) { p.FS = fsys } }
-
-// BlockPrivateNetworks refuses HTTP connections to loopback, private
-// (RFC 1918, RFC 6598 and IPv6 unique local), link-local (including
-// 169.254.169.254) and unspecified addresses, protecting services that
-// convert untrusted HTML against server-side request forgery. The check is
-// made on the resolved address of every connection, including those made
-// for redirects. When a proxy is in use the proxy resolves and connects to
-// the destination, so only requests whose host is localhost or a blocked IP
-// literal are refused; the proxy must enforce the policy for host names.
-func BlockPrivateNetworks(v bool) PageOption {
-	return func(p *pageOptions) { p.BlockPrivateNetworks = v }
-}
-
-// MaxResourceSize sets the largest document or resource, in bytes, that is
-// read from the network or from a file (default 256 MiB). Loading a larger
-// one fails with an error wrapping ErrResourceTooLarge. Zero or a negative
-// size restores the default.
-func MaxResourceSize(n int64) PageOption { return func(p *pageOptions) { p.MaxResourceSize = n } }
 
 // ---------------------------------------------------------------------------
 // TOC options
