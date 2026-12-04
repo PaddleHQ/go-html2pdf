@@ -2,8 +2,11 @@
 package dom
 
 import (
+	"slices"
 	"strings"
 	"sync/atomic"
+
+	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 )
 
 // NodeType identifies the kind of a Node.
@@ -76,7 +79,7 @@ func (n *Node) ChildPos(c *Node) (pos SiblingPos, ok bool) {
 
 // NewElement returns a detached element with the given (lower-cased) tag.
 func NewElement(tag string) *Node {
-	return &Node{Type: ElementNode, Tag: strings.ToLower(tag), Attrs: map[string]string{}}
+	return &Node{Type: ElementNode, Tag: ascii.ToLower(tag), Attrs: map[string]string{}}
 }
 
 // NewText returns a detached text node.
@@ -91,14 +94,6 @@ func (n *Node) Attr(name string) string { return n.Attrs[name] }
 func (n *Node) HasAttr(name string) bool {
 	_, ok := n.Attrs[name]
 	return ok
-}
-
-// SetAttr sets an attribute; the name is lower-cased.
-func (n *Node) SetAttr(name, value string) {
-	if n.Attrs == nil {
-		n.Attrs = map[string]string{}
-	}
-	n.Attrs[strings.ToLower(name)] = value
 }
 
 // AppendChild adds c as the last child of n, detaching it from any old parent.
@@ -230,34 +225,20 @@ func (n *Node) Walk(fn func(*Node) bool) {
 	}
 }
 
-// ID returns the id attribute.
-func (n *Node) ID() string { return n.Attrs["id"] }
-
-// Classes returns the whitespace-separated class names.
-func (n *Node) Classes() []string { return strings.Fields(n.Attrs["class"]) }
+// Classes returns the class names, which HTML separates with ASCII
+// whitespace only.
+func (n *Node) Classes() []string {
+	return slices.Collect(strings.FieldsFuncSeq(n.Attrs["class"], isSpaceRune))
+}
 
 // HasClass reports whether c is one of the element's class names.
 func (n *Node) HasClass(c string) bool {
-	if c == "" {
-		return false
-	}
-	s := n.Attrs["class"]
-	for len(s) >= len(c) {
-		i := 0
-		for i < len(s) && !isSpace(s[i]) {
-			i++
-		}
-		if s[:i] == c {
+	for name := range strings.FieldsFuncSeq(n.Attrs["class"], isSpaceRune) {
+		if name == c {
 			return true
 		}
-		for i < len(s) && isSpace(s[i]) {
-			i++
-		}
-		s = s[i:]
 	}
 	return false
 }
 
-func isSpace(c byte) bool {
-	return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f'
-}
+func isSpaceRune(r rune) bool { return r < 0x80 && ascii.IsSpace(byte(r)) }
