@@ -67,7 +67,7 @@ var testPanicHook func(stage string)
 var (
 	errNoObjects     = errors.New("html2pdf: document has no objects")
 	errNothingLoaded = errors.New("html2pdf: no document could be loaded")
-	errNoContentArea = errors.New("html2pdf: margins leave no room for content")
+	errNoContentArea = fmt.Errorf("%w: margins leave no room for content", ErrInvalidOption)
 )
 
 type objectKind uint8
@@ -278,7 +278,7 @@ func (d *Document) writeContext(ctx context.Context, w io.Writer) error {
 		}
 		return fmt.Errorf("html2pdf: writing PDF: %w", err)
 	}
-	r.logf(logInfo, "Done")
+	r.log.InfoContext(r.ctx, "Done")
 	return nil
 }
 
@@ -333,7 +333,7 @@ func (r *run) convert() error {
 	if err := r.layoutAll(); err != nil {
 		return err
 	}
-	r.logf(logInfo, "Printing pages (3/3)")
+	r.log.InfoContext(r.ctx, "Printing pages (3/3)")
 	return r.paint()
 }
 
@@ -411,7 +411,7 @@ func (r *run) layoutAll() error {
 	if r.mediaErr != nil {
 		return r.mediaErr
 	}
-	r.logf(logInfo, "Resolving links and table of contents (2/3)")
+	r.log.InfoContext(r.ctx, "Resolving links and table of contents (2/3)")
 	r.number()
 	return nil
 }
@@ -782,15 +782,15 @@ func (r *run) layoutConfig(st *objState, base string, vw, pageH float64) layout.
 		Fonts: r.fonts, Cascade: st.cascade,
 		ResolveURL: resolver(o, base),
 		ImageSize:  r.imageSize(st.ld, o),
-		InlineSVG: func(n *dom.Node, inherited map[string]string) (string, float64, float64, bool) {
+		InlineSVG: func(n *dom.Node, inherited map[string]string, rootFontSize float64) (string, float64, float64, bool) {
 			if st.svgIDs == nil {
 				st.svgIDs = svg.NewIDIndex(n)
 			}
 			so := r.svgOptions(st.ld, base)
-			so.Cascade, so.Inherited, so.IDs = st.cascade, inherited, st.svgIDs
+			so.Cascade, so.Inherited, so.IDs, so.RootFontSize = st.cascade, inherited, st.svgIDs, rootFontSize
 			im, err := svg.Parse(n, so)
 			if err != nil {
-				r.logf(logWarn, "inline SVG: %v", err)
+				r.log.WarnContext(r.ctx, "invalid inline SVG", slog.Any(logError, err))
 				return "", 0, 0, false
 			}
 			key := fmt.Sprintf("inline-svg:%p", n)
@@ -860,7 +860,7 @@ func (r *run) svgOptions(ld *loader, base string) svg.Options {
 		if from == "" {
 			from = base
 		}
-		res := ld.fetch(resolveURL(from, ref.Href), false)
+		res := ld.fetch(css.ResolveURL(from, ref.Href), false)
 		return res.data, res.err
 	}}
 }
@@ -875,7 +875,7 @@ func (r *run) svgImage(ld *loader, u string) *svg.Image {
 	if res := ld.fetch(u, false); res.err == nil && svg.IsSVG(res.data) {
 		parsed, err := svg.ParseBytes(res.data, r.svgOptions(ld, res.url))
 		if err != nil {
-			r.logf(logWarn, "failed to parse SVG %s: %v", u, err)
+			r.log.WarnContext(r.ctx, "failed to parse SVG image", failure(u, err)...)
 		} else {
 			im = parsed
 		}
@@ -1112,13 +1112,13 @@ func (a *annotPainter) field(it *layout.Item, clip [4]float64, i int) {
 		return
 	}
 	st, pg := a.st, a.pg
-	name := it.URL
+	name := it.Name
 	if name == "" {
 		name = fmt.Sprintf("field%d_%d", st.first+a.local, i)
 	}
-	if it.Level == 2 {
+	if it.Field == layout.FieldCheckbox {
 		pg.Checkbox(name, it.On, x, y, w, h)
 	} else {
-		pg.TextField(name, it.Text, x, y, w, h, it.Size*st.scale, it.Level == 1)
+		pg.TextField(name, it.Text, x, y, w, h, it.Size*st.scale, it.Field == layout.FieldMultiline)
 	}
 }

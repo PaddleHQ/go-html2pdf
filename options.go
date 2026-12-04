@@ -265,7 +265,6 @@ func PageHeight(s string) GlobalOption {
 // NoPDFCompression (--no-pdf-compression) does not compress PDF objects.
 func NoPDFCompression(v bool) GlobalOption { return func(g *globalOptions) { g.NoPDFCompression = v } }
 
-
 // ---------------------------------------------------------------------------
 // Page options
 
