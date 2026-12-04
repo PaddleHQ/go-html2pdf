@@ -55,12 +55,12 @@ const DefaultMaxDecodedPixels = 4 * DefaultMaxImagePixels
 // SetImageLimits.
 var ErrImageBudget = errors.New("pdf: image: document image pixel budget exceeded")
 
-// ErrImageDimensions is returned by AddImage for an image with no pixels
+// errImageDimensions is returned by AddImage for an image with no pixels
 // or more than the per-image limit; the message goes on with the size.
-var ErrImageDimensions = errors.New("pdf: image: unsupported dimensions")
+var errImageDimensions = errors.New("pdf: image: unsupported dimensions")
 
-// ErrEmptyImage is returned by AddImage when the decoded image is empty.
-var ErrEmptyImage = errors.New("pdf: image: empty image")
+// errEmptyImage is returned by AddImage when the decoded image is empty.
+var errEmptyImage = errors.New("pdf: image: empty image")
 
 // SetImageLimits bounds the memory and time images may take. An image with
 // more than perImage pixels is rejected (0 means DefaultMaxImagePixels), and
@@ -150,7 +150,7 @@ func (d *Document) checkImageSize(cfg image.Config) (int64, error) {
 	}
 	pixels := int64(cfg.Width) * int64(cfg.Height)
 	if cfg.Width <= 0 || cfg.Height <= 0 || pixels > limit {
-		return 0, fmt.Errorf("%w %dx%d (limit %d pixels)", ErrImageDimensions, cfg.Width, cfg.Height, limit)
+		return 0, fmt.Errorf("%w %dx%d (limit %d pixels)", errImageDimensions, cfg.Width, cfg.Height, limit)
 	}
 	return pixels, nil
 }
@@ -214,7 +214,7 @@ func (img *Image) encode(data []byte, format string, o ImageOptions) error {
 func (img *Image) toRGBA(src image.Image, o ImageOptions) (*image.RGBA, error) {
 	b := src.Bounds()
 	if b.Dx() <= 0 || b.Dy() <= 0 {
-		return nil, ErrEmptyImage
+		return nil, errEmptyImage
 	}
 	if b.Dx() != img.Width || b.Dy() != img.Height {
 		// The decoded frame differs from the size in the header (a GIF whose
