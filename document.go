@@ -25,6 +25,7 @@ import (
 	"net/url"
 	"os"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -499,7 +500,7 @@ func (r *run) load(st *objState) (bool, error) {
 	}
 	st.doc = dom.Parse(src)
 	if t := st.doc.Find("title"); t != nil {
-		st.title = strings.Join(strings.Fields(t.Text()), " ")
+		st.title = strings.Join(slices.Collect(ascii.Fields(t.Text())), " ")
 	}
 	return true, nil
 }

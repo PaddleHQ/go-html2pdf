@@ -2,12 +2,12 @@ package html2pdf
 
 import (
 	"fmt"
-	"math"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 
+	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 	"github.com/PaddleHQ/go-html2pdf/internal/dom"
 	"github.com/PaddleHQ/go-html2pdf/internal/layout"
 	"github.com/PaddleHQ/go-html2pdf/internal/pdf"
@@ -61,16 +61,16 @@ func (r *run) vars(st *objState, local int) map[string]string {
 		"webpage":    webpage,
 		"section":    section,
 		"subsection": subsection,
-		"date":       r.now.Format(orDefault(r.g.DateFormat, "1/2/06")),
+		"date":       r.now.Format(or(r.g.DateFormat, "1/2/06")),
 		"isodate":    r.now.Format("2006-01-02"),
-		"time":       r.now.Format(orDefault(r.g.TimeFormat, "3:04 PM")),
+		"time":       r.now.Format(or(r.g.TimeFormat, "3:04 PM")),
 		"title":      st.title,
 		"doctitle":   r.docTitle(),
 		"sitepage":   strconv.Itoa(local + 1),
 		"sitepages":  strconv.Itoa(st.pages),
 	}
 	for _, rep := range o.Replace {
-		v[strings.ToLower(rep.Name)] = rep.Value
+		v[ascii.ToLower(rep.Name)] = rep.Value
 	}
 	return v
 }
@@ -101,13 +101,6 @@ func sections(hs []heading) []hfSection {
 	return out
 }
 
-func orDefault(s, def string) string {
-	if s == "" {
-		return def
-	}
-	return s
-}
-
 var varRE = regexp.MustCompile(`\[([A-Za-z0-9_]+)\]`)
 
 // substitute replaces [name] placeholders, case-insensitively.
@@ -116,7 +109,7 @@ func substitute(s string, vars map[string]string) string {
 		return s
 	}
 	return varRE.ReplaceAllStringFunc(s, func(m string) string {
-		if v, ok := vars[strings.ToLower(m[1:len(m)-1])]; ok {
+		if v, ok := vars[ascii.ToLower(m[1:len(m)-1])]; ok {
 			return v
 		}
 		return m
@@ -135,14 +128,14 @@ func (r *run) prepareHeaders() error {
 			return err
 		}
 		if st.o.opts.DefaultHeader {
-			needTop = math.Max(needTop, 20*mm)
+			needTop = max(needTop, 20*mm)
 		}
 	}
 	if r.g.MarginTop == "" {
-		r.mt = math.Max(r.mt, needTop)
+		r.mt = max(r.mt, needTop)
 	}
 	if r.g.MarginBottom == "" {
-		r.mb = math.Max(r.mb, needBottom)
+		r.mb = max(r.mb, needBottom)
 	}
 	return nil
 }
@@ -165,10 +158,10 @@ func (r *run) prepareObjectHF(st *objState, needTop, needBottom *float64) error 
 		}
 		if header {
 			st.header = hs
-			*needTop = math.Max(*needTop, height)
+			*needTop = max(*needTop, height)
 		} else {
 			st.footer = hs
-			*needBottom = math.Max(*needBottom, height)
+			*needBottom = max(*needBottom, height)
 		}
 	}
 	return nil
@@ -183,7 +176,7 @@ func (r *run) prepareHF(st *objState, hf *headerFooter, header bool) (hs *hfStat
 			return nil, 0, err
 		}
 	} else {
-		f := r.fonts.Match([]string{or(hf.FontName, "Arial")}, false, false)
+		f := r.fonts.Match([]string{or(hf.FontName, "Arial")}, 400, false)
 		height = (f.Ascent() + f.Descent()) * or(hf.FontSize, 12) / 1000
 	}
 	height += hf.Spacing * mm
@@ -194,7 +187,7 @@ func (r *run) prepareHF(st *objState, hf *headerFooter, header bool) (hs *hfStat
 // points, laid out with sample values for the variables.
 func (r *run) loadHF(st *objState, hs *hfState) (float64, error) {
 	o, hf := &st.o.opts, hs.hf
-	ld, err := newLoader(r.ctx, o, r.logf)
+	ld, err := newLoader(r.ctx, o, &r.transports)
 	if err != nil {
 		return 0, err
 	}
@@ -228,7 +221,7 @@ func (r *run) layoutHF(st *objState, hs *hfState, vars map[string]string) (res *
 			return true
 		}
 		for _, cls := range n.Classes() {
-			if v, ok := vars[strings.ToLower(cls)]; ok {
+			if v, ok := vars[ascii.ToLower(cls)]; ok {
 				for _, ch := range n.Children() {
 					n.RemoveChild(ch)
 				}
@@ -311,7 +304,7 @@ func (r *run) paintTextHF(pg *pdf.Page, hs *hfState, vars map[string]string, edg
 	hf := hs.hf
 	cw := r.pw - r.ml - r.mr
 	size := or(hf.FontSize, 12)
-	f := r.fonts.Match([]string{or(hf.FontName, "Arial")}, false, false)
+	f := r.fonts.Match([]string{or(hf.FontName, "Arial")}, 400, false)
 	asc, desc := f.Ascent()*size/1000, f.Descent()*size/1000
 	base := edge - desc
 	if !hs.header {
