@@ -37,9 +37,12 @@ if err := doc.WriteFile("report.pdf"); err != nil {
 One-liners for the simple cases:
 
 ```go
-pdf, err := html2pdf.FromHTML("<h1>Hello</h1>")
-pdf, err := html2pdf.FromURL("invoice.html")
+pdf, err := html2pdf.FromHTML(ctx, "<h1>Hello</h1>")
+pdf, err := html2pdf.FromURL(ctx, "invoice.html", html2pdf.PageSize("Letter"))
 ```
+
+They take the options of `New`: global options, and page options for the
+one page.
 
 ## Options
 
@@ -63,7 +66,21 @@ default are spelled as their negative flag (`NoBackground` for
 Repeatable flags (`CustomHeader`, `Post`, `Replace`, `Allow`, …)
 add to the list each time they are given. Lengths are strings in
 wkhtmltopdf's `unitreal` syntax (`"10mm"`, `"1in"`, bare numbers are
-millimetres).
+millimeters).
+
+Options are checked when they are given. An invalid value (an unknown page
+size, a negative limit, a header with a line break, …) is recorded with an
+error wrapping `ErrInvalidOption` that names the option; `Document.Err`
+reports these errors, along with font files `AddFont` could not load, and
+converting the document fails with them before doing any work.
+
+`Logger(l)` sends the conversion's messages to a `*slog.Logger`; without it
+they are discarded. Progress is logged at `slog.LevelInfo` with wkhtmltopdf's
+text ("Loading pages (1/3)"), and documents, resources and fonts that fail
+to load while the conversion carries on at `slog.LevelWarn`. Messages are
+constant: the URL concerned is in the `url.full` attribute and the error in
+`exception.message`. Errors that stop the conversion are returned, not
+logged.
 
 ## How it maps to wkhtmltopdf
 
@@ -75,7 +92,7 @@ millimetres).
 | `cover <input>` | `AddCover(input, …)` / `AddCoverHTML(html, …)` |
 | `toc` | `AddTOC(…)` with `TOCOption`s and `PageOption`s |
 | `--header-*`, `--footer-*` | `HeaderLeft`, `FooterCenter`, `HeaderLine`, … |
-| `<output file>` | `Write`, `WriteContext`, `WriteFile`, `WriteFileContext`, `Bytes` |
+| `<output file>` | `Write`, `WriteContext`, `WriteFile`, `WriteFileContext`, `Bytes`, `BytesContext` |
 
 Behaviour carried over from wkhtmltopdf:
 
@@ -89,9 +106,13 @@ Behaviour carried over from wkhtmltopdf:
   the default TOC style sheet.
 - Internal (`#anchor`) and external links, `--page-offset`, covers without
   header/footer, `--exclude-from-outline`.
-- Loading over HTTP(S) with custom headers, basic
-  auth, POST fields and files, proxy, client certificates, and
-  `--load-error-handling` / `--load-media-error-handling`.
+- Loading over HTTP(S) with custom headers, basic auth (`HTTPUsername`,
+  `HTTPPassword`), POST fields and files, proxy, client certificates, and
+  `--load-error-handling` / `--load-media-error-handling`
+  (`LoadErrorHandling(html2pdf.LoadIgnore)`, with `LoadAbort`, `LoadIgnore`
+  or `LoadSkip`). A document that fails to load reports an `*HTTPError`
+  (with its status code), `ErrLocalFileBlocked`, `ErrBlockedAddress` or
+  `ErrResourceTooLarge` through `errors.As` and `errors.Is`.
 - Local file access is blocked by default exactly as in 0.12.6: a local
   document cannot read other local files (images, style sheets) unless
   `EnableLocalFileAccess` or `Allow` says so.
@@ -305,8 +326,8 @@ instead of the file name. `XMPMetadata(true)` also writes them as an XMP
 metadata stream. It is off by default to keep small documents small (it adds
 about 1 KB) and is always on for PDF/A.
 
-`PDFA("2b")` (or `"3b"`) produces a document that claims PDF/A-2b (or
-PDF/A-3b) conformance, for archiving: PDF 1.7 with XMP metadata including the
+`PDFA(html2pdf.PDFA2b)` (or `PDFA3b`) produces a document that claims
+PDF/A-2b (or PDF/A-3b) conformance, for archiving: PDF 1.7 with XMP metadata including the
 PDF/A identification, an embedded sRGB ICC output intent (a profile generated
 by the library), only embedded fonts and the Print flag on every link.
 PDF/A-1 is not offered because it forbids the transparency that opacity,
@@ -337,7 +358,7 @@ PDFKit reads the metadata.
 standard security handler (none of them exists in wkhtmltopdf):
 
 ```go
-pdf, err := html2pdf.FromHTML(html,
+pdf, err := html2pdf.FromHTML(ctx, html,
     html2pdf.UserPassword("open sesame"),        // needed to open the file
     html2pdf.OwnerPassword("admin secret"),      // opens it without restrictions
     html2pdf.Permissions(html2pdf.PermitPrint|html2pdf.PermitAccessibility))
@@ -346,7 +367,7 @@ pdf, err := html2pdf.FromHTML(html,
 - **Cipher.** AES-256 (security handler revision 6 of ISO 32000-2, with the
   SHA-256/384/512 password hash, a random file key and a random IV for every
   string and stream) is the default; the file is written as PDF 1.7 with
-  Adobe extension level 8. `EncryptionCipher(html2pdf.AES128)` selects
+  Adobe extension level 8. `EncryptionCipher(html2pdf.CipherAES128)` selects
   AES-128 (revision 4, PDF 1.6) for older viewers. RC4 is not offered. Every
   string and stream is encrypted, including the XMP metadata
   (`/EncryptMetadata true`), the outline, link URIs and form field values;
@@ -361,7 +382,7 @@ pdf, err := html2pdf.FromHTML(html,
   normalised (NFC) form. **Use ASCII passwords** where Apple's Preview and
   PDFKit will open the file: they reject non-ASCII AES-256 passwords that
   Apache PDFBox accepts. AES-128 passwords are limited to 32 characters of
-  PDFDocEncoding (roughly Latin-1); others are an error.
+  PDFDocEncoding (roughly Latin-1); others are an invalid option.
 - **Permissions are advisory.** `PermitPrint`, `PermitPrintHighQuality`,
   `PermitModify`, `PermitCopy`, `PermitAnnotate`, `PermitFillForms`,
   `PermitAccessibility` and `PermitAssemble` (default `PermitAll`) are flags
@@ -474,15 +495,21 @@ compact, the same documents are 456 KiB (181 KiB compact untagged) and
 
 The defaults suit converting your own documents. A service that converts HTML
 or URLs supplied by others should also restrict what a document can make the
-converter fetch. These page options have no wkhtmltopdf equivalent:
+converter fetch. These options have no wkhtmltopdf equivalent.
+`BlockPrivateNetworks`, `MaxResourceSize` and `HTTPTransport` are global
+options, so no object of a document can loosen the policy; `Timeout` and
+`FileSystem` are page options:
 
 - `BlockPrivateNetworks(true)` refuses connections to loopback, private
   (RFC 1918, RFC 6598, IPv6 ULA), link-local (including the cloud metadata
-  address 169.254.169.254) and unspecified addresses. It checks the resolved
+  address 169.254.169.254), unspecified, multicast and other special-purpose
+  addresses, judging NAT64, 6to4 and IPv4-mapped addresses by the IPv4
+  address they embed; a refused connection fails with `ErrBlockedAddress`. It checks the resolved
   address of every connection, redirects included, so DNS rebinding cannot get
   past it. Through a proxy, the proxy resolves host names, so only `localhost`
   and private IP literals are refused; enforce the policy in the proxy too.
-- `Timeout(d)` limits each HTTP request (default 30s; `0` disables it). Use
+- `Timeout(d)` limits each HTTP request (default 30s; `0` restores the
+  default and a negative duration disables the limit). Use
   `WriteContext` with a deadline to bound the whole conversion.
 - `MaxResourceSize(n)` caps the size of each document, image or style sheet
   (default 256 MiB); larger ones fail with `ErrResourceTooLarge` instead of
@@ -567,6 +594,7 @@ real documents need; lower them to bound memory more tightly.
 | `MaxBoxes` | 2,000,000 | layout boxes (about one per element and run of text) per document; memory grows by roughly 1–4 KB per box |
 | `MaxImagePixels` | 50 million | pixels of one raster image; larger images are left out like broken images |
 | `MaxTotalImagePixels` | 1 billion | pixels of all raster images decoded for the PDF |
+| `MaxTotalResourceSize` | 1 GiB | bytes read for all documents and resources, from the network and files; responses served from a `ResourceCache` read nothing and do not count |
 
 Other bounds are fixed and, like browsers, clamp rather than fail: elements
 nest at most 512 deep (deeper ones become siblings), `@media` blocks 32
@@ -586,8 +614,8 @@ A conversion fetches each URL once, but the next conversion fetches it all
 over again and decodes every web font again. A long-running service whose
 documents share third-party resources (an invoice logo, icons, web fonts)
 can keep them in memory with a `Cache`: create it once, with the most memory
-it may hold, and give it to every document with `ResourceCache`. It is safe
-for any number of concurrent conversions.
+it may hold, and give it to every document with the global option
+`ResourceCache`. It is safe for any number of concurrent conversions.
 
 ```go
 // At start-up: up to 64 MiB, shared by every conversion.
@@ -638,7 +666,7 @@ redirect costs no request at all.
 
 **Who sees a cached response:** responses are partitioned by a hash of
 everything that can change them or who may see them: basic
-authentication (`Username`, `Password`), custom headers when
+authentication (`HTTPUsername`, `HTTPPassword`), custom headers when
 `CustomHeaderPropagation` sends them to sub-resources, `Proxy`,
 `BypassProxyFor`, the client certificate options (by path), the identity of
 the `HTTPTransport`, and `BlockPrivateNetworks`. A conversion only sees the
@@ -649,7 +677,9 @@ Conversions with an `HTTPTransport` that is not a pointer fetch without the
 cache.
 `MaxResourceSize`, `LoadErrorHandling`, `LoadMediaErrorHandling`, `NoImages`,
 the image pixel limits and the warnings logged behave exactly as without the
-cache, and the PDF is byte-for-byte the same.
+cache, and the PDF is byte-for-byte the same. `MaxTotalResourceSize` counts
+the bytes a conversion reads, so cache hits do not count against it, and a
+failure it causes is never remembered for other conversions.
 
 **Freshness:** responses with `Cache-Control: no-store` or `Vary: *` are not
 stored, nor are `Cache-Control: private` ones when credentials (basic
@@ -676,9 +706,12 @@ absolute URL, without fragment) with `data` instead of fetching it, so a
 deployment can ship the fonts its templates use and never depend on the font
 host. The font gets the family and style its `@font-face` rule declares, just
 as if it had been fetched, and with a `ResourceCache` it is decoded once for
-all conversions. This differs from `AddFont(path)`, which adds a font file to
-the document under its own family name for any `font-family` to use but does
-not stop a page's `@font-face` rules from fetching their sources.
+all conversions. A `url` that is not absolute, or `data` that does not start
+like a font file, is an invalid option; the font is decoded only when a
+document uses it. This differs from `AddFont(path)`, which reads a font file
+when it is called (a file it cannot load is reported by `Document.Err`) and
+adds it under its own family name for any `font-family` to use, but does not
+stop a page's `@font-face` rules from fetching their sources.
 
 ```go
 //go:embed fonts/lato-regular.woff2
