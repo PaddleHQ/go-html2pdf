@@ -164,7 +164,7 @@ func TestLinksAnchorsHeadings(t *testing.T) {
 			anchors++
 		case IHeading:
 			heading++
-			assert.EqualValues(t, 2, it.Level, "heading level")
+			assert.Equal(t, 2, it.Level, "heading level")
 			assert.Equal(t, "Title here", it.Text, "heading text")
 		}
 	}
