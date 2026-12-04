@@ -145,7 +145,10 @@ func render(t *testing.T, d *Document) []byte {
 func TestNumberFormatting(t *testing.T) {
 	for v, want := range map[float64]string{
 		0: "0", 1: "1", -1: "-1", 0.5: "0.5", 1.0004: "1", -0.0004: "0", 1e-9: "0", 123456789: "123456789",
-		1e15: "1000000000000000", 0.1 + 0.2: "0.3", 2.0006: "2.001", -12.340: "-12.34", math.NaN(): "0", math.Inf(1): "0", 100: "100",
+		0.1 + 0.2: "0.3", 2.0006: "2.001", -12.340: "-12.34", math.NaN(): "0", 100: "100",
+		// ISO 32000-1 Annex C bounds numbers to ±(2^31−1), and PDF/A enforces it.
+		1e15: "2147483647", -1e30: "-2147483647", math.Inf(1): "2147483647", math.Inf(-1): "-2147483647",
+		2147483646.5: "2147483646.5",
 	} {
 		assert.Equal(t, want, num(v), "num(%v)", v)
 	}
