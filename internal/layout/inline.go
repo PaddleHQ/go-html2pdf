@@ -1249,7 +1249,7 @@ func (ls *lineSet) textItem(f *frag, text string, endRun, b float64, m lineMetri
 		Kern: kerned(st, f.face, f.level), Tag: f.box.tag,
 	})
 	if c.cfg.Tagged && f.level&1 == 1 {
-		c.items[len(c.items)-1].Level = 1 // right-to-left, in visual order
+		c.items[len(c.items)-1].RTL = true
 	}
 	if st.Deco != 0 {
 		ls.decorations(f, col, endRun, b)

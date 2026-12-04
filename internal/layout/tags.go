@@ -4,7 +4,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 	"github.com/PaddleHQ/go-html2pdf/internal/dom"
+	"github.com/PaddleHQ/go-html2pdf/internal/pdf"
 )
 
 // Logical structure for tagged PDF.
@@ -16,7 +18,7 @@ import (
 // around; the Tags keep document order, and the painter opens and closes
 // marked-content sequences as the owner of consecutive items changes.
 //
-// Content inside an element is owned by a group Tag (Type "") among the
+// Content inside an element is owned by a group Tag (pdf.StructGroup) among the
 // element's kids, so that it keeps its place relative to the element's
 // child elements: in <p>a <a href=x>b</a> c</p>, "a" and "c" belong to two
 // groups before and after the Link. Groups are not written to the PDF;
@@ -32,8 +34,8 @@ const TagArtifact int32 = -1
 // Tag is a structure element. Result.Tags[0] is unused, so that a Tag
 // index is never 0.
 type Tag struct {
-	Type   string // standard structure type such as P, H1, Table, Link; "" for a group
-	Parent int32  // enclosing Tag, 0 for the top level
+	Type   pdf.StructType // standard structure type such as P, H1, Table, Link, or a group
+	Parent int32          // enclosing Tag, 0 for the top level
 	// Alt is the alternate description: /Alt of a Figure, the /Contents
 	// of a Link's annotations, the /TU of a Form field.
 	Alt string
@@ -41,7 +43,7 @@ type Tag struct {
 	// parent's language. On a group it is the language of the root
 	// element, which the caller compares with the document's.
 	Lang             string
-	Scope            string // TH: Row, Column or "" (not derivable)
+	Scope            pdf.TableScope // TH: ScopeNone when not derivable
 	RowSpan, ColSpan int
 }
 
@@ -75,7 +77,7 @@ func (w *tagWalker) add(t Tag) int32 {
 	w.tags = append(w.tags, t)
 	w.group = append(w.group, 0)
 	id := int32(len(w.tags) - 1)
-	if t.Type != "" {
+	if t.Type != pdf.StructGroup {
 		w.group[t.Parent] = 0 // content after this element starts a new group
 	}
 	return id
@@ -91,9 +93,9 @@ func (w *tagWalker) content(parent int32) int32 {
 	return g
 }
 
-func (w *tagWalker) typeOf(id int32) string { return w.tags[id].Type }
+func (w *tagWalker) typeOf(id int32) pdf.StructType { return w.tags[id].Type }
 
-func (w *tagWalker) walk(b *Box, pb *Box, parent int32, ptype string, fl tagFlags) {
+func (w *tagWalker) walk(b *Box, pb *Box, parent int32, ptype pdf.StructType, fl tagFlags) {
 	if w.c.tick() {
 		return
 	}
@@ -104,7 +106,7 @@ func (w *tagWalker) walk(b *Box, pb *Box, parent int32, ptype string, fl tagFlag
 		b.tag = parent
 	case b.Kind == KText:
 		b.tag = parent
-		if !isSpace(b.Text) { // white space alone is never drawn
+		if !ascii.IsAllSpace(b.Text) { // white space alone is never drawn
 			b.tag = w.content(parent)
 		}
 	case b.Node == nil:
@@ -119,7 +121,7 @@ func (w *tagWalker) walk(b *Box, pb *Box, parent int32, ptype string, fl tagFlag
 
 // element gives an element box its Tag (or none) and returns the Tag and
 // type its children go under.
-func (w *tagWalker) element(b, pb *Box, parent int32, ptype string, fl *tagFlags) (kidsTag int32, kidsType string) {
+func (w *tagWalker) element(b, pb *Box, parent int32, ptype pdf.StructType, fl *tagFlags) (kidsTag int32, kidsType pdf.StructType) {
 	if strings.EqualFold(tagAttr(b.Node, "aria-hidden"), "true") {
 		fl.artifact = true
 		b.tag = TagArtifact
@@ -131,27 +133,27 @@ func (w *tagWalker) element(b, pb *Box, parent int32, ptype string, fl *tagFlags
 		b.tag = TagArtifact
 		return parent, ptype
 	}
-	if t.Type == "Code" {
+	if t.Type == pdf.StructCode {
 		fl.code = true
 	}
 	applyLang(b, fl, &t)
-	if t.Type == "" && t.Lang == "" {
+	if t.Type == pdf.StructGroup && t.Lang == "" {
 		b.tag = parent // no element of its own: its content goes to the parent's
 		return parent, ptype
 	}
 	id := w.add(t)
 	b.tag = id
-	if t.Type == "TR" && pb != nil {
+	if t.Type == pdf.StructTR && pb != nil {
 		w.markFirstRow(b, pb, id)
 	}
-	if t.Type == "LI" {
+	if t.Type == pdf.StructLI {
 		// the marker is the Lbl, the content goes into the LBody
-		if b.MarkerKind == 1 {
-			b.lbl = w.add(Tag{Type: "Lbl", Parent: id})
+		if b.MarkerKind == markerText {
+			b.lbl = w.add(Tag{Type: pdf.StructLbl, Parent: id})
 		}
-		body := w.add(Tag{Type: "LBody", Parent: id})
+		body := w.add(Tag{Type: pdf.StructLBody, Parent: id})
 		b.tag = body
-		return body, "LBody"
+		return body, pdf.StructLBody
 	}
 	return id, t.Type
 }
@@ -161,7 +163,7 @@ func tagAttr(n *dom.Node, k string) string { return strings.TrimSpace(n.Attr(k))
 
 // roleType sets t.Type from the element's ARIA role, or else from its tag;
 // it sets fl.artifact for a decorative image.
-func (w *tagWalker) roleType(b, pb *Box, ptype string, fl *tagFlags, t *Tag) {
+func (w *tagWalker) roleType(b, pb *Box, ptype pdf.StructType, fl *tagFlags, t *Tag) {
 	n := b.Node
 	role := strings.ToLower(tagAttr(n, "role"))
 	presentation := role == "presentation" || role == "none"
@@ -174,13 +176,18 @@ func (w *tagWalker) roleType(b, pb *Box, ptype string, fl *tagFlags, t *Tag) {
 			fl.layout = true
 		}
 	case role == "heading":
-		t.Type = "H" + strconv.Itoa(headingLevel(tagAttr(n, "aria-level")))
+		t.Type = headingTypes[headingLevel(tagAttr(n, "aria-level"))]
 	case role == "img":
-		t.Type, t.Alt = structFigure, or(tagAttr(n, "aria-label"), tagAttr(n, "title"))
+		t.Type, t.Alt = pdf.StructFigure, or(tagAttr(n, "aria-label"), tagAttr(n, "title"))
 		fl.flat = true
 	default:
 		t.Type = w.standardType(b, pb, ptype, fl, t)
 	}
+}
+
+// headingTypes are the structure types of the heading levels.
+var headingTypes = [...]pdf.StructType{
+	1: pdf.StructH1, 2: pdf.StructH2, 3: pdf.StructH3, 4: pdf.StructH4, 5: pdf.StructH5, 6: pdf.StructH6,
 }
 
 // headingLevel parses aria-level, defaulting to 2.
@@ -197,7 +204,7 @@ func headingLevel(v string) int {
 func applyLang(b *Box, fl *tagFlags, t *Tag) {
 	lang := tagAttr(b.Node, "lang")
 	if b.Node.Tag == elemHTML {
-		t.Type, t.Lang = "", lang // the caller compares it with the document's
+		t.Type, t.Lang = pdf.StructGroup, lang // the caller compares it with the document's
 		fl.lang = lang
 		return
 	}
@@ -205,10 +212,10 @@ func applyLang(b *Box, fl *tagFlags, t *Tag) {
 		return
 	}
 	t.Lang, fl.lang = lang, lang
-	if t.Type == "" {
-		t.Type = structDiv
+	if t.Type == pdf.StructGroup {
+		t.Type = pdf.StructDiv
 		if b.inlineLevel() {
-			t.Type = "Span"
+			t.Type = pdf.StructSpan
 		}
 	}
 }
@@ -231,79 +238,79 @@ func or(a, b string) string {
 	return b
 }
 
-// standardType returns the structure type of an element by its tag, or ""
-// for an element without one, and fills in its attributes.
-func (w *tagWalker) standardType(b, pb *Box, ptype string, fl *tagFlags, t *Tag) string {
+// standardType returns the structure type of an element by its tag, or
+// pdf.StructGroup for an element without one, and fills in its attributes.
+func (w *tagWalker) standardType(b, pb *Box, ptype pdf.StructType, fl *tagFlags, t *Tag) pdf.StructType {
 	n := b.Node
 	if typ, ok := tagTypes[n.Tag]; ok {
 		return typ
 	}
 	switch n.Tag {
 	case "li":
-		if ptype == "L" {
-			return "LI"
+		if ptype == pdf.StructL {
+			return pdf.StructLI
 		}
-		return structDiv
+		return pdf.StructDiv
 	case elemTable:
 		fl.layout = false // a nested table has its own structure
-		return "Table"
+		return pdf.StructTable
 	case "thead", "tbody", "tfoot", "tr", "th", "td":
 		return w.tablePartType(b, pb, fl, t)
-	case "a":
+	case elemA:
 		return linkType(n, t)
 	case elemImg, elemSVG:
 		return imageType(b, fl, t)
 	case "figure":
 		t.Alt = tagAttr(n, "aria-label")
-		return structFigure
+		return pdf.StructFigure
 	}
 	return contentType(b, fl, t)
 }
 
 // tagTypes holds the structure types of the elements whose type depends
-// on nothing but their tag; "" for an element without one.
-var tagTypes = map[string]string{
-	elemHTML: "", elemBody: "", "br": "", elemWbr: "",
-	"h1": "H1", "h2": "H2", "h3": "H3", "h4": "H4", "h5": "H5", "h6": "H6",
-	"p":  "P",
-	"ul": "L", "ol": "L", "menu": "L", "dir": "L",
-	"caption": "Caption", "figcaption": "Caption",
-	"blockquote": "BlockQuote",
-	"q":          "Quote",
-	"section":    "Sect",
-	"article":    "Art",
+// on nothing but their tag; pdf.StructGroup for an element without one.
+var tagTypes = map[string]pdf.StructType{
+	elemHTML: pdf.StructGroup, elemBody: pdf.StructGroup, elemBr: pdf.StructGroup, elemWbr: pdf.StructGroup,
+	"h1": pdf.StructH1, "h2": pdf.StructH2, "h3": pdf.StructH3, "h4": pdf.StructH4, "h5": pdf.StructH5, "h6": pdf.StructH6,
+	"p":  pdf.StructP,
+	"ul": pdf.StructL, "ol": pdf.StructL, "menu": pdf.StructL, "dir": pdf.StructL,
+	"caption": pdf.StructCaption, "figcaption": pdf.StructCaption,
+	"blockquote": pdf.StructBlockQuote,
+	"q":          pdf.StructQuote,
+	"section":    pdf.StructSect,
+	"article":    pdf.StructArt,
 }
 
 // contentType is standardType for code, form controls and other elements.
-func contentType(b *Box, fl *tagFlags, t *Tag) string {
+func contentType(b *Box, fl *tagFlags, t *Tag) pdf.StructType {
 	n := b.Node
 	switch n.Tag {
 	case "pre", "code", "kbd", "samp":
 		if fl.code {
-			return ""
+			return pdf.StructGroup
 		}
-		return "Code"
+		return pdf.StructCode
 	case elemInput, elemSelect, elemTextarea, elemButton:
 		if b.Field != nil {
 			t.Alt = or(or(tagAttr(n, "aria-label"), tagAttr(n, "title")), tagAttr(n, "name"))
-			return "Form"
+			return pdf.StructForm
 		}
-		return ""
+		return pdf.StructGroup
 	}
 	if b.Kind == KBlock && !b.inlineLevel() {
-		return structDiv // nav, aside, header, footer, main, div and other blocks
+		return pdf.StructDiv // nav, aside, header, footer, main, div and other blocks
 	}
-	return ""
+	return pdf.StructGroup
 }
 
 // tablePartType is standardType for a row group, row or cell.
-func (w *tagWalker) tablePartType(b, pb *Box, fl *tagFlags, t *Tag) string {
+func (w *tagWalker) tablePartType(b, pb *Box, fl *tagFlags, t *Tag) pdf.StructType {
 	tag := b.Node.Tag
 	if fl.layout {
 		if tag == "th" || tag == "td" {
-			return structDiv
+			return pdf.StructDiv
 		}
-		return ""
+		return pdf.StructGroup
 	}
 	if typ, ok := rowTypes[tag]; ok {
 		return typ
@@ -312,33 +319,33 @@ func (w *tagWalker) tablePartType(b, pb *Box, fl *tagFlags, t *Tag) string {
 }
 
 // rowTypes holds the structure types of row groups and rows.
-var rowTypes = map[string]string{"thead": "THead", "tbody": "TBody", "tfoot": "TFoot", "tr": "TR"}
+var rowTypes = map[string]pdf.StructType{"thead": pdf.StructTHead, "tbody": pdf.StructTBody, "tfoot": pdf.StructTFoot, "tr": pdf.StructTR}
 
 // cellType is standardType for a table cell outside a layout table.
-func (w *tagWalker) cellType(b, pb *Box, t *Tag) string {
+func (w *tagWalker) cellType(b, pb *Box, t *Tag) pdf.StructType {
 	tag := b.Node.Tag
 	t.RowSpan, t.ColSpan = span(b, "rowspan", maxRowspan), span(b, "colspan", maxColspan)
 	if t.RowSpan == 1 && t.ColSpan == 1 {
 		t.RowSpan, t.ColSpan = 0, 0
 	}
 	if tag == "td" {
-		return "TD"
+		return pdf.StructTD
 	}
 	switch strings.ToLower(tagAttr(b.Node, "scope")) {
 	case "col", "colgroup":
-		t.Scope = scopeColumn
+		t.Scope = pdf.ScopeColumn
 	case "row", "rowgroup":
-		t.Scope = scopeRow
+		t.Scope = pdf.ScopeRow
 	default:
 		t.Scope = w.thScope(b, pb, t.Parent)
 	}
-	return "TH"
+	return pdf.StructTH
 }
 
 // linkType is standardType for an <a> element.
-func linkType(n *dom.Node, t *Tag) string {
+func linkType(n *dom.Node, t *Tag) pdf.StructType {
 	if !n.HasAttr("href") {
-		return ""
+		return pdf.StructGroup
 	}
 	t.Alt = or(tagAttr(n, "aria-label"), tagAttr(n, "title"))
 	if t.Alt == "" {
@@ -350,18 +357,18 @@ func linkType(n *dom.Node, t *Tag) string {
 	if t.Alt == "" {
 		t.Alt = linkText(tagAttr(n, "href")) // a screen reader would read the URL
 	}
-	return "Link"
+	return pdf.StructLink
 }
 
 // imageType is standardType for an <img> or <svg> element.
-func imageType(b *Box, fl *tagFlags, t *Tag) string {
+func imageType(b *Box, fl *tagFlags, t *Tag) pdf.StructType {
 	if b.Kind != KImage {
-		return "" // a broken image shows its alt text, or nothing
+		return pdf.StructGroup // a broken image shows its alt text, or nothing
 	}
 	n := b.Node
 	if n.Tag == elemImg && n.HasAttr("alt") && tagAttr(n, "alt") == "" {
 		fl.artifact = true // decorative
-		return ""
+		return pdf.StructGroup
 	}
 	t.Alt = or(or(tagAttr(n, "alt"), tagAttr(n, "aria-label")), tagAttr(n, "title"))
 	if t.Alt == "" && n.Tag == elemSVG {
@@ -369,27 +376,27 @@ func imageType(b *Box, fl *tagFlags, t *Tag) string {
 			t.Alt = linkText(title.Text())
 		}
 	}
-	return structFigure
+	return pdf.StructFigure
 }
 
 // thScope derives the scope of a header cell without a scope attribute:
 // Column in a THead or in a first row made of header cells only, Row when
 // it starts a row.
-func (w *tagWalker) thScope(b, row *Box, tr int32) string {
-	if w.typeOf(tr) != "TR" || row == nil {
-		return ""
+func (w *tagWalker) thScope(b, row *Box, tr int32) pdf.TableScope {
+	if w.typeOf(tr) != pdf.StructTR || row == nil {
+		return pdf.ScopeNone
 	}
-	if w.typeOf(w.tags[tr].Parent) == "THead" {
-		return scopeColumn
+	if w.typeOf(w.tags[tr].Parent) == pdf.StructTHead {
+		return pdf.ScopeColumn
 	}
 	allTH, firstTH := rowHeaders(b, row)
 	switch {
 	case allTH && w.firstRow[tr]:
-		return scopeColumn
+		return pdf.ScopeColumn
 	case firstTH:
-		return scopeRow
+		return pdf.ScopeRow
 	}
-	return ""
+	return pdf.ScopeNone
 }
 
 // rowHeaders reports whether all the cells of row are header cells, and
@@ -411,7 +418,7 @@ func rowHeaders(b, row *Box) (allTH, firstTH bool) {
 }
 
 // linkText is the text of an element as an alternate description:
-// whitespace collapsed, at most 200 bytes.
+// white space collapsed, at most 200 bytes.
 func linkText(s string) string {
 	if len(s) > 4096 {
 		s = s[:4096]
