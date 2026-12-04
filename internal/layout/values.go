@@ -8,6 +8,7 @@
 package layout
 
 import (
+	"math"
 	"strings"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/css"
@@ -38,6 +39,10 @@ type Length struct {
 // lenCtx carries what is needed to resolve relative units.
 type lenCtx struct{ em, rem, vw, vh float64 }
 
+// maxLength is QtWebKit's largest length (intMaxForLength, a 28-bit int).
+// Longer lengths clamp to it, so that the sums layout makes stay finite.
+const maxLength = 0x7ffffff
+
 // parseLength parses a length or percentage (not keywords), including the
 // math functions calc(), min(), max() and clamp().
 func parseLength(s string, lc lenCtx) (Length, bool) {
@@ -48,8 +53,18 @@ func parseLength(s string, lc lenCtx) (Length, bool) {
 	return unitLength(f, unit, lc)
 }
 
-// unitLength resolves f in the given unit ("" is taken as px).
+// unitLength resolves f in the given unit ("" is taken as px), clamped to
+// ±maxLength.
 func unitLength(f float64, unit string, lc lenCtx) (Length, bool) {
+	l, ok := convertLength(f, unit, lc)
+	if !ok || math.IsNaN(l.V) {
+		return Length{}, false
+	}
+	l.V = max(-maxLength, min(l.V, maxLength))
+	return l, true
+}
+
+func convertLength(f float64, unit string, lc lenCtx) (Length, bool) {
 	switch unit {
 	case "px", "":
 		return Length{V: f}, true
