@@ -213,6 +213,17 @@ func TestParseBody(t *testing.T) {
 		{"image alias", `<image src=a>`, `body(img[src="a"])`},
 		{"svg image stays image", `<svg><image href=a /></svg><image src=b>`, `body(svg(image[href="a"]) img[src="b"])`},
 		{"unquoted value keeps its slash", `<svg><rect width=5/><circle/></svg>`, `body(svg(rect[width="5/"](circle)))`},
+		{
+			"html tag leaves unclosed svg", `<p>a<svg width=10><rect/><p>Hello</p><div>World</div>`,
+			`body(p("a" svg[width="10"](rect)) p("Hello") div("World"))`,
+		},
+		{"html tag leaves nested svg", `<svg><g><svg><b>x</b>`, `body(svg(g(svg)) b("x"))`},
+		{
+			"font leaves svg only with attributes", `<svg><font>a</font><font color=red>b`,
+			`body(svg(font("a")) font[color="red"]("b"))`,
+		},
+		{"foreignObject content stays", `<svg><foreignObject><p>x</p></foreignObject></svg>`, `body(svg(foreignobject(p("x"))))`},
+		{"html tag leaves math", `<math><mi>x<div>y`, `body(math(mi("x")) div("y"))`},
 		{"slash after quoted value self-closes", `<svg><rect width="5"/><circle/></svg>`, `body(svg(rect[width="5"] circle))`},
 	}
 	for _, tt := range tests {
