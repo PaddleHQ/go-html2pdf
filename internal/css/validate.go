@@ -21,8 +21,11 @@ func validLonghand(name, v string) bool {
 	if isWide(v) || strings.Contains(v, "var(") {
 		return true // var() is only checked once substituted
 	}
-	if lengthProps.Has(name) {
+	switch {
+	case lengthProps.Has(name):
 		return validLength(name, v)
+	case colorProps.Has(name):
+		return validColor(v)
 	}
 	if name == propFontWeight {
 		return validFontWeight(v)
@@ -51,6 +54,26 @@ func validFontWeight(v string) bool {
 		return n >= 100 && n <= 900 && n == float64(int(n)/100*100)
 	}
 	return isMathFunction(v) // checked once computed
+}
+
+// colorProps lists the longhands whose value is a color.
+var colorProps = ascii.Words(`color background-color border-top-color border-right-color border-bottom-color
+	border-left-color outline-color`)
+
+// colorKeywords are the color keywords QtWebKit accepts besides those
+// ParseColor resolves: currentColor, the CSS 2 system colors and its own.
+var colorKeywords = ascii.Words(`currentcolor activeborder activecaption appworkspace background buttonface
+	buttonhighlight buttonshadow buttontext captiontext graytext highlight highlighttext inactiveborder
+	inactivecaption inactivecaptiontext infobackground infotext menu menutext scrollbar threeddarkshadow
+	threedface threedhighlight threedlightshadow threedshadow window windowframe windowtext
+	-webkit-text -webkit-link -webkit-activelink -webkit-focus-ring-color`)
+
+// validColor reports whether v is a color.
+func validColor(v string) bool {
+	if _, ok := ParseColor(v); ok {
+		return true
+	}
+	return colorKeywords.Has(ascii.ToLower(v))
 }
 
 // validLength reports whether v is a valid value of the length longhand
