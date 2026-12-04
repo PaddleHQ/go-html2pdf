@@ -125,8 +125,10 @@ func (p *Page) addField(f *field, x, y, w, h float64) {
 
 // uniqueFieldName returns the first unused field<N> for an empty name, and
 // name with a numeric suffix if it is taken: fields sharing a fully qualified
-// name are one field to viewers.
+// name are one field to viewers. A partial name must not contain a period
+// (ISO 32000-1 §12.7.3.2), so periods become underscores.
 func (d *Document) uniqueFieldName(name string) string {
+	name = strings.ReplaceAll(name, ".", "_")
 	taken := func(s string) bool { return d.fieldNames[s] }
 	switch {
 	case name == "":
