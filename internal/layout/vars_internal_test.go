@@ -9,12 +9,15 @@ import (
 )
 
 // decls parses a declaration block the way the cascade does.
-func decls(s string) map[string]string {
-	m := map[string]string{}
-	for _, d := range css.ParseInline(s, "") {
-		m[d.Name] = d.Value
+func decls(s string) *css.Computed {
+	c := &css.Computed{Decls: map[string]string{}, Pending: map[string]string{}}
+	for _, d := range css.ParseDeclarations(s, "") {
+		c.Decls[d.Name] = d.Value
+		if d.Pending != "" {
+			c.Pending[d.Name] = d.Pending
+		}
 	}
-	return m
+	return c
 }
 
 func TestCustomEnv(t *testing.T) {
@@ -81,17 +84,17 @@ func TestVarSubstitutionInStyle(t *testing.T) {
 	assert.InDelta(t, 100, s.W.px(0), 0.01, "width")
 	assert.InDelta(t, 3, s.BorderW[left], 1e-9, "border width")
 	assert.Equal(t, blue, s.BorderC[left], "border color")
-	assert.EqualValues(t, "solid", s.BorderS[left], "border style")
+	assert.Equal(t, borderSolid, s.BorderS[left], "border style")
 	assert.InDelta(t, 7, s.Margin[top].V, 1e-9, "margin-top")
 	assert.InDelta(t, 2, s.Margin[right].V, 1e-9, "margin-right")
 	assert.InDelta(t, 1, s.Margin[bottom].V, 1e-9, "margin-bottom")
 	assert.True(t, s.Italic, "font italic")
-	assert.True(t, s.Bold, "font bold")
+	assert.Equal(t, 700, s.FontWeight(), "font bold")
 	assert.InDelta(t, 20, s.FontSize, 1e-9, "font size")
-	assert.Equal(t, LineHeight{1, 2}, s.LH, "line height")
+	assert.Equal(t, LineHeight{lhNumber, 2}, s.LH, "line height")
 	// Invalid at computed-value time: inherited properties inherit,
 	// others take their initial value.
-	assert.Equal(t, Color{0, 128.0 / 255, 0, 1}, s.Color, "color, want inherited green")
+	assert.Equal(t, Color{G: 128.0 / 255, A: 1}, s.Color, "color, want inherited green")
 	assert.Zero(t, s.BgColor.A, "background-color alpha, want initial transparent")
 	assert.Equal(t, [4]Length{}, s.Padding, "padding, want initial 0")
 }
