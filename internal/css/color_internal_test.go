@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestParseColor(t *testing.T) {
@@ -68,6 +69,36 @@ func TestParseColorFinite(t *testing.T) {
 		}
 		for _, v := range []float64{c.R, c.G, c.B, c.A} {
 			assert.False(t, math.IsNaN(v) || math.IsInf(v, 0), "ParseColor(%q) = %v", in, c)
+		}
+	}
+}
+
+// An invalid color declaration is dropped, so the valid one before it
+// stays in force, as in QtWebKit.
+func TestInvalidColorDropped(t *testing.T) {
+	tests := []struct{ in, want string }{
+		{"color: red; color: notacolor", "color:red"},
+		{"color: red; color: oklch(60% .2 30)", "color:red"},
+		{"color: red; color: color-mix(in srgb, red, blue)", "color:red"},
+		{"color: red; color: #12345", "color:red"},
+		{"background-color: red; background-color: 12px", "background-color:red"},
+		{"border-left-color: red; border-left-color: auto", "border-left-color:red"},
+		{"color: red; color: currentColor", "color:currentcolor"},
+		{"color: red; color: ButtonText", "color:buttontext"},
+		{"color: red; color: -webkit-link", "color:-webkit-link"},
+		{"color: red; color: rgba(0, 0, 0, .5)", "color:rgba(0, 0, 0, .5)"},
+		{"color: red; color: inherit", "color:inherit"},
+	}
+	for _, tt := range tests {
+		ds := ParseDeclarations(tt.in, "")
+		require.NotEmpty(t, ds, tt.in)
+		last := ds[len(ds)-1]
+		assert.Equal(t, tt.want, last.Name+":"+last.Value, tt.in)
+	}
+	got := ParseDeclarations("border: 1px solid red; border: 2px solid notacolor", "")
+	for _, d := range got {
+		if d.Name == "border-top-width" {
+			assert.Equal(t, "1px", d.Value, "an invalid color drops the whole border shorthand")
 		}
 	}
 }
