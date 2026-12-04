@@ -3,6 +3,8 @@ package css
 import (
 	"math"
 	"strings"
+
+	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 )
 
 // Media queries are evaluated as wkhtmltopdf 0.12.6 (QtWebKit) evaluates
@@ -41,10 +43,10 @@ func MatchMediaAttr(q string, o Options) bool {
 		return evalMediaList(qs, o)
 	}
 	media := mediaType(o)
-	for part := range strings.SplitSeq(lower(q), ",") {
+	for part := range strings.SplitSeq(ascii.ToLower(q), ",") {
 		part = strings.TrimLeft(part, " \t\n\r\f")
 		i := 0
-		for i < len(part) && (isDigit(part[i]) || part[i] == '-' || part[i] >= 'a' && part[i] <= 'z') {
+		for i < len(part) && (ascii.IsDigit(part[i]) || part[i] == '-' || part[i] >= 'a' && part[i] <= 'z') {
 			i++
 		}
 		if d := part[:i]; d == kwAll || d == media {
@@ -55,7 +57,7 @@ func MatchMediaAttr(q string, o Options) bool {
 }
 
 func mediaType(o Options) string {
-	if m := lower(o.Media); m != "" {
+	if m := ascii.ToLower(o.Media); m != "" {
 		return m
 	}
 	return "screen"
@@ -132,7 +134,7 @@ func isMediaDelim(t []token, i int, s string) bool {
 
 // parseMediaList parses a media query list; ok is false on a syntax error.
 func parseMediaList(q string) (qs []mediaQuery, ok bool) {
-	toks := trimMediaSpace(tokenizeMedia(lower(q)))
+	toks := trimMediaSpace(tokenizeMedia(ascii.ToLower(q)))
 	if len(toks) == 0 {
 		return nil, true
 	}
