@@ -1432,7 +1432,7 @@ func (r *run) paintPage(pg *pdf.Page, st *objState, local int, first bool) {
 	pg.Save()
 	pg.ClipRect(r.ml, r.mt, cw, ch)
 	if bg := st.res.Background; bg.A > 0 && !o.NoBackground {
-		pg.BeginArtifact("") // with TaggedPDF
+		pg.BeginArtifact(pdf.ArtifactPlain) // with TaggedPDF
 		pg.SetFillColor(bg.R, bg.G, bg.B)
 		pg.FillRect(r.ml, r.mt, cw, r.canvasHeight(st, local))
 		pg.EndMarked()
@@ -1532,7 +1532,7 @@ func (a *annotPainter) link(it *layout.Item, clip [4]float64) {
 		return
 	}
 	r, st, pg, o := a.r, a.st, a.pg, &a.st.o.opts
-	pg.SetAnnotTag(r.annotElem(st, it.Tag, "Link"))
+	pg.SetAnnotTag(r.annotElem(st, it.Tag, pdf.StructLink))
 	href := it.URL
 	if isSelfLink(href, st.url) {
 		href = href[len(st.url):]
@@ -1563,7 +1563,7 @@ func (a *annotPainter) field(it *layout.Item, clip [4]float64, i int) {
 		return
 	}
 	r, st, pg := a.r, a.st, a.pg
-	pg.SetAnnotTag(r.annotElem(st, it.Tag, "Form"))
+	pg.SetAnnotTag(r.annotElem(st, it.Tag, pdf.StructForm))
 	name := it.Name
 	if name == "" {
 		name = fmt.Sprintf("field%d_%d", st.first+a.local, i)

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -474,7 +475,7 @@ func TestTaggedPDFWarnings(t *testing.T) {
 		{`<p>x</p>`, []Option{TaggedPDF(false)}, nil},
 	} {
 		var log bytes.Buffer
-		d := goldenDoc(append([]Option{TaggedPDF(true), Logger(&log), LogLevel("warn")}, tt.opts...)...)
+		d := goldenDoc(append([]Option{TaggedPDF(true), Logger(textLogger(&log, slog.LevelWarn))}, tt.opts...)...)
 		d.AddHTML(tt.html)
 		_, err := d.Bytes()
 		require.NoError(t, err)
