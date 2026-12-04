@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 	"github.com/PaddleHQ/go-html2pdf/internal/dom"
 	"github.com/PaddleHQ/go-html2pdf/internal/pdf"
 )
@@ -37,7 +38,7 @@ func readDocMeta(doc *dom.Node) docMeta {
 	for _, n := range doc.FindAll("meta") {
 		v := clean(n.Attr("content"))
 		var dst *string
-		switch strings.ToLower(strings.TrimSpace(n.Attr("name"))) {
+		switch ascii.ToLower(strings.TrimSpace(n.Attr("name"))) {
 		case "author":
 			dst = &m.author
 		case "description":
