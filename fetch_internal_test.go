@@ -113,7 +113,7 @@ func TestBlockPrivateNetworks(t *testing.T) {
 	assert.Contains(t, texts(render(t, d).objs[0], 0), "internal secret", "guard off: redirect not followed")
 
 	// A sub-resource on a private address is not loaded either.
-	d = New(BlockPrivateNetworks(true), LoadMediaErrorHandling("abort"))
+	d = New(BlockPrivateNetworks(true), LoadMediaErrorHandling(LoadAbort))
 	d.AddHTML(`<img src="` + target.URL + `/i.png">`)
 	_, err := d.Bytes()
 	assert.ErrorIs(t, err, ErrBlockedAddress, "sub-resource")
