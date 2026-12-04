@@ -130,3 +130,4 @@ func TestTransportsAreShared(t *testing.T) {
 	require.NoError(t, a.fetch(srv.URL+"/a", true).err)
 	assert.Equal(t, int32(2), conns.Load(), "connections after close")
 }
+
