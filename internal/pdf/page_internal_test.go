@@ -18,7 +18,8 @@ func TestLineCapAndJoin(t *testing.T) {
 	p.SetLineJoin(JoinRound)
 	p.SetLineJoin(LineJoin(7))
 	pp := parsePDF(t, render(t, d))
-	got := string(pp.data(t, refOf(t, pp.one(t, "/Type /Page ").dict, "/Contents")))
+	_, page := pp.one(t, "/Type /Page ")
+	got := string(pp.data(t, refOf(t, page.dict, "/Contents")))
 	assert.Equal(t, "1 0 0 -1 0 100 cm\n1 J\n2 J\n0 J\n2 j\n1 j\n0 j\n", got)
 }
 

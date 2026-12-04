@@ -45,7 +45,7 @@ func interpretText(t *testing.T, content string, faces map[string]*font.Face) []
 		stack      []textGState
 		inText     bool
 		placed     bool // Tm or Td since the last show
-		tm, tlm    matrix
+		tm, tlm    Matrix
 		operands   []string
 		arrayDepth int
 	)
@@ -108,7 +108,7 @@ func interpretText(t *testing.T, content string, faces map[string]*font.Face) []
 		switch op {
 		case "BT":
 			require.False(t, inText, "nested BT")
-			inText, placed, tm, tlm = true, false, identity, identity
+			inText, placed, tm, tlm = true, false, Identity, Identity
 		case "ET":
 			inText = false
 		case "q":
@@ -126,11 +126,11 @@ func interpretText(t *testing.T, content string, faces map[string]*font.Face) []
 			gs.fill = strings.Join(append(operands, op), " ")
 		case "Tm":
 			require.True(t, inText, "Tm outside a text object")
-			tm = matrix{f(0), f(1), f(2), f(3), f(4), f(5)}
+			tm = Matrix{f(0), f(1), f(2), f(3), f(4), f(5)}
 			tlm, placed = tm, true
 		case "Td":
 			require.True(t, inText, "Td outside a text object")
-			tm = matrix{1, 0, 0, 1, f(0), f(1)}.mul(tlm)
+			tm = Matrix{1, 0, 0, 1, f(0), f(1)}.Mul(tlm)
 			tlm, placed = tm, true
 		case "Tj":
 			show(decodeString(t, operands[0]), advance(operands[0]))
@@ -305,7 +305,7 @@ func kernFixture(t *testing.T) *font.Face {
 	t.Helper()
 	c := font.NewEmptyCollection()
 	require.NoError(t, c.AddFile(filepath.Join("..", "font", "testdata", "synth-kern.otf")))
-	f := c.Match([]string{"Synth Kern"}, false, false)
+	f := c.Match([]string{"Synth Kern"}, 400, false)
 	require.False(t, f.IsStandard(), "synth-kern.otf did not load with kerning")
 	require.InDelta(t, -50, f.Kern(f.GlyphID('A'), f.GlyphID('B')), 1e-9, "synth-kern.otf did not load with kerning")
 	return f
