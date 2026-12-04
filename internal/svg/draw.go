@@ -1,6 +1,7 @@
 package svg
 
 import (
+	"encoding/binary"
 	"math"
 	"slices"
 
@@ -23,10 +24,12 @@ type lineState struct {
 // precision however small the SVG's user units are and avoids a matrix
 // operator per element.
 type drawer struct {
-	doc   *pdf.Document
-	pg    *pdf.Page
-	line  lineState
-	stack []lineState
+	doc      *pdf.Document
+	pg       *pdf.Page
+	line     lineState
+	stack    []lineState
+	shadings map[string]*pdf.Shading // keyed by geometry and stops; see shading
+	key      []byte
 }
 
 func (d *drawer) save() {
@@ -168,14 +171,7 @@ func (d *drawer) setPaint(p paint, stroke bool, m pdf.Matrix, opacity float64, e
 	}
 	g := p.grad
 	gm := g.m.Mul(m)
-	shading := func(stops []pdf.GradientStop) *pdf.Shading {
-		if g.radial {
-			c := g.circles
-			return d.doc.NewRadialShading(c.fx, c.fy, c.fr, c.cx, c.cy, c.r, stops)
-		}
-		a := g.axis
-		return d.doc.NewAxialShading(a.x1, a.y1, a.x2, a.y2, stops)
-	}
+	shading := func(stops []pdf.GradientStop) *pdf.Shading { return d.shading(g, stops) }
 	if g.alpha != nil {
 		d.save()
 		saved = true
@@ -189,6 +185,47 @@ func (d *drawer) setPaint(p paint, stroke bool, m pdf.Matrix, opacity float64, e
 	}
 	pg.SetOpacity(a, a)
 	return saved
+}
+
+// shading returns the shading of g with stops. Every <use> instance of a
+// gradient-filled shape carries its own copy of the gradient; one shading
+// serves the copies, rather than building its function per instance.
+func (d *drawer) shading(g *gradient, stops []pdf.GradientStop) *pdf.Shading {
+	k := d.key[:0]
+	if g.radial {
+		c := g.circles
+		k = appendFloats(append(k, 'r'), c.fx, c.fy, c.fr, c.cx, c.cy, c.r)
+	} else {
+		a := g.axis
+		k = appendFloats(append(k, 'a'), a.x1, a.y1, a.x2, a.y2)
+	}
+	for _, s := range stops {
+		k = appendFloats(k, s.Offset, s.R, s.G, s.B)
+	}
+	d.key = k
+	if sh, ok := d.shadings[string(k)]; ok {
+		return sh
+	}
+	var sh *pdf.Shading
+	if g.radial {
+		c := g.circles
+		sh = d.doc.NewRadialShading(c.fx, c.fy, c.fr, c.cx, c.cy, c.r, stops)
+	} else {
+		a := g.axis
+		sh = d.doc.NewAxialShading(a.x1, a.y1, a.x2, a.y2, stops)
+	}
+	if d.shadings == nil {
+		d.shadings = map[string]*pdf.Shading{}
+	}
+	d.shadings[string(k)] = sh
+	return sh
+}
+
+func appendFloats(b []byte, vs ...float64) []byte {
+	for _, v := range vs {
+		b = binary.LittleEndian.AppendUint64(b, math.Float64bits(v))
+	}
+	return b
 }
 
 // setLine sends the stroke parameters, scaled by s.
