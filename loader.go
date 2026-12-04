@@ -21,6 +21,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -379,24 +380,60 @@ func (l *loader) allowedRoots(name string) iter.Seq2[string, string] {
 // a local document when EnableLocalFileAccess is set, open directly. Other
 // files must be in an Allow folder and open through an os.Root of it, so
 // that a symbolic link or ".." inside the folder cannot lead out of it.
+//
+// A file that is not the main document must be a regular file: a named pipe
+// or a device could block the conversion past its context, and opening it
+// does not block because of O_NONBLOCK.
 func (l *loader) openLocal(name string, main bool) (*os.File, error) {
-	if !main && !l.localAllowed(name) {
+	if main {
+		return os.Open(name) //nolint:gosec,wrapcheck // G304: the page itself; the PathError names the file
+	}
+	if !l.localAllowed(name) {
 		return nil, errBlocked
 	}
-	if main || l.opts.EnableLocalFileAccess {
-		return os.Open(name) //nolint:gosec,wrapcheck // G304: the page itself, or local file access is enabled; the PathError names the file
+	if l.opts.EnableLocalFileAccess {
+		f, err := os.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0) //nolint:gosec // G304: local file access is enabled
+		return regularFile(f, err)
 	}
 	err := errBlocked
 	for dir, rel := range l.allowedRoots(name) {
-		f, rerr := os.OpenInRoot(dir, rel)
+		f, rerr := openInRoot(dir, rel)
 		if rerr == nil {
-			return f, nil
+			return regularFile(f, nil)
 		}
 		if errors.Is(rerr, fs.ErrNotExist) {
 			err = rerr
 		}
 	}
 	return nil, err
+}
+
+// openInRoot opens rel read-only and without blocking inside the folder dir.
+func openInRoot(dir, rel string) (*os.File, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // the PathError names the folder
+	}
+	defer closeQuietly(root)
+	return root.OpenFile(rel, os.O_RDONLY|syscall.O_NONBLOCK, 0) //nolint:wrapcheck // the PathError names the file
+}
+
+var errNotRegular = errors.New("not a regular file")
+
+// regularFile returns f when it is a regular file, and closes it otherwise.
+func regularFile(f *os.File, err error) (*os.File, error) {
+	if err != nil {
+		return nil, err //nolint:wrapcheck // the PathError names the file
+	}
+	fi, err := f.Stat()
+	if err == nil && !fi.Mode().IsRegular() {
+		err = fmt.Errorf("%w: %s", errNotRegular, f.Name())
+	}
+	if err != nil {
+		closeQuietly(f)
+		return nil, err //nolint:wrapcheck // the PathError names the file
+	}
+	return f, nil
 }
 
 // fetch loads a URL. main marks documents named explicitly by the caller
