@@ -8,6 +8,7 @@ package font
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -91,13 +92,13 @@ func (f sizedFile) close() { _ = f.file.Close() }
 func openSized(path string) (sizedFile, error) {
 	file, err := os.Open(path) //nolint:gosec // G304: opening the font file the caller named is the purpose
 	if err != nil {
-		return sizedFile{}, err //nolint:wrapcheck // the *fs.PathError names the operation and file; callers add the "font:" context
+		return sizedFile{}, fmt.Errorf("font: %w", err)
 	}
 	fi, err := file.Stat()
 	if err != nil {
 		// Already failing: the Stat error is the one to report.
 		_ = file.Close()
-		return sizedFile{}, err //nolint:wrapcheck // the *fs.PathError names the operation and file; callers add the "font:" context
+		return sizedFile{}, fmt.Errorf("font: %w", err)
 	}
 	return sizedFile{io.NewSectionReader(file, 0, fi.Size()), file}, nil
 }

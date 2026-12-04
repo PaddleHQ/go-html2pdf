@@ -2,9 +2,11 @@ package font
 
 import (
 	"bytes"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -125,4 +127,17 @@ func TestFontFilesSymlinkLoop(t *testing.T) {
 	self := filepath.Join(dir, "self")
 	require.NoError(t, os.Symlink(dir, self))
 	assert.Len(t, fontFiles([]string{dir, self}), 1)
+}
+
+// TestAddFileErrorPrefix checks that AddFile's errors name the package once,
+// whether the file is missing or is not a font.
+func TestAddFileErrorPrefix(t *testing.T) {
+	dir := t.TempDir()
+	junk, missing := filepath.Join(dir, "junk.ttf"), filepath.Join(dir, "missing.ttf")
+	require.NoError(t, os.WriteFile(junk, []byte("not a font"), 0o600))
+	for path, want := range map[string]error{junk: errNotSFNT, missing: fs.ErrNotExist} {
+		err := NewEmptyCollection().AddFile(path)
+		require.ErrorIs(t, err, want)
+		assert.Equal(t, 1, strings.Count(err.Error(), "font:"), "%q", err)
+	}
 }
