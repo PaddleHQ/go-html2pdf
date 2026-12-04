@@ -603,54 +603,22 @@ func (c *ctx) distributeColumn(st *Style, items []*flexItem, free float64) {
 	for _, it := range items {
 		sumGrow += it.b.St.Grow
 	}
+	var lead, between float64
+	if sumGrow == 0 {
+		lead, between = justifyFree(st.Justify, free, float64(len(items)))
+	}
 	shiftBy := 0.0
-	n := float64(len(items))
 	for i, it := range items {
-		lead := 0.0
-		if sumGrow == 0 {
-			lead = columnLead(st.Justify, i, n, free)
+		if i == 0 {
+			shiftBy += lead
+		} else {
+			shiftBy += between
 		}
-		shiftBy += lead
 		c.shift(it.start, it.end, 0, shiftBy)
 		if sumGrow > 0 && it.b.St.Grow > 0 {
 			shiftBy += c.growColumnItem(it, free, sumGrow)
 		}
 	}
-}
-
-// columnLead is the space justify-content puts before item i of n in a
-// column with free space free and no growing items.
-func columnLead(justify FlexAlign, i int, n, free float64) float64 {
-	if i == 0 {
-		return firstColumnLead(justify, n, free)
-	}
-	switch justify {
-	case flexSpaceBetween:
-		if n > 1 {
-			return free / (n - 1)
-		}
-	case flexSpaceAround:
-		return free / n
-	case flexSpaceEvenly:
-		return free / (n + 1)
-	}
-	return 0
-}
-
-// firstColumnLead is columnLead for the first item.
-func firstColumnLead(justify FlexAlign, n, free float64) float64 {
-	switch justify {
-	case flexEnd:
-		return free
-	case flexCenter:
-		return free / 2
-	case flexSpaceAround:
-		lead := free / n
-		return lead / 2
-	case flexSpaceEvenly:
-		return free / (n + 1)
-	}
-	return 0
 }
 
 // growColumnItem gives a growing item its share of the free space and
