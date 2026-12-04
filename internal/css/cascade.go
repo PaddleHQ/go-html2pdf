@@ -207,10 +207,7 @@ func (c *Cascade) ancestorBits(n *dom.Node) uint64 {
 		}
 		chain = append(chain, p)
 	}
-	// An index loop, not slices.Backward: ranging over the iterator makes
-	// chain escape, costing an allocation per call.
-	for k := range len(chain) {
-		p := chain[len(chain)-1-k]
+	for _, p := range slices.Backward(chain) {
 		bits |= keyBit('t', p.Tag)
 		if id := p.Attr("id"); id != "" {
 			bits |= keyBit('#', id)
