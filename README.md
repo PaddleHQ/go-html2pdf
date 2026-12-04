@@ -748,9 +748,14 @@ stdout. Short flags (`-s`, `-O`, `-T`, `-B`, `-L`, `-R`, `-q`, `-g`, `-l`,
 `--post`, `--post-file`, `--replace`, `--allow`, `--bypass-proxy-for`).
 `--help`, `--version` and `--read-args-from-stdin` (one command line per
 line, shell-style quoting, appended to any arguments given on the real command
-line) work as in wkhtmltopdf, and `--log-level` and `--quiet` control the
-library's log, which goes to stderr. `--dump-default-toc-xsl` exits with an
-error: the table of contents is generated natively, without XSL.
+line) work as in wkhtmltopdf. The library's log goes to stderr: progress
+lines as wkhtmltopdf prints them, and problems as `Warning: <message>`
+followed by `key=value` attributes such as `url.full=…`. `--log-level`
+(`none`, `error`, `warn` or `info`, the default) chooses the least severe
+message printed, and `--quiet` is `--log-level none`. `--username` and
+`--password` set `HTTPUsername` and `HTTPPassword`. `--dump-default-toc-xsl`
+exits with an error: the table of contents is generated natively, without
+XSL.
 
 Flags for features the library deliberately does not have are **accepted and
 ignored**, with a warning on stderr unless `--quiet` (or `--log-level none` or
@@ -765,17 +770,29 @@ and `--htmldoc` only print a pointer to this README.
 
 Like wkhtmltopdf, the command rejects an unknown flag, a flag with too few
 arguments, a flag after the output file, a global option after the first
-input and a TOC option outside a `toc` object. Usage errors exit with status
-2 and a message naming the flag; a failed conversion exits with status 1.
+input and a TOC option outside a `toc` object. Usage errors, and option
+values only the library can check (an unknown `--page-size`, say, which
+wraps `ErrInvalidOption`), exit with status 2 and a message naming the flag
+or option; a failed conversion exits with status 1. Interrupting the command
+(Ctrl-C or `SIGTERM`) cancels the conversion, which leaves no temporary file
+behind.
 
 The library's options that wkhtmltopdf does not have are available under
-their own flags, listed apart in `html2pdf --help`: `--timeout`,
+their own flags, except those that take a Go value (`Logger`,
+`HTTPTransport`, `FileSystem`, `PreloadFont`, `Location` and `Now`), listed
+apart in `html2pdf --help`: `--timeout`,
 `--block-private-networks`, `--max-resource-size`, `--base-url` (for HTML read
 from stdin), `--cache-size` (bytes of fetched images, fonts and style sheets and of
 decoded fonts kept in memory and reused by the later conversions of
 `--read-args-from-stdin`), `--font`, `--user-password`, `--owner-password`, `--permissions`
 (a comma-separated list such as `print,copy`, or `all` or `none`),
-`--encryption` (`aes-256` or `aes-128`), `--compact-pdf` and `--tagged-pdf`. They are plain rows of the flag table in
+`--encryption` (`aes-256` or `aes-128`), `--compact-pdf`, `--tagged-pdf`, the
+metadata flags `--author`, `--subject`, `--keywords`, `--creator`, `--lang` and
+`--xmp-metadata`, `--pdfa` (`2b`, `3b` or `none`), `--css-page-rules`,
+`--layout-media-queries` (a page option), `--date-format` and `--time-format`
+(Go time layouts), and the limits `--max-pages`, `--max-boxes`,
+`--max-image-pixels`, `--max-total-image-pixels` and
+`--max-total-resource-size`. They are plain rows of the flag table in
 `cmd/html2pdf/flags.go`, which is also where the help text comes from.
 
 ## Layout of the module
