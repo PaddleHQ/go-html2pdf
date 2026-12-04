@@ -471,7 +471,13 @@ func (sc *styleComputer) keywords() {
 	// wkhtmltopdf's WebKit ignores the modern flex keywords, so a box
 	// declared "display: -webkit-box; display: flex" is a 2009 box there.
 	s.Legacy = legacyBox.Has(display) || (strings.Contains(display, "flex") && legacyBox.Has(sc.decl.LegacyDisplay))
-	sc.flexStyle(s.Legacy, p.Legacy && (p.Display == displayFlex || p.Display == displayInlineFlex))
+	sc.flexStyle(s.Legacy, p.legacyContainer())
+}
+
+// legacyContainer reports whether s lays out its children as the items of a
+// 2009 box.
+func (s *Style) legacyContainer() bool {
+	return s.Legacy && (s.Display == displayFlex || s.Display == displayInlineFlex)
 }
 
 // colors computes the colors, background image and opacity.
