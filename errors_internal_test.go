@@ -46,7 +46,7 @@ func TestErrorText(t *testing.T) {
 			`html2pdf: invalid option Orientation: unknown orientation "sideways"`,
 		},
 		{"PDF/A level", bytesErr(docWith(PDFA(9))), errUnknownPDFALevel, "html2pdf: invalid option PDFA: unknown PDF/A level 9"},
-		{"cipher", bytesErr(docWith(EncryptionCipher(Cipher(7)))), errUnknownCipher, "html2pdf: unknown encryption cipher 7"},
+		{"cipher", bytesErr(docWith(EncryptionCipher(Cipher(7)))), errUnknownCipher, "html2pdf: invalid option EncryptionCipher: unknown encryption cipher 7"},
 		{
 			"invalid page size", errOf3(pageGeometry(&globalOptions{PageWidth: "0", PageHeight: "297mm"})), errInvalidPageSize,
 			"html2pdf: invalid option PageWidth and PageHeight: invalid page size 0x842",
