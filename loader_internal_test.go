@@ -1,6 +1,8 @@
 package html2pdf
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/datauri"
@@ -26,4 +28,24 @@ func TestDataURL(t *testing.T) {
 		assert.Equal(t, c.data, string(r.data), c.url)
 	}
 	assert.ErrorIs(t, l.fetch("data:text/plain", false).err, datauri.ErrNoComma)
+}
+
+// An HTTP error status is an *HTTPError carrying the code and the URL that
+// answered.
+func TestHTTPError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/moved" {
+			http.Redirect(w, r, "/gone", http.StatusFound)
+			return
+		}
+		http.Error(w, "no", http.StatusNotFound)
+	}))
+	defer srv.Close()
+	l, err := newLoader(t.Context(), &pageOptions{}, nil)
+	require.NoError(t, err)
+	r := l.fetch(srv.URL+"/moved", true)
+	var he *HTTPError
+	require.ErrorAs(t, r.err, &he)
+	assert.Equal(t, &HTTPError{StatusCode: http.StatusNotFound, URL: srv.URL + "/gone"}, he)
+	assert.EqualError(t, r.err, "HTTP status 404 Not Found")
 }
