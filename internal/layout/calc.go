@@ -7,6 +7,9 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+
+	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
+	"github.com/PaddleHQ/go-html2pdf/internal/css"
 )
 
 // CSS math functions: calc(), min(), max() and clamp().
@@ -219,7 +222,7 @@ func (p *mathParser) term() (*mathNode, bool) {
 // one is next.
 func (p *mathParser) functionName() (string, bool) {
 	j := p.i
-	for j < len(p.s) && (isLower(p.s[j]) || p.s[j] == '-' && j+1 < len(p.s) && isLower(p.s[j+1])) {
+	for j < len(p.s) && (ascii.IsLetter(p.s[j]) || p.s[j] == '-' && j+1 < len(p.s) && ascii.IsLetter(p.s[j+1])) {
 		j++
 	}
 	if j > p.i && j < len(p.s) && p.s[j] == '(' {
@@ -230,49 +233,14 @@ func (p *mathParser) functionName() (string, bool) {
 	return "", false
 }
 
-// numberEnd returns the end of the number, with an optional sign and
-// exponent, that starts at s[i], or -1 if no number starts there.
-func numberEnd(s string, i int) int {
-	j := i
-	if j < len(s) && (s[j] == '+' || s[j] == '-') {
-		j++
-	}
-	digits := false
-	for j < len(s) && (isDigit(s[j]) || s[j] == '.') {
-		digits = digits || s[j] != '.'
-		j++
-	}
-	if !digits {
-		return -1
-	}
-	return exponentEnd(s, j)
-}
-
-// exponentEnd returns the end of the exponent starting at s[j], or j if
-// there is none.
-func exponentEnd(s string, j int) int {
-	if !hasExponent(s, j) {
-		return j
-	}
-	j += 2
-	for j < len(s) && isDigit(s[j]) {
-		j++
-	}
-	return j
-}
-
 // dimension parses a number with an optional unit.
 func (p *mathParser) dimension() (*mathNode, bool) {
-	j := numberEnd(p.s, p.i)
-	if j < 0 {
-		return nil, false
-	}
-	f, err := strconv.ParseFloat(p.s[p.i:j], 64)
-	if err != nil {
+	f, j, ok := css.ScanNumber(p.s, p.i)
+	if !ok {
 		return nil, false
 	}
 	u := j
-	for u < len(p.s) && (isLower(p.s[u]) || p.s[u] == '%') {
+	for u < len(p.s) && (ascii.IsLetter(p.s[u]) || p.s[u] == '%') {
 		u++
 	}
 	unit := p.s[j:u]
@@ -289,20 +257,6 @@ func (p *mathParser) dimension() (*mathNode, bool) {
 	}
 	return &mathNode{px: l.V}, true
 }
-
-// hasExponent reports whether an exponent ("e3", "e-3", "e+3") starts at
-// s[j].
-func hasExponent(s string, j int) bool {
-	if j+1 >= len(s) || s[j] != 'e' {
-		return false
-	}
-	if isDigit(s[j+1]) {
-		return true
-	}
-	return (s[j+1] == '-' || s[j+1] == '+') && j+2 < len(s) && isDigit(s[j+2])
-}
-
-func isLower(b byte) bool { return b >= 'a' && b <= 'z' }
 
 func (p *mathParser) function(name string) (*mathNode, bool) {
 	args, ok := p.args()
@@ -426,9 +380,10 @@ func mathNumber(s string) (float64, bool) {
 	return n.px, true
 }
 
-// parseNumber parses a <number>, accepting math functions.
-func parseNumber(s string) (float64, bool) {
-	if f, err := strconv.ParseFloat(s, 64); err == nil {
+// numberValue parses a whole value that is a <number> or a math function
+// giving one.
+func numberValue(s string) (float64, bool) {
+	if f, j, ok := css.ScanNumber(s, 0); ok && j == len(s) {
 		return f, true
 	}
 	return mathNumber(s)
