@@ -25,7 +25,7 @@ type gradient struct {
 	coords [6]float64 // x1 y1 x2 y2, or fx fy fr cx cy r
 	stops  []pdf.GradientStop
 	alpha  []pdf.GradientStop // stop opacities as grey levels; nil when uniform
-	m      matrix             // gradient space to the element's user space
+	m      pdf.Matrix         // gradient space to the element's user space
 }
 
 type gradStop struct {
@@ -49,10 +49,10 @@ var gradientAttrs = []string{
 }
 
 func href(n *dom.Node) string {
-	if v, ok := n.Attrs["href"]; ok {
-		return v
+	if n.HasAttr("href") {
+		return n.Attr("href")
 	}
-	return n.Attrs["xlink:href"]
+	return n.Attr("xlink:href")
 }
 
 // gradientDef returns the definition for a linearGradient or radialGradient
@@ -140,7 +140,7 @@ func (c *compiler) gradientStops(n *dom.Node) []gradStop {
 			continue
 		}
 		p := c.props(ch, st)
-		off, _ := parseFraction(ch.Attrs["offset"])
+		off, _ := parseFraction(ch.Attr("offset"))
 		off = math.Max(off, last)
 		last = off
 		col := stopColor(p, st)
@@ -169,7 +169,7 @@ func stopColor(p props, parent *style) css.Color {
 // instantiate resolves the gradient for an element with the given bounding
 // box. ok is false when the gradient cannot paint that element (no stops,
 // or bounding-box units with an empty box), in which case nothing is drawn.
-func (def *gradDef) instantiate(bbox func() (rect, bool), vp viewport, em float64) (paint, bool) {
+func (def *gradDef) instantiate(bbox func() (rect, bool), vp viewport, b lengthBase) (paint, bool) {
 	switch len(def.stops) {
 	case 0:
 		return paint{}, false
@@ -179,21 +179,21 @@ func (def *gradDef) instantiate(bbox func() (rect, bool), vp viewport, em float6
 	lastStop := paint{c: def.stops[len(def.stops)-1].c}
 
 	userSpace := strings.EqualFold(def.attrs["gradientunits"], "userSpaceOnUse")
-	base := identity
+	base := pdf.Identity
 	if !userSpace {
 		bb, ok := bbox()
 		if !ok || bb.empty() {
 			return paint{}, false
 		}
-		base = matrix{bb.w, 0, 0, bb.h, bb.x, bb.y}
+		base = pdf.Matrix{bb.w, 0, 0, bb.h, bb.x, bb.y}
 	}
-	gc := gradCoords{attrs: def.attrs, userSpace: userSpace, em: em}
+	gc := gradCoords{attrs: def.attrs, userSpace: userSpace, b: b}
 	g := &gradient{radial: def.radial}
 	if gt, ok := parseTransform(def.attrs["gradienttransform"]); ok {
-		if gt.det() == 0 {
+		if singular(gt) {
 			return lastStop, true
 		}
-		base = gt.mul(base)
+		base = gt.Mul(base)
 	}
 	g.m = base
 	if !def.setCoords(g, gc, vp) {
@@ -212,14 +212,14 @@ func (def *gradDef) setCoords(g *gradient, gc gradCoords, vp viewport) bool {
 	} else {
 		g.coords, ok = gc.linear(vp)
 	}
-	return ok && matrix(g.coords).finite() && g.m.finite()
+	return ok && finite(pdf.Matrix(g.coords)) && finite(g.m)
 }
 
 // gradCoords resolves the geometry attributes of a gradient.
 type gradCoords struct {
 	attrs     map[string]string
 	userSpace bool
-	em        float64
+	b         lengthBase
 }
 
 // coord resolves a gradient coordinate; ref is the viewport dimension a
@@ -231,9 +231,9 @@ func (gc gradCoords) coord(name, def0 string, ref float64) float64 {
 		l, _ = parseLength(def0)
 	}
 	if gc.userSpace {
-		return l.resolve(ref, gc.em)
+		return l.resolve(ref, gc.b)
 	}
-	return l.resolve(1, gc.em)
+	return l.resolve(1, gc.b)
 }
 
 // linear returns x1 y1 x2 y2; ok is false for a zero-length vector.
@@ -326,7 +326,7 @@ func (c *compiler) refPaint(id string, st *style, bbox func() (rect, bool), vp v
 	if def == nil {
 		return paint{}, false
 	}
-	if p, ok := def.instantiate(bbox, vp, st.fontSize); ok {
+	if p, ok := def.instantiate(bbox, vp, st.lengths()); ok {
 		return p, true
 	}
 	// A gradient without stops is no reference at all; one that does not

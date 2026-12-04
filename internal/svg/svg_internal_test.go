@@ -406,7 +406,7 @@ func TestGradientResolution(t *testing.T) {
 	require.NotNil(t, g, "base gradient")
 	require.False(t, g.radial, "base gradient radial")
 	require.Equal(t, [6]float64{10, 0, 180, 0}, g.coords, "base gradient coords")
-	require.Equal(t, identity, g.m, "base gradient matrix")
+	require.Equal(t, pdf.Identity, g.m, "base gradient matrix")
 	wantStops := []pdf.GradientStop{{Offset: 0.1, R: 1}, {Offset: 0.1, G: 1}, {Offset: 1, B: 1}}
 	assert.Equal(t, fmt.Sprint(wantStops), fmt.Sprint(g.stops), "stops (offsets clamped and monotonic)")
 	wantAlpha := []pdf.GradientStop{{Offset: 0.1, R: 1, G: 1, B: 1}, {Offset: 0.1, R: 0.5, G: 0.5, B: 0.5}, {Offset: 1, R: 0.5, G: 0.5, B: 0.5}}
@@ -447,7 +447,7 @@ func TestGradientResolution(t *testing.T) {
 	require.NotNil(t, f.grad, "bounding box gradient")
 	require.InDelta(t, 0.5, f.c.A, 1e-9, "bounding box gradient alpha")
 	require.Nil(t, f.grad.alpha, "bounding box gradient alpha stops")
-	assert.Equal(t, matrix{50, 0, 0, 20, 100, 0}, f.grad.m, "bounding box gradient matrix")
+	assert.Equal(t, pdf.Matrix{50, 0, 0, 20, 100, 0}, f.grad.m, "bounding box gradient matrix")
 	assert.Equal(t, [6]float64{0, 0, 1, 0}, f.grad.coords, "bounding box gradient coords")
 	stop := f.grad.stops[1]
 	assert.InDelta(t, 128.0/255, stop.G, 1e-9, "currentColor stop")
