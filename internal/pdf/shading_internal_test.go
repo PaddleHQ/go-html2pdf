@@ -79,7 +79,7 @@ func TestShadingStructure(t *testing.T) {
 	p.SetFillShading(axial, Matrix{100, 0, 0, 50, 10, 20})
 	p.FillRect(10, 20, 100, 50)
 	p.SetFillShading(axial, Matrix{100, 0, 0, 50, 10, 20}) // same pattern object again
-	p.SetFillColor(0, 0, 0)                                    // black is the tracked default, but must still replace the pattern
+	p.SetFillColor(0, 0, 0)                                // black is the tracked default, but must still replace the pattern
 	p.Save()
 	p.Translate(100, 0)
 	p.Scale(2, 2)

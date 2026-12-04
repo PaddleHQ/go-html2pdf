@@ -2,7 +2,6 @@ package pdf
 
 import (
 	"fmt"
-	"math"
 	"strings"
 )
 
@@ -46,7 +45,7 @@ func (d *Document) NewAxialShading(x0, y0, x1, y1 float64, stops []GradientStop)
 // NewRadialShading registers a radial gradient from the circle of radius fr
 // around (fx, fy) at offset 0 to the one of radius r around (cx, cy) at 1.
 func (d *Document) NewRadialShading(fx, fy, fr, cx, cy, r float64, stops []GradientStop) *Shading {
-	return d.shading(3, []float64{fx, fy, math.Max(fr, 0), cx, cy, math.Max(r, 0)}, stops)
+	return d.shading(3, []float64{fx, fy, max(fr, 0), cx, cy, max(r, 0)}, stops)
 }
 
 func (d *Document) shading(typ int, coords []float64, stops []GradientStop) *Shading {
@@ -119,7 +118,7 @@ func (d *Document) stopSegments(stops []GradientStop) []stopSegment {
 		col = d.color(stops[0].R, stops[0].G, stops[0].B)
 	}
 	for _, s := range stops {
-		off := math.Max(Clamp01(s.Offset), pos)
+		off := max(Clamp01(s.Offset), pos)
 		c := d.color(s.R, s.G, s.B)
 		if off-pos >= minStopGap {
 			segs = append(segs, stopSegment{pos, off, col, c})
