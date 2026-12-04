@@ -772,10 +772,15 @@ Like wkhtmltopdf, the command rejects an unknown flag, a flag with too few
 arguments, a flag after the output file, a global option after the first
 input and a TOC option outside a `toc` object. Usage errors, and option
 values only the library can check (an unknown `--page-size`, say, which
-wraps `ErrInvalidOption`), exit with status 2 and a message naming the flag
-or option; a failed conversion exits with status 1. Interrupting the command
-(Ctrl-C or `SIGTERM`) cancels the conversion, which leaves no temporary file
-behind.
+wraps `ErrInvalidOption`), exit with status 1 and a message naming the flag
+or option, and so does a failed conversion. As in wkhtmltopdf, a page or
+cover that fails to load over HTTP sets the status from its HTTP status,
+even when `--load-error-handling` lets the conversion go on: 2 for
+`404 Not Found`, 3 for `401 Unauthorized` and 1 for any other, and logs
+`Exit with code N due to http error: …` as an error. Interrupting the command (Ctrl-C
+or `SIGTERM`), even while it waits on stdin, cancels the conversion, which
+leaves no temporary file behind, and the command then dies by the same
+signal, so a calling shell loop stops too.
 
 The library's options that wkhtmltopdf does not have are available under
 their own flags, except those that take a Go value (`Logger`,
