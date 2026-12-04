@@ -28,13 +28,13 @@ func (m Matrix) Apply(x, y float64) (ax, ay float64) {
 	return m[0]*x + m[2]*y + m[4], m[1]*x + m[3]*y + m[5]
 }
 
-// invert returns the inverse of m; ok is false when m is singular.
-func (m matrix) invert() (inv matrix, ok bool) {
+// Invert returns the inverse of m; ok is false when m is singular.
+func (m Matrix) Invert() (inv Matrix, ok bool) {
 	det := m[0]*m[3] - m[1]*m[2]
 	if det == 0 || math.IsNaN(det) || math.IsInf(det, 0) {
-		return identity, false
+		return Identity, false
 	}
-	return matrix{
+	return Matrix{
 		m[3] / det, -m[1] / det, -m[2] / det, m[0] / det,
 		(m[2]*m[5] - m[3]*m[4]) / det, (m[1]*m[4] - m[0]*m[5]) / det,
 	}, true
