@@ -161,13 +161,26 @@ func (f *cffTable) subsetPrivates(fds []int, use cffSubrUse) []cffSubsetPrivate 
 				d = append(d, e.raw...)
 			}
 		}
-		if len(p.subrs) > 0 {
+		// A Subrs INDEX whose items are all empty has no data; FreeType, and
+		// so poppler, refuses a CFF that ends with one. Kept glyphs that call
+		// no local subroutine need none.
+		if subrs := pruneSubrs(p.subrs, use.lused[fd], use.allL[fd] || use.lused[fd] == nil); hasData(subrs) {
 			d = append(appendCFFInt5(d, len(d)+6), opSubrs)
-			privs[i].subrs = cffIndex(pruneSubrs(p.subrs, use.lused[fd], use.allL[fd] || use.lused[fd] == nil))
+			privs[i].subrs = cffIndex(subrs)
 		}
 		privs[i].dict = d
 	}
 	return privs
+}
+
+// hasData reports whether any of items holds a byte.
+func hasData(items [][]byte) bool {
+	for _, it := range items {
+		if len(it) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // cffOffsets are the offsets of the parts of a subset that its Top DICT
