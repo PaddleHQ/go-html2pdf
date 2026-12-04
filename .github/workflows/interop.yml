@@ -23,7 +23,24 @@ jobs:
       - name: Harden the runner
         uses: step-security/harden-runner@ccd8616d44fd3846e67624a50d5aad6d37bf2d25 # v2.22.1
         with:
-          egress-policy: audit
+          egress-policy: block
+          # Go and its modules as in test.yml, plus the Ubuntu and Microsoft apt
+          # repositories the runner image lists, for installing qpdf.
+          allowed-endpoints: >
+            api.github.com:443
+            archive.ubuntu.com:80
+            azure.archive.ubuntu.com:80
+            dl.google.com:443
+            esm.ubuntu.com:443
+            github.com:443
+            go.dev:443
+            packages.microsoft.com:443
+            ppa.launchpadcontent.net:443
+            proxy.golang.org:443
+            release-assets.githubusercontent.com:443
+            security.ubuntu.com:80
+            storage.googleapis.com:443
+            sum.golang.org:443
 
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
