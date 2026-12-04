@@ -134,7 +134,7 @@ func (e *env) runAction(a string) int {
 
 // runStdinArgs implements --read-args-from-stdin: every line of stdin is a
 // command line, appended to the arguments given on the real command line,
-// and converted in turn.
+// and converted in turn, until a line fails.
 func (e *env) runStdinArgs(ctx context.Context, args []string) int {
 	var base []string
 	for _, a := range args {
@@ -142,16 +142,18 @@ func (e *env) runStdinArgs(ctx context.Context, args []string) int {
 			base = append(base, a)
 		}
 	}
-	status := exitOK
 	lines, readErr := scanLines(ctx, e.stdin)
 	for line := range lines {
-		status = max(status, e.runLine(ctx, base, line))
+		// As in wkhtmltopdf, the first line that fails ends the run.
+		if status := e.runLine(ctx, base, line); status != exitOK {
+			return status
+		}
 	}
 	if err := readErr(); err != nil {
 		emit(e.stderr, "html2pdf: reading arguments: %v\n", err)
-		status = max(status, exitError)
+		return exitError
 	}
-	return status
+	return exitOK
 }
 
 // runLine converts the command line base followed by the words of line, a
