@@ -302,7 +302,7 @@ func (c *compiler) content(n *dom.Node, tag string, st *style, vp viewport, dept
 		return c.shape(n, tag, st, vp)
 	case "text":
 		return c.text(n, st, vp)
-	case "image", "img": // the HTML parser renames <image> to <img>
+	case "image":
 		return c.image(n, st, vp)
 	}
 	return nil
