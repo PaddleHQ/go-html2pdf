@@ -216,7 +216,7 @@ var (
 func expand(dst []Declaration, name, v string, imp bool) []Declaration {
 	longs, isShorthand := shorthands[name]
 	if !isShorthand {
-		if lv, ok := longhandValue(name, v); ok {
+		if lv, ok := longhandValue(name, v); ok && validLonghand(name, lv) {
 			dst = append(dst, Declaration{name, lv, imp})
 		}
 		return dst
@@ -225,7 +225,7 @@ func expand(dst []Declaration, name, v string, imp bool) []Declaration {
 		return appendAll(dst, longs, v, imp)
 	}
 	var buf [12]string
-	if vals, ok := shorthandValues(buf[:0], name, v); ok && len(vals) == len(longs) {
+	if vals, ok := shorthandValues(buf[:0], name, v); ok && len(vals) == len(longs) && validLonghands(longs, vals) {
 		dst = appendLongs(dst, longs, vals, imp)
 	}
 	return dst

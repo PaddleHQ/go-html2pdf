@@ -54,6 +54,10 @@ func TestShorthands(t *testing.T) {
 		{"margin: 1px !important", box("margin-%s", "1px!", "1px!", "1px!", "1px!")},
 		{"padding: 1em 2em", box("padding-%s", "1em", "2em", "1em", "2em")},
 		{"padding-left: 3px", "padding-left:3px"},
+		{"margin: 1px 5dvw", ""},
+		{"padding: calc(1px + 2svh)", ""},
+		{"border: 2lh solid red", ""},
+		{"font: 12qem serif", ""},
 
 		{"border: 1px solid red", borderAll("1px", "solid", "red")},
 		{"border: solid", borderAll("medium", "solid", "currentcolor")},
@@ -190,7 +194,7 @@ func TestDeclarationsAndValues(t *testing.T) {
 		{"wid th: 1px; 5: 1px; w\\49 dth: 2px", "", "width:2px"},
 		{"color: red ! /* c */ important", "", "color:red!"},
 		{"content: '!important'", "", `content:"!important"`},
-		{"width: f(1px !important)", "", "width:f(1px !important)"},
+		{"transform: f(1px !important)", "", "transform:f(1px !important)"},
 		{"color: VAR(--Main-Color)", "", "color:var(--Main-Color)"},
 		{"color: #ABC", "", "color:#abc"},
 		{"content: \"a \\\r\nb\"; color: red;\r\nwidth: 5px", "", `color:red; content:"a b"; width:5px`},
@@ -198,6 +202,17 @@ func TestDeclarationsAndValues(t *testing.T) {
 		{"x: 12px/*c*/serif; y: 1px/**/2px", "", "x:12px serif; y:1px 2px"},
 		{"x: calc(1px/**/+/**/2px); y: a/**/(b)", "", "x:calc(1px+ 2px); y:a (b)"},
 		{`content: "a\c b\d c"`, "", `content:"a\c b\d c"`},
+		{"width: 10px; width: 100dvw", "", "width:10px"},
+		{"width: 10px; width: calc(100dvw - 1px)", "", "width:10px"},
+		{"height: 5px; height: 'x'; height: #123; height: 1px 2px; height: url(a)", "", "height:5px"},
+		{
+			"width: 1Q; height: 2VMIN; margin-top: -webkit-calc(1px + 1em); max-width: none", "",
+			"height:2vmin; margin-top:-webkit-calc(1px + 1em); max-width:none; width:1q",
+		},
+		{
+			"width: var(--w); height: inherit; line-height: 1.5; font-size: larger", "",
+			"font-size:larger; height:inherit; line-height:1.5; width:var(--w)",
+		},
 		{"color:", "", ""},
 		{"", "", ""},
 

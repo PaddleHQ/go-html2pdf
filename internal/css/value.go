@@ -334,15 +334,35 @@ func firstToken(f string) (t token, whole bool) {
 	return t, skipBlockAt(f, t, j) == len(f)
 }
 
-// isLength reports whether a field is a number, dimension, percentage or
-// calc() expression.
+// isLength reports whether a field is a number, a length in a unit the
+// layout knows, a percentage or a calc() expression.
 func isLength(f string) bool {
 	t, whole := firstToken(f)
 	switch t.kind {
-	case tkNumber, tkDimension, tkPercentage:
+	case tkNumber, tkPercentage:
 		return whole
+	case tkDimension:
+		return whole && lengthUnits.Has(ascii.ToLower(t.unit))
 	default:
-		return isMathFunction(f)
+		return isMathFunction(f) && knownUnits(f)
+	}
+}
+
+// lengthUnits lists the length units the layout resolves.
+var lengthUnits = ascii.Words("px em rem ex ch vw vh vmin vmax pt pc in cm mm q")
+
+// knownUnits reports whether every dimension in v, at any depth, has a
+// length unit the layout knows.
+func knownUnits(v string) bool {
+	for i := 0; ; {
+		t, j := nextToken(v, i)
+		switch {
+		case t.kind == tkEOF:
+			return true
+		case t.kind == tkDimension && !lengthUnits.Has(ascii.ToLower(t.unit)):
+			return false
+		}
+		i = j
 	}
 }
 
@@ -350,7 +370,7 @@ func isLength(f string) bool {
 // expression.
 func isMathFunction(f string) bool {
 	switch funcName(f) {
-	case "calc", "min", "max", "clamp":
+	case "calc", "-webkit-calc", "min", "max", "clamp":
 		return true
 	}
 	return false
