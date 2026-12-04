@@ -13,6 +13,8 @@ import (
 	"io"
 	"regexp"
 	"strconv"
+	"strings"
+	"unicode/utf16"
 )
 
 // A small, independent PDF reader for tests: it parses the cross-reference
@@ -58,7 +60,7 @@ type lexer struct {
 func isWhite(c byte) bool {
 	return c == ' ' || c == '\n' || c == '\r' || c == '\t' || c == '\f' || c == 0
 }
-func isDelim(c byte) bool { return bytes.IndexByte([]byte("()<>[]{}/%"), c) >= 0 }
+func isDelim(c byte) bool { return strings.IndexByte(delimiters, c) >= 0 }
 
 func (l *lexer) skip() {
 	for l.pos < len(l.b) {
@@ -616,27 +618,13 @@ func (r *reader) dict(v any) rDict {
 func textOf(v any) string {
 	s, _ := v.(rString)
 	if len(s) >= 2 && s[0] == 0xFE && s[1] == 0xFF {
-		var rs []rune
+		units := make([]uint16, 0, len(s)/2)
 		for i := 2; i+1 < len(s); i += 2 {
-			rs = append(rs, rune(s[i])<<8|rune(s[i+1]))
+			units = append(units, uint16(s[i])<<8|uint16(s[i+1]))
 		}
-		return string(decodeUTF16(rs))
+		return string(utf16.Decode(units))
 	}
 	return string(s)
-}
-
-func decodeUTF16(units []rune) []rune {
-	var out []rune
-	for i := 0; i < len(units); i++ {
-		u := units[i]
-		if u >= 0xD800 && u < 0xDC00 && i+1 < len(units) {
-			out = append(out, (u-0xD800)<<10+(units[i+1]-0xDC00)+0x10000)
-			i++
-			continue
-		}
-		out = append(out, u)
-	}
-	return out
 }
 
 // numbers returns every object number in the cross-reference.
