@@ -81,26 +81,37 @@ func (c *Collection) AddFile(path string) error {
 // and style. The collection keeps a copy of data, which its faces read
 // lazily: the caller may reuse its buffer.
 func (c *Collection) AddData(data []byte, family string, weight int, italic bool) error {
-	data = bytes.Clone(data)
-	if family != "" {
-		f, err := decodeFace(data)
-		if err != nil {
-			return err
-		}
-		c.addRuleFace(FaceRule{Family: family, MinWeight: weight, MaxWeight: weight, Italic: italic}, f)
-		return nil
-	}
-	faces, err := scanReader(bytes.NewReader(data))
+	faces, err := memoryFaces(bytes.Clone(data))
 	if err != nil {
 		return err
+	}
+	if family == "" {
+		return c.addFaces(faces)
+	}
+	usable, err := usableFaces(faces)
+	if err != nil {
+		return err
+	}
+	c.addRuleFace(FaceRule{Family: family, MinWeight: weight, MaxWeight: weight, Italic: italic}, usable[0])
+	return nil
+}
+
+// memoryFaces describes every face of a font held in memory. The faces read
+// data lazily, so it must not change.
+func memoryFaces(data []byte) ([]*Face, error) {
+	faces, err := scanReader(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
 	}
 	for _, f := range faces {
 		f.src.data = data
 	}
-	return c.addFaces(faces)
+	return faces, nil
 }
 
-func (c *Collection) addFaces(faces []*Face) error {
+// usableFaces loads the faces and returns those that load; with none, the
+// first load error.
+func usableFaces(faces []*Face) ([]*Face, error) {
 	var usable []*Face
 	var firstErr error
 	for _, f := range faces {
@@ -116,7 +127,15 @@ func (c *Collection) addFaces(faces []*Face) error {
 		if firstErr == nil {
 			firstErr = errNoGlyf
 		}
-		return firstErr
+		return nil, firstErr
+	}
+	return usable, nil
+}
+
+func (c *Collection) addFaces(faces []*Face) error {
+	usable, err := usableFaces(faces)
+	if err != nil {
+		return err
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
