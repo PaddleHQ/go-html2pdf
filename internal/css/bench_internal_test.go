@@ -1,11 +1,9 @@
-package css_test
+package css
 
 import (
 	"fmt"
 	"strings"
 	"testing"
-
-	"github.com/PaddleHQ/go-html2pdf/internal/css"
 )
 
 // benchSheet builds a stylesheet of about n rules mixing simple, compound,
@@ -34,7 +32,7 @@ func BenchmarkParseSheet(b *testing.B) {
 	src := benchSheet(5000)
 	b.SetBytes(int64(len(src)))
 	b.ReportAllocs()
-	for i := 0; i < b.N; i++ {
-		css.Parse(src, css.Options{Media: "print", ViewportWidth: 800})
+	for b.Loop() {
+		Parse(src, Options{Media: "print", ViewportWidth: 800})
 	}
 }
