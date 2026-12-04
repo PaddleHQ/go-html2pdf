@@ -24,6 +24,8 @@ func TestDecode(t *testing.T) {
 		{"data:,hello%20world", "", "hello world", nil},
 		{"data:image/svg+xml;utf8,<svg/>", "image/svg+xml;utf8", "<svg/>", nil},
 		{"data:text/plain;charset=utf-8,100%", "text/plain;charset=utf-8", "100%", nil},
+		{"data:image/svg+xml,<svg width='100%'><rect fill='%23f00'/></svg>", "image/svg+xml", "<svg width='100%'><rect fill='#f00'/></svg>", nil},
+		{"data:,%zz%2%41%", "", "%zz%2A%", nil},
 		{"data:text/plain;base64,@@@", "", "", datauri.ErrInvalidBase64},
 		{"data:nocomma", "", "", datauri.ErrNoComma},
 		{"http://example.com/a.png", "", "", datauri.ErrNotDataURI},
