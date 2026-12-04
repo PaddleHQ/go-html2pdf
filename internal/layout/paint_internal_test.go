@@ -369,9 +369,9 @@ func TestPaintClips(t *testing.T) {
 	got := newPaintTest(t).content(
 		Item{Kind: IClipPush, X: 1, Y: 2, W: 30, H: 40},
 		Item{Kind: IRect, W: 5, H: 5, Color: Color{R: 1, A: 0.5}},
-		Item{Kind: IClipPush, W: 10, H: 10, Deco: &Deco{Radius: [4]float64{2, 2, 2, 2}}},
+		Item{Kind: IClipPush, W: 10, H: 10, Deco: &Deco{Radius: circular(2)}},
 		Item{Kind: IClipPop},
-		Item{Kind: IClipPush, W: -5, H: 10, Deco: &Deco{Radius: [4]float64{2, 2, 2, 2}}},
+		Item{Kind: IClipPush, W: -5, H: 10, Deco: &Deco{Radius: circular(2)}},
 		Item{Kind: IClipPop},
 		Item{Kind: IClipPop},
 		Item{Kind: IClipPop}, // unbalanced: ignored
