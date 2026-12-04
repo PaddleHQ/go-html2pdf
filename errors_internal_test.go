@@ -102,3 +102,13 @@ func TestErrorHandlingString(t *testing.T) {
 	assert.Equal(t, []string{"", "abort", "ignore", "skip", "ErrorHandling(4)"},
 		[]string{ErrorHandling(0).String(), LoadAbort.String(), LoadIgnore.String(), LoadSkip.String(), (LoadSkip + 1).String()})
 }
+
+// A negative margin is out of range, as it is in @page.
+func TestNegativeMargin(t *testing.T) {
+	for _, opt := range []GlobalOption{MarginTop("-50mm"), MarginLeft("-1"), Margins("0", "0", "-0.5in", "0")} {
+		err := New(opt).Err()
+		assert.ErrorIs(t, err, ErrInvalidOption)
+		assert.ErrorIs(t, err, errOutOfRange)
+	}
+	assert.NoError(t, New(MarginTop("0"), MarginBottom("-0")).Err())
+}
