@@ -24,8 +24,8 @@ func dimAttr(v string) string {
 	for i < len(v) && (ascii.IsDigit(v[i]) || v[i] == '.') {
 		i++
 	}
-	// i == 0 (typically an absent attribute) is checked first because a
-	// failed ParseFloat allocates its error.
+	// An absent attribute returns before ParseFloat, whose error allocates
+	// (TestMatchesReusesScratch counts the allocations of a cached Compute).
 	if i == 0 {
 		return ""
 	}
