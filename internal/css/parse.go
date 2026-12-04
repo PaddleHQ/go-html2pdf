@@ -11,7 +11,6 @@ import (
 type FontFace struct {
 	Family  string   // as declared, unquoted, original case
 	Sources []string // absolute URLs of TrueType/OpenType (or untyped) sources, in order
-	Bold    bool     // MinWeight is 600 or more
 	Italic  bool
 	// MinWeight and MaxWeight are the font-weight descriptor: one weight
 	// (both equal, 400 by default) or a range such as "100 900".
@@ -226,7 +225,6 @@ func (p *parser) fontFace(block string) {
 			f.Italic = fontFaceItalic(d.value)
 		}
 	}
-	f.Bold = f.MinWeight >= 600
 	if f.Family != "" && len(f.Sources) > 0 {
 		p.sheet.FontFaces = append(p.sheet.FontFaces, f)
 	}
