@@ -52,15 +52,15 @@ func benchFaces(tb testing.TB) map[string]*Face {
 	faces := map[string]*Face{"standard": Standard("Helvetica")}
 	c := NewCollection()
 	for _, fam := range []string{"Arial", "Helvetica", "DejaVu Sans", "Liberation Sans", "Times New Roman"} {
-		if f := c.Match([]string{fam}, false, false); f != nil && !f.IsStandard() && f.usable() {
+		if f := c.Match([]string{fam}, 400, false); f != nil && !f.IsStandard() && f.usable() {
 			faces["system"] = f
 			break
 		}
 	}
 	for _, format := range []int{4, 12} {
 		sc := NewEmptyCollection()
-		require.NoError(tb, sc.AddData(testFont(format, "Bench", false, false), "", false, false))
-		faces["synthetic-cmap"+strconv.Itoa(format)] = sc.Match([]string{"Bench"}, false, false)
+		require.NoError(tb, sc.AddData(testFont(format, "Bench", false, false), "", 400, false))
+		faces["synthetic-cmap"+strconv.Itoa(format)] = sc.Match([]string{"Bench"}, 400, false)
 	}
 	return faces
 }

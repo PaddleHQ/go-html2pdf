@@ -663,3 +663,11 @@ func faceWithGlyph(faces []*Face, r rune, weight int, italic bool) *Face {
 	}
 	return nil
 }
+
+// weightFor returns the CSS weight of normal or bold text.
+func weightFor(bold bool) int {
+	if bold {
+		return 700
+	}
+	return 400
+}

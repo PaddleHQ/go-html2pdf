@@ -61,7 +61,7 @@ func TestStaleFallbackIsNotCached(t *testing.T) {
 	gen := c.gen
 	c.mu.RUnlock()
 
-	require.NoError(t, c.AddData(testFont(4, "Late", false, false), "", false, false))
+	require.NoError(t, c.AddData(testFont(4, "Late", false, false), "", 400, false))
 	key := fallbackKey{r: 'A'}
 	c.storeFallback(key, nil, gen)
 	c.mu.RLock()
