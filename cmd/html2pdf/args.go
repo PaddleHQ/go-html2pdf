@@ -16,9 +16,9 @@ const (
 	kindTOC   = "toc"
 )
 
-// ErrUnterminatedQuote is the error of a line of --read-args-from-stdin that
+// errUnterminatedQuote is the error of a line of --read-args-from-stdin that
 // opens a quote it never closes.
-var ErrUnterminatedQuote = errors.New("unterminated quote")
+var errUnterminatedQuote = errors.New("unterminated quote")
 
 // object is one page, cover or toc object of the command line.
 type object struct {
@@ -263,7 +263,7 @@ func splitLine(line string) ([]string, error) {
 		}
 	}
 	if sp.quote != 0 {
-		return nil, ErrUnterminatedQuote
+		return nil, errUnterminatedQuote
 	}
 	if sp.inWord {
 		sp.args = append(sp.args, sp.cur.String())
