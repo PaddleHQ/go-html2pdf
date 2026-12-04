@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/css"
+	"github.com/PaddleHQ/go-html2pdf/internal/pdf"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -138,11 +139,7 @@ type subpath struct {
 	closed bool
 }
 
-const (
-	flattenSteps  = 24
-	testCapRound  = 1
-	testCapSquare = 2
-)
+const flattenSteps = 24
 
 func bezier(p0, p1, p2, p3 point, t float64) point {
 	u := 1 - t
@@ -239,7 +236,7 @@ func onStroke(subs []subpath, l *lineStyle, x, y float64) bool {
 
 // nearSegment reports whether p is within half a line width of the segment
 // a-b, honoring the cap style at the ends that are line ends.
-func nearSegment(a, b point, hw float64, capStyle int, ends [2]bool, p point) bool {
+func nearSegment(a, b point, hw float64, capStyle pdf.LineCap, ends [2]bool, p point) bool {
 	dx, dy := b.x-a.x, b.y-a.y
 	length := math.Hypot(dx, dy)
 	if length == 0 {
@@ -251,45 +248,33 @@ func nearSegment(a, b point, hw float64, capStyle int, ends [2]bool, p point) bo
 		return false
 	}
 	lo, hi := 0.0, length
-	if ends[0] && capStyle == testCapSquare {
+	if ends[0] && capStyle == pdf.CapSquare {
 		lo = -hw
 	}
-	if ends[1] && capStyle == testCapSquare {
+	if ends[1] && capStyle == pdf.CapSquare {
 		hi = length + hw
 	}
 	if along >= lo && along <= hi {
 		return true
 	}
-	roundA := !ends[0] || capStyle == testCapRound
-	roundB := !ends[1] || capStyle == testCapRound
+	roundA := !ends[0] || capStyle == pdf.CapRound
+	roundB := !ends[1] || capStyle == pdf.CapRound
 	return (roundA && math.Hypot(p.x-a.x, p.y-a.y) <= hw) || (roundB && math.Hypot(p.x-b.x, p.y-b.y) <= hw)
-}
-
-// invertMatrix returns the inverse of m; ok is false when m is singular.
-func invertMatrix(m matrix) (matrix, bool) {
-	det := m.det()
-	if det == 0 || math.IsNaN(det) || math.IsInf(det, 0) {
-		return identity, false
-	}
-	return matrix{
-		m[3] / det, -m[1] / det, -m[2] / det, m[0] / det,
-		(m[2]*m[5] - m[3]*m[4]) / det, (m[1]*m[4] - m[0]*m[5]) / det,
-	}, true
 }
 
 // clipAt is a clip with the matrix of the node that carries it.
 type clipAt struct {
 	clip
-	m matrix
+	m pdf.Matrix
 }
 
 func inClips(clips []clipAt, x, y float64) bool {
 	for _, cl := range clips {
-		inv, ok := invertMatrix(cl.m)
+		inv, ok := cl.m.Invert()
 		if !ok {
 			return false
 		}
-		lx, ly := inv.apply(x, y)
+		lx, ly := inv.Apply(x, y)
 		if !inside(flattenPath(cl.p), lx, ly, cl.evenOdd) {
 			return false
 		}
@@ -309,9 +294,9 @@ func treeColor(im *Image, x, y float64) (c [3]float64, ok bool) {
 			c[i] = c[i]*(1-a) + v*255*a
 		}
 	}
-	var walk func(n *node, m matrix, op float64, clips []clipAt)
-	walk = func(n *node, m matrix, op float64, clips []clipAt) {
-		m = n.m.mul(m)
+	var walk func(n *node, m pdf.Matrix, op float64, clips []clipAt)
+	walk = func(n *node, m pdf.Matrix, op float64, clips []clipAt) {
+		m = n.m.Mul(m)
 		op *= n.opacity
 		for _, cl := range n.clips {
 			clips = append(slices.Clip(clips), clipAt{clip: cl, m: m})
@@ -324,19 +309,19 @@ func treeColor(im *Image, x, y float64) (c [3]float64, ok bool) {
 		}
 	}
 	if im.root != nil {
-		walk(im.root, identity, 1, nil)
+		walk(im.root, pdf.Identity, 1, nil)
 	}
 	return c, ok
 }
 
 // paintShape paints the shape s at (x, y) through blend; it returns false
 // when the shape is painted with a gradient there.
-func paintShape(s *shapeLeaf, m matrix, x, y, op float64, blend func(css.Color, float64)) bool {
-	inv, ok := invertMatrix(m)
+func paintShape(s *shapeLeaf, m pdf.Matrix, x, y, op float64, blend func(css.Color, float64)) bool {
+	inv, ok := m.Invert()
 	if !ok {
 		return true
 	}
-	px, py := inv.apply(x, y)
+	px, py := inv.Apply(x, y)
 	subs := flattenPath(s.path)
 	supported := true
 	fill := func() {
