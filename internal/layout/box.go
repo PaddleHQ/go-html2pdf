@@ -33,8 +33,8 @@ type Box struct {
 	InlineKids bool    // block container holding only inline-level content
 	Shift      float64 // baseline shift of text (positive = up)
 	Marker     string  // list marker text ("1.")
-	MarkerKind uint8   // 0 none, 1 text, 2 disc, 3 circle, 4 square
-	Center     bool    // centered by <center> / align=center
+	MarkerKind MarkerKind
+	Center     bool // centered by <center> / align=center
 	Anchor     string
 	Heading    int
 	flexItem   bool
@@ -357,18 +357,31 @@ func runHasContent(run *Box) bool {
 	return false
 }
 
-func listMarker(typ ListStyle, n int) (marker string, kind uint8) {
+// MarkerKind is the kind of marker a list item draws.
+type MarkerKind uint8
+
+// The marker kinds: markerText draws Box.Marker, the others a shape.
+const (
+	markerNone MarkerKind = iota
+	markerText
+	markerDisc
+	markerCircle
+	markerSquare
+)
+
+// listMarker returns the marker of list item n in list style typ.
+func listMarker(typ ListStyle, n int) (marker string, kind MarkerKind) {
 	switch typ {
 	case listNone:
-		return "", 0
+		return "", markerNone
 	case listDisc:
-		return "", 2
+		return "", markerDisc
 	case listCircle:
-		return "", 3
+		return "", markerCircle
 	case listSquare:
-		return "", 4
+		return "", markerSquare
 	default:
-		return numberMarker(typ, n), 1
+		return numberMarker(typ, n), markerText
 	}
 }
 
