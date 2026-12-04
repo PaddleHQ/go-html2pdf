@@ -143,8 +143,8 @@ func TestAssembledFontsHaveValidChecksums(t *testing.T) {
 	checkSFNT(t, assembleSFNT(0x00010000, []sfntTable{{tagHead, head}, {tagMaxp, make([]byte, 6)}}))
 
 	c := NewEmptyCollection()
-	require.NoError(t, c.AddData(testFont(4, "Sum", false, false), "", false, false))
-	prog, err := c.Match([]string{"Sum"}, false, false).Subset([]uint16{1})
+	require.NoError(t, c.AddData(testFont(4, "Sum", false, false), "", 400, false))
+	prog, err := c.Match([]string{"Sum"}, 400, false).Subset([]uint16{1})
 	require.NoError(t, err)
 	checkSFNT(t, prog.Data)
 }
