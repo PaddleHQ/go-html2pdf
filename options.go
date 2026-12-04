@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"time"
@@ -98,6 +99,10 @@ type globalOptions struct {
 	MaxResourceSize      int64
 
 	Logger *slog.Logger
+
+	// BlockedAddr is a test seam: when set it decides which addresses
+	// BlockPrivateNetworks refuses, to let a loopback test server through.
+	BlockedAddr func(netip.AddrPort) bool
 
 	// PanicHook is a test seam: when set it runs at the start of every
 	// conversion, before each page is painted and after each write of the
