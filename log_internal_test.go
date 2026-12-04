@@ -97,3 +97,15 @@ func TestLoggedURLsHideCredentials(t *testing.T) {
 	require.True(t, ok, "no warning")
 	assert.Equal(t, srv.URL+"/missing.css", attrs[logURL])
 }
+
+// Problems inside SVG images reach the log through svg.Options.Warn.
+func TestSVGWarnings(t *testing.T) {
+	var h recorder
+	d := New(Logger(slog.New(&h)))
+	d.AddHTML(`<svg width="10" height="10"><image href="data:image/png;base64,!!!" width="5" height="5"/></svg>`)
+	render(t, d)
+	level, attrs, ok := h.find("failed to load SVG image")
+	require.True(t, ok, "no warning")
+	assert.Equal(t, slog.LevelWarn, level)
+	assert.Equal(t, "data:image/png;base64,!!!", attrs[logURL])
+}
