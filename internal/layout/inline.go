@@ -1,6 +1,7 @@
 package layout
 
 import (
+	"math"
 	"slices"
 	"strings"
 	"unicode"
@@ -717,8 +718,8 @@ func (ls *lineSet) inlineBoxes() {
 	for i := range line {
 		f := &line[i]
 		for j := range stack {
-			stack[j].x0 = math.Min(stack[j].x0, f.x)
-			stack[j].x1 = math.Max(stack[j].x1, f.x+f.w)
+			stack[j].x0 = min(stack[j].x0, f.x)
+			stack[j].x1 = max(stack[j].x1, f.x+f.w)
 		}
 		switch f.kind {
 		case fOpen:
@@ -753,7 +754,7 @@ func (ls *lineSet) closeBox(stack []openBox, b *Box) []openBox {
 func (ls *lineSet) emitBox(o openBox, closed bool) {
 	c, w := ls.c, ls.lb.w
 	st := o.b.St
-	if !st.decorated() || st.Visibility == kwHidden || o.x1 <= o.x0 {
+	if !st.decorated() || st.Visibility == visHidden || o.x1 <= o.x0 {
 		return
 	}
 	pt, pb := st.Padding[top].px(w)+st.BorderW[top], st.Padding[bottom].px(w)+st.BorderW[bottom]
@@ -862,7 +863,7 @@ func (ls *lineSet) textItem(f *frag, text string, endRun, b float64, m lineMetri
 // run on baseline b.
 func (ls *lineSet) decorations(f *frag, col Color, endRun, b float64) {
 	c, st := ls.c, f.box.St
-	th := math.Max(f.face.UnderlineThickness()*st.FontSize/1000, st.FontSize/18)
+	th := max(f.face.UnderlineThickness()*st.FontSize/1000, st.FontSize/18)
 	line := func(ly float64) {
 		c.items = append(c.items, Item{Kind: IRect, X: f.x, Y: ly, W: endRun - f.x, H: th, Color: col})
 	}
@@ -906,5 +907,5 @@ func (l *linkRun) add(c *ctx, href string, x0, x1, t, b float64) {
 		l.href, l.x0, l.top, l.bot = href, x0, t, b
 	}
 	l.x1 = x1
-	l.top, l.bot = math.Min(l.top, t), math.Max(l.bot, b)
+	l.top, l.bot = min(l.top, t), max(l.bot, b)
 }
