@@ -260,6 +260,20 @@ func TestUnitlessLengthsOnlyInQuirksMode(t *testing.T) {
 	assert.InDelta(t, 400, strict[0].W, 0.01, "standards mode drops width: 200")
 }
 
+func TestMinContentBreaksLikeLines(t *testing.T) {
+	// no break opportunity in any of these, so the min-content width of a
+	// float in a 1px container equals its max-content width
+	for _, text := range []string{"aa\u00a0bb", "-abc", "a\u2002b", "中\u0301x"} {
+		width := func(cw float64) float64 {
+			html := fmt.Sprintf(`<div style="width:%gpx"><div style="float:left;background:red">%s</div></div>`, cw, text)
+			rd := rects(run(t, reset+html, 400, 0), red)
+			require.Len(t, rd, 1, "float in %gpx: %q", cw, text)
+			return rd[0].W
+		}
+		assert.InDelta(t, width(400), width(1), 0.01, "min-content of %q", text)
+	}
+}
+
 // In quirks mode QtWebKit drops the user-agent sheet's quirky margins (the
 // top margin of headings, paragraphs and lists, the bottom margin of
 // paragraphs) at the start and end of the body or a table cell. Author
