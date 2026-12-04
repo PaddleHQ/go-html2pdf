@@ -1,10 +1,9 @@
-package css_test
+package css
 
 import (
 	"strings"
 	"testing"
 
-	"github.com/PaddleHQ/go-html2pdf/internal/css"
 	"github.com/PaddleHQ/go-html2pdf/internal/dom"
 
 	"github.com/stretchr/testify/assert"
@@ -44,20 +43,20 @@ func TestSubstitute(t *testing.T) {
 		{"nothing to do", "nothing to do", true},
 	}
 	for _, tt := range tests {
-		got, ok := css.Substitute(tt.in, lookupIn(vars))
+		got, ok := Substitute(tt.in, lookupIn(vars))
 		assert.Equal(t, tt.want, got, "Substitute(%q)", tt.in)
 		assert.Equal(t, tt.ok, ok, "Substitute(%q) ok", tt.in)
 	}
 }
 
 func TestSubstituteBounded(t *testing.T) {
-	vars := map[string]string{"--big": strings.Repeat("x", css.MaxVarLength/2+1)}
-	_, ok := css.Substitute("var(--big) var(--big)", lookupIn(vars))
+	vars := map[string]string{"--big": strings.Repeat("x", MaxVarLength/2+1)}
+	_, ok := Substitute("var(--big) var(--big)", lookupIn(vars))
 	assert.False(t, ok, "oversized substitution succeeded")
-	_, ok = css.Substitute("var(--big)", lookupIn(vars))
+	_, ok = Substitute("var(--big)", lookupIn(vars))
 	assert.True(t, ok, "substitution under the limit failed")
 	deep := strings.Repeat("var(--x, ", 100) + "1px" + strings.Repeat(")", 100)
-	_, ok = css.Substitute(deep, lookupIn(nil))
+	_, ok = Substitute(deep, lookupIn(nil))
 	assert.False(t, ok, "deeply nested fallbacks were accepted")
 }
 
@@ -68,7 +67,7 @@ func TestResolvePending(t *testing.T) {
 	}
 	decls := func(s string) map[string]string {
 		m := map[string]string{}
-		for _, d := range css.ParseInline(s, "") {
+		for _, d := range ParseDeclarations(s, "") {
 			m[d.Name] = d.Value
 		}
 		return m
@@ -95,43 +94,43 @@ func TestResolvePending(t *testing.T) {
 	}
 	for _, tt := range tests {
 		v, ok := decls(tt.decl)[tt.prop]
-		if !assert.True(t, ok && css.IsPending(v), "%s: %s = %q, want a pending value", tt.decl, tt.prop, v) {
+		if !assert.True(t, ok && IsPending(v), "%s: %s = %q, want a pending value", tt.decl, tt.prop, v) {
 			continue
 		}
-		got, ok := css.ResolvePending(tt.prop, v, lookupIn(vars))
+		got, ok := ResolvePending(tt.prop, v, lookupIn(vars))
 		assert.Equal(t, tt.want, got, "%s: %s", tt.decl, tt.prop)
 		assert.Equal(t, tt.ok, ok, "%s: %s ok", tt.decl, tt.prop)
 	}
 	// A longhand declared after a shorthand with var() still wins.
 	d := decls("margin: var(--m); margin-top: 9px")
 	assert.Equal(t, "9px", d["margin-top"], "cascade order lost")
-	assert.True(t, css.IsPending(d["margin-left"]), "cascade order lost: margin-left not pending")
+	assert.True(t, IsPending(d["margin-left"]), "cascade order lost: margin-left not pending")
 }
 
 func TestCustomPropertyCascade(t *testing.T) {
 	doc := dom.Parse(`<html><body><div id=a class=x style="--inline: 3px; --Imp: no"></div><p id=p></p></body></html>`)
-	c := css.NewCascade()
-	c.Add(css.Parse(`
+	c := NewCascade()
+	c.Add(Parse(`
 		:root { --root: 1px }
 		.x { --Imp: yes !important; --inline: 2px; --cls: var(--root) }
 		@media print { #a { --media: print } }
 		@media screen { #a { --media: screen } }
 		#a::before { content: var(--label, "x"); --label: "b" }
-	`, css.Options{Media: "print"}), css.OriginAuthor)
-	c.Add(css.Parse(`#p { --user: u }`, css.Options{}), css.OriginUser)
-	a := c.Compute(findID(t, doc, "a"))
+	`, Options{Media: "print"}), OriginAuthor)
+	c.Add(Parse(`#p { --user: u }`, Options{}), OriginUser)
+	a := c.Compute(findID(t, doc, "a")).Decls
 	for k, want := range map[string]string{"--inline": "3px", "--Imp": "yes", "--cls": "var(--root)", "--media": "print"} {
 		assert.Equal(t, want, a[k], "%s", k)
 	}
-	assert.Equal(t, "1px", c.Compute(doc.Find("html"))["--root"], ":root --root")
-	assert.Equal(t, "u", c.Compute(findID(t, doc, "p"))["--user"], "user sheet --user")
-	b := c.ComputePseudo(findID(t, doc, "a"), "before")
+	assert.Equal(t, "1px", c.Compute(doc.Find("html")).Decls["--root"], ":root --root")
+	assert.Equal(t, "u", c.Compute(findID(t, doc, "p")).Decls["--user"], "user sheet --user")
+	b := c.ComputePseudo(findID(t, doc, "a"), "before").Decls
 	assert.Equal(t, `"b"`, b["--label"], "::before --label")
-	assert.True(t, css.IsPending(b["content"]), "::before content is not pending")
+	assert.True(t, IsPending(b["content"]), "::before content is not pending")
 }
 
 func TestPendingNotForged(t *testing.T) {
 	for _, s := range []string{"width: \x01height:5px", "width:\x01width:var(--nope, 7px)", "--x: a\x01width:1px"} {
-		assert.Empty(t, css.ParseInline(s, ""), "%q", s)
+		assert.Empty(t, ParseDeclarations(s, ""), "%q", s)
 	}
 }
