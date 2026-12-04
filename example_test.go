@@ -1,6 +1,7 @@
 package html2pdf_test
 
 import (
+	"context"
 	"fmt"
 	"log"
 
@@ -8,7 +9,7 @@ import (
 )
 
 func ExampleFromHTML() {
-	pdf, err := html2pdf.FromHTML("<h1>Hello</h1><p>Rendered without a browser.</p>")
+	pdf, err := html2pdf.FromHTML(context.Background(), "<h1>Hello</h1><p>Rendered without a browser.</p>")
 	if err != nil {
 		log.Fatal(err)
 	}
