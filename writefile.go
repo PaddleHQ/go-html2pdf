@@ -1,6 +1,7 @@
 package html2pdf
 
 import (
+	"bytes"
 	"errors"
 	"io/fs"
 	"math/rand/v2"
@@ -9,26 +10,32 @@ import (
 	"strconv"
 )
 
-// fileWriter is the io.Writer behind WriteFileContext. The file is opened
-// on the first write, so that a conversion that fails before producing any
-// output does not touch the file system. A regular file (or a new one) is
-// written under a temporary name in the same directory and renamed over
-// path by commit; anything else at path — a device, a named pipe, a
-// symbolic link — is written in place, as is a file whose directory does
-// not allow creating the temporary file.
+// fileWriter is the io.Writer behind WriteFileContext. Nothing touches the
+// file system before the first write, so that a conversion that fails
+// before producing any output leaves no trace. A regular file, a new one or
+// the target of a symbolic link is written under a temporary name in its
+// directory, synced and renamed over it by commit. What cannot be replaced
+// that way, a device, a named pipe or a file in a directory where no file
+// can be created, is held in memory and written in place by commit, so a
+// failed conversion leaves it as it was too.
 type fileWriter struct {
-	path string
-	f    *os.File
-	tmp  string // temporary file name; "" when writing path in place
-	err  error  // first error opening or writing the file
+	path   string
+	target string        // path with symbolic links resolved
+	f      *os.File      // the temporary file
+	tmp    string        // its name
+	buf    *bytes.Buffer // the PDF, when path is written in place
+	err    error         // first error opening or writing the file
 }
 
 func (w *fileWriter) Write(p []byte) (int, error) {
-	if w.err == nil && w.f == nil {
+	if w.err == nil && w.f == nil && w.buf == nil {
 		w.err = w.open()
 	}
 	if w.err != nil {
 		return 0, w.err
+	}
+	if w.buf != nil {
+		return w.buf.Write(p) //nolint:wrapcheck // a bytes.Buffer fails only by panicking
 	}
 	n, err := w.f.Write(p)
 	if err != nil {
@@ -38,30 +45,46 @@ func (w *fileWriter) Write(p []byte) (int, error) {
 }
 
 func (w *fileWriter) open() error {
-	fi, err := os.Lstat(w.path) //nolint:gosec // G703: writing the file the caller named is the purpose
+	w.target = w.path
+	if t, err := filepath.EvalSymlinks(w.path); err == nil {
+		w.target = t
+	}
+	fi, err := os.Stat(w.target) //nolint:gosec // G703: writing the file the caller named is the purpose
 	if err == nil && !fi.Mode().IsRegular() {
-		return w.openInPlace()
+		w.buf = new(bytes.Buffer)
+		return nil
 	}
 	if err == nil {
 		// Replacing the file must not succeed where writing it would fail
 		// (a read-only file, say).
-		f, err := os.OpenFile(w.path, os.O_WRONLY, 0) //nolint:gosec // G703: the file the caller named
+		f, err := os.OpenFile(w.target, os.O_WRONLY, 0) //nolint:gosec // G703: the file the caller named
 		if err != nil {
 			return err //nolint:wrapcheck // WriteFileContext returns file system errors as os.WriteFile does
 		}
 		_ = f.Close() // opened only to test access; nothing was written
 	}
-	dir, base := filepath.Split(w.path)
+	return w.createTemp(fi)
+}
+
+// createTemp creates the temporary file next to the target, which keeps the
+// mode of the existing file fi, if any. Where the directory takes no new
+// file the PDF is held in memory instead.
+func (w *fileWriter) createTemp(fi fs.FileInfo) error {
+	dir, base := filepath.Split(w.target)
 	for range 100 {
 		//nolint:gosec // G404: O_EXCL never opens an existing file or follows a link, and a taken name is retried
 		name := filepath.Join(dir, "."+base+"."+strconv.FormatUint(rand.Uint64(), 36)+".tmp")
 		//nolint:gosec // G302: 0o644 before umask, as documented for WriteFile; an existing file's mode is copied below
 		f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-		if errors.Is(err, fs.ErrExist) {
+		switch {
+		case errors.Is(err, fs.ErrExist):
 			continue
-		}
-		if err != nil {
-			return w.openInPlace()
+		case errors.Is(err, fs.ErrNotExist):
+			// no such directory: the error os.WriteFile gives
+			return &fs.PathError{Op: "open", Path: w.path, Err: errors.Unwrap(err)}
+		case err != nil:
+			w.buf = new(bytes.Buffer) // written in place by commit, whose error is the one reported
+			return nil                //nolint:nilerr // see above
 		}
 		w.f, w.tmp = f, name
 		if fi != nil {
@@ -70,47 +93,57 @@ func (w *fileWriter) open() error {
 		}
 		return nil
 	}
-	return w.openInPlace()
-}
-
-func (w *fileWriter) openInPlace() error {
-	f, err := os.OpenFile(w.path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644) //nolint:gosec // G302: the documented mode of WriteFile
-	if err != nil {
-		return err //nolint:wrapcheck // WriteFileContext returns file system errors as os.WriteFile does
-	}
-	w.f = f
+	w.buf = new(bytes.Buffer)
 	return nil
 }
 
-// commit finishes a successful write.
+// commit finishes a successful conversion.
 func (w *fileWriter) commit() error {
-	if w.err == nil && w.f == nil {
+	if w.err == nil && w.f == nil && w.buf == nil {
 		w.err = w.open() // nothing was written: still create the file
 	}
 	if w.err != nil {
 		w.abort()
 		return w.err
 	}
-	err := w.f.Close()
-	if err == nil && w.tmp != "" {
-		err = os.Rename(w.tmp, w.path)
+	if w.buf != nil {
+		//nolint:gosec // G306: 0o644 before umask, the documented mode of WriteFile
+		return os.WriteFile(w.path, w.buf.Bytes(), 0o644) //nolint:wrapcheck // returned as os.WriteFile returns it
 	}
-	if err != nil && w.tmp != "" {
-		_ = os.Remove(w.tmp) // best effort: the close or rename error is the one reported
+	err := w.f.Sync()
+	if cerr := w.f.Close(); err == nil {
+		err = cerr
 	}
-	return err //nolint:wrapcheck // WriteFileContext returns file system errors as os.WriteFile does
+	if err == nil {
+		err = os.Rename(w.tmp, w.target)
+	}
+	if err != nil {
+		_ = os.Remove(w.tmp) // best effort: the sync, close or rename error is the one reported
+		return err           //nolint:wrapcheck // WriteFileContext returns file system errors as os.WriteFile does
+	}
+	syncDir(filepath.Dir(w.target))
+	return nil
 }
 
-// abort discards a failed write: the temporary file is removed. A file
-// written in place is left as it is, as os.WriteFile leaves it.
+// syncDir makes a rename in dir durable where the system allows syncing a
+// directory. It is best effort: the file is complete under its name either
+// way.
+func syncDir(dir string) {
+	d, err := os.Open(dir) //nolint:gosec // G304: the directory of the file the caller named
+	if err != nil {
+		return
+	}
+	_ = d.Sync()
+	_ = d.Close()
+}
+
+// abort discards a failed conversion: the temporary file is removed, and
+// nothing is written in place.
 func (w *fileWriter) abort() {
+	w.buf = nil
 	if w.f == nil {
 		return
 	}
-	// Best effort: the error that stopped the conversion is the one
-	// reported, and a file written in place is left as it is.
-	_ = w.f.Close()
-	if w.tmp != "" {
-		_ = os.Remove(w.tmp)
-	}
+	_ = w.f.Close() // best effort: the error that stopped the conversion is the one reported
+	_ = os.Remove(w.tmp)
 }
