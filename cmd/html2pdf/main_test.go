@@ -278,14 +278,17 @@ func TestReadArgsFromStdinCombinesWithCommandLine(t *testing.T) {
 
 func TestReadArgsFromStdinErrors(t *testing.T) {
 	workdir(t)
-	lines := "--bogus a.html x.pdf\nmissing.html y.pdf\na.html ok.pdf\n--help\n"
-	r := runArgs(t, lines, "-q", "--read-args-from-stdin")
-	assert.Equal(t, exitUsageError, r.status, "status (the highest failure)")
-	for _, want := range []string{"unknown option --bogus", "missing.html", "--help cannot be used"} {
-		assert.Contains(t, r.stderr, want, "stderr lacks %q", want)
+	for _, tt := range []struct{ lines, want string }{
+		{"--bogus a.html x.pdf\na.html after.pdf\n", "unknown option --bogus"},
+		{"missing.html y.pdf\na.html after.pdf\n", "missing.html"},
+		{"--help\na.html after.pdf\n", "--help cannot be used"},
+	} {
+		r := runArgs(t, tt.lines, "-q", "--read-args-from-stdin")
+		assert.Equal(t, exitError, r.status, "%q", tt.lines)
+		assert.Contains(t, r.stderr, tt.want, "%q", tt.lines)
+		// As in wkhtmltopdf, a failing line ends the run.
+		assert.NoFileExists(t, "after.pdf", "%q", tt.lines)
 	}
-	// A failing line does not stop the following ones.
-	readPDF(t, "ok.pdf")
 }
 
 func TestExtensionFlags(t *testing.T) {
@@ -454,8 +457,8 @@ func TestReadArgsFromStdinRejectsDash(t *testing.T) {
 	assert.Equal(t, exitUsageError, r.status)
 	assert.Contains(t, r.stderr, "- cannot be used as an input with --read-args-from-stdin")
 	readPDF(t, "a.pdf")
-	readPDF(t, "b.pdf")
 	assert.NoFileExists(t, "dash.pdf")
+	assert.NoFileExists(t, "b.pdf")
 }
 
 // Canceling the context, as a signal does, stops a wait on stdin.
