@@ -96,6 +96,7 @@ type compiler struct {
 	grads   map[*dom.Node]*gradDef
 	paths   map[*dom.Node]path
 	active  map[*dom.Node]bool // elements being expanded by use or clip-path
+	styles  map[*dom.Node]*css.Computed
 	nodes   int
 	work    int // see defaultMaxWork
 	maxWork int
@@ -116,10 +117,21 @@ func (c *compiler) props(n *dom.Node, parent *style) props {
 		if c.cascade == nil {
 			c.cascade = css.NewCascade()
 		}
-		p.css = c.cascade.Compute(n)
+		p.css = c.compute(n)
 		p.vars, p.ownVars = inheritVars(p.css.Decls, parent.vars)
 	}
 	return p
+}
+
+// compute cascades n once: selector matching depends on the element only,
+// and <use> visits it once per instance.
+func (c *compiler) compute(n *dom.Node) *css.Computed {
+	if cs, ok := c.styles[n]; ok {
+		return cs
+	}
+	cs := c.cascade.Compute(n)
+	c.styles[n] = cs
+	return cs
 }
 
 // NewIDIndex returns a lookup over the ids of the whole document that contains
