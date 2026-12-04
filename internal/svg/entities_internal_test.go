@@ -93,3 +93,19 @@ func TestStandaloneFileSyntax(t *testing.T) {
 	require.Equal(t, "#000000", hex(got[1].fill.c), "second leaf fill")
 	assert.InDelta(t, 10, im.Width, 1e-9, "width")
 }
+
+// The internal subset may be closed by "]" and ">" with white space
+// between, and the svg: prefix is matched in any case, as IsSVG does.
+func TestStandaloneFileVariants(t *testing.T) {
+	t.Parallel()
+	for name, src := range map[string]string{
+		"spaced subset end": "<!DOCTYPE svg [ <!ENTITY c \"]#0000ff\"> ]\n ><svg width='10' height='10'>" +
+			"<rect width='1' height='1' fill='&c;'/><circle r='1'/></svg>",
+		"upper-case prefix": "<SVG:svg xmlns:svg='http://www.w3.org/2000/svg' width='10' height='10'>" +
+			"<Svg:rect width='1' height='1'/><SVG:circle r='1'/></SVG:svg>",
+	} {
+		im, err := ParseBytes([]byte(src), testOptions)
+		require.NoError(t, err, name)
+		assert.Len(t, leaves(im), 2, "%s: a self-closed shape and its sibling", name)
+	}
+}
