@@ -405,3 +405,41 @@ func TestLibraryOnlyOptions(t *testing.T) {
 	assert.Equal(t, exitError, r.status, "--max-pages 1 with two copies: stderr %s", r.stderr)
 	assert.Contains(t, r.stderr, "limit", "stderr")
 }
+
+// Exit statuses follow wkhtmltopdf: 1 for a usage error, 2 when a document's
+// server answers 404 and 3 when it answers 401, even when the load error is
+// ignored, and 1 for any other HTTP error.
+func TestExitStatuses(t *testing.T) {
+	workdir(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/missing":
+			http.NotFound(w, r)
+		case "/private":
+			w.WriteHeader(http.StatusUnauthorized)
+		case "/broken":
+			w.WriteHeader(http.StatusInternalServerError)
+		default:
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = w.Write([]byte(page))
+		}
+	}))
+	defer srv.Close()
+	for _, tt := range []struct {
+		args []string
+		want int
+	}{
+		{[]string{"--bogus", "a.html", "out.pdf"}, 1},
+		{[]string{srv.URL + "/missing", "out.pdf"}, 2},
+		{[]string{srv.URL + "/private", "out.pdf"}, 3},
+		{[]string{srv.URL + "/broken", "out.pdf"}, 1},
+		{[]string{"--load-error-handling", "ignore", srv.URL + "/missing", "out.pdf"}, 2},
+		{[]string{"-q", "--load-error-handling", "skip", srv.URL + "/missing", "a.html", "out.pdf"}, 2},
+		{[]string{srv.URL + "/ok", "out.pdf"}, 0},
+	} {
+		r := runArgs(t, "", tt.args...)
+		assert.Equal(t, tt.want, r.status, "%v: stderr %s", tt.args, r.stderr)
+	}
+	r := runArgs(t, "", srv.URL+"/missing", "out.pdf")
+	assert.Contains(t, r.stderr, "Exit with code 2 due to http error: 404 Not Found")
+}
