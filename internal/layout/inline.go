@@ -149,7 +149,7 @@ func (c *ctx) inlineLines(b *Box, x, y, w float64, breakAt int) *lineBuilder {
 	} else {
 		for _, f := range lb.line {
 			if f.kind == fOpen && f.box.Anchor != "" {
-				c.items = append(c.items, Item{Kind: IAnchor, Y: lb.y, URL: f.box.Anchor})
+				c.items = append(c.items, Item{Kind: IAnchor, Y: lb.y, Anchor: f.box.Anchor})
 			}
 		}
 	}
@@ -1089,7 +1089,7 @@ func (ls *lineSet) inlineBoxes() {
 		case fOpen:
 			stack = append(stack, openBox{f.box, f.x, f.x + f.w, true})
 			if f.box.Anchor != "" {
-				c.items = append(c.items, Item{Kind: IAnchor, Y: ls.y, URL: f.box.Anchor})
+				c.items = append(c.items, Item{Kind: IAnchor, Y: ls.y, Anchor: f.box.Anchor})
 			}
 		case fClose:
 			stack = ls.closeBox(stack, f.box)

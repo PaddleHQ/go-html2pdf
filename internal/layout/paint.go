@@ -17,11 +17,11 @@ const (
 	IText                    // a run of text on one line
 	IImage                   // replaced image
 	ILink                    // hyperlink area (URL)
-	IAnchor                  // named destination (URL = name) at Y
-	IHeading                 // h1–h6 (Level, Text) at Y
-	IEllipse                 // filled (Level 0) or stroked (Level 1) ellipse
-	ICheck                   // checkbox (Level 0) or radio button (Level 1)
-	IField                   // form field: Level 0 text, 1 multi-line text, 2 checkbox
+	IAnchor                  // named destination (Anchor) at Y
+	IHeading                 // h1–h6 (Heading, Text, Anchor) at Y
+	IEllipse                 // filled ellipse, or a ring when Ring
+	ICheck                   // checkbox, or a radio button when Radio
+	IField                   // form field of kind Field named Name
 	// IClipPush starts clipping the items that follow to its rectangle,
 	// rounded by Deco.Radius when Deco is set (overflow other than visible);
 	// a matching IClipPop ends it. Pairs nest and are balanced in a layout
@@ -29,6 +29,20 @@ const (
 	IClipPush
 	IClipPop
 )
+
+// FieldKind is the kind of an IField form field.
+type FieldKind uint8
+
+// The form field kinds.
+const (
+	FieldText FieldKind = iota
+	FieldMultiline
+	FieldCheckbox
+)
+
+var fieldKindNames = [...]string{FieldText: "text", FieldMultiline: "multiline", FieldCheckbox: "checkbox"}
+
+func (k FieldKind) String() string { return fieldKindNames[k] }
 
 // Deco holds the less common decoration of a rectangle.
 type Deco struct {
@@ -52,10 +66,16 @@ type Item struct {
 	Size, Base float64
 	LetterSp   float64
 	WordSp     float64
-	URL        string
-	Level      int
-	On         bool
-	Kern       bool // IText: apply the face's pair kerning
+	URL        string    // ILink: the link target
+	Anchor     string    // IAnchor, IHeading: the named destination
+	Src        string    // IImage: the image source
+	Name       string    // IField: the form field name
+	Heading    int       // IHeading: the heading level, 1 to 6
+	Field      FieldKind // IField
+	Ring       bool      // IEllipse: a stroked ring, not a filled disc
+	Radio      bool      // ICheck: a radio button, not a checkbox
+	On         bool      // ICheck, IField: checked
+	Kern       bool      // IText: apply the face's pair kerning
 	Deco       *Deco
 }
 
@@ -138,19 +158,19 @@ func (p *Painter) image(it *Item) {
 	if it.W <= 0 || it.H <= 0 {
 		return
 	}
-	if draw := p.vector(it.URL); draw != nil {
+	if draw := p.vector(it.Src); draw != nil {
 		p.opacity(it.Color.A)
 		draw(it.X, it.Y, it.W, it.H)
-	} else if img := p.Image(it.URL, it.W, it.H); img != nil {
+	} else if img := p.Image(it.Src, it.W, it.H); img != nil {
 		p.opacity(it.Color.A)
 		p.Page.DrawImage(img, it.X, it.Y, it.W, it.H)
 	}
 }
 
-// ellipse draws a filled ellipse, or a ring when Level is 1.
+// ellipse draws a filled ellipse, or a ring.
 func (p *Painter) ellipse(it *Item) {
 	pg := p.Page
-	if it.Level == 1 {
+	if it.Ring {
 		lw := max(it.W/8, 0.5)
 		pg.SetStrokeColor(it.Color.R, it.Color.G, it.Color.B)
 		p.opacity(it.Color.A)
@@ -512,7 +532,7 @@ func (p *Painter) check(it *Item) {
 	pg.SetFillColor(1, 1, 1)
 	pg.SetStrokeColor(0.46, 0.46, 0.46)
 	pg.SetLineWidth(1)
-	if it.Level == 1 {
+	if it.Radio {
 		if ellipseIn(pg, x+0.5, y+0.5, w-1, h-1) {
 			pg.Fill()
 			ellipseIn(pg, x+0.5, y+0.5, w-1, h-1)
