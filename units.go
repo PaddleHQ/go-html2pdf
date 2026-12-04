@@ -3,8 +3,12 @@ package html2pdf
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
+
+	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
+	"github.com/PaddleHQ/go-html2pdf/internal/css"
 )
 
 const mm = 72.0 / 25.4 // points per millimeter
@@ -26,45 +30,48 @@ var (
 func parseUnitReal(s string) (float64, error) {
 	s = strings.TrimSpace(s)
 	i := len(s)
-	for i > 0 && (s[i-1] < '0' || s[i-1] > '9') && s[i-1] != '.' {
+	for i > 0 && !ascii.IsDigit(s[i-1]) && s[i-1] != '.' {
 		i--
 	}
 	v, err := strconv.ParseFloat(strings.TrimSpace(s[:i]), 64)
-	if err != nil {
+	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
 		return 0, fmt.Errorf("%w %q", errInvalidLength, s)
 	}
-	if pt, ok := unitToPoints(v, strings.ToLower(strings.TrimSpace(s[i:]))); ok {
+	if pt, ok := unitToPoints(v, ascii.ToLower(strings.TrimSpace(s[i:]))); ok {
 		return pt, nil
 	}
 	return 0, fmt.Errorf("%w %q", errUnknownUnit, s)
 }
 
-// unitToPoints converts v in one of the units of <unitreal> to points.
+// unitToPoints converts v in one of the units of <unitreal> to points. The
+// CSS units come from the shared table; q is not a unitreal unit.
 func unitToPoints(v float64, unit string) (float64, bool) {
 	switch unit {
-	case "", "mm":
-		return v * mm, true
-	case "cm":
-		return v * 10 * mm, true
+	case "":
+		unit = "mm"
 	case "m":
 		return v * 1000 * mm, true
-	case "in", "inch":
-		return v * 72, true
-	case "pt", "point":
-		return v, true
-	case "pc", "pica":
-		return v * 12, true
-	case "px", "pixel":
-		return v * 0.75, true
+	case "inch":
+		unit = "in"
+	case "point":
+		unit = "pt"
+	case "pica":
+		unit = "pc"
+	case "pixel":
+		unit = "px"
 	case "dd", "didot":
 		return v * 0.375 * mm, true
 	case "cc", "cicero":
 		return v * 4.5 * mm, true
+	case "q":
+		return 0, false
 	}
-	return 0, false
+	px, ok := css.AbsoluteUnitPx(unit)
+	return v * px * 0.75, ok
 }
 
 // Paper sizes accepted by --page-size (the QPrinter::PaperSize names), in mm.
+// Ledger is 17 by 11 inches, landscape, as QPrinter defines it.
 var pageSizes = map[string][2]float64{
 	"a0": {841, 1189}, "a1": {594, 841}, "a2": {420, 594}, "a3": {297, 420}, "a4": {210, 297},
 	"a5": {148, 210}, "a6": {105, 148}, "a7": {74, 105}, "a8": {52, 74}, "a9": {37, 52},
@@ -93,7 +100,7 @@ func customPageSize(g *globalOptions, w, h float64) (width, height float64, err 
 
 // pageGeometry returns the page size in points.
 func pageGeometry(g *globalOptions) (w, h float64, err error) {
-	size, ok := pageSizes[strings.ToLower(or(g.PageSize, "A4"))]
+	size, ok := pageSizes[ascii.ToLower(or(g.PageSize, "A4"))]
 	if !ok && (g.PageWidth == "" || g.PageHeight == "") {
 		return 0, 0, fmt.Errorf("%w %q", errUnknownPageSize, g.PageSize)
 	}
@@ -101,7 +108,7 @@ func pageGeometry(g *globalOptions) (w, h float64, err error) {
 	if w, h, err = customPageSize(g, w, h); err != nil {
 		return w, h, err
 	}
-	switch strings.ToLower(g.Orientation) {
+	switch ascii.ToLower(g.Orientation) {
 	case "", "portrait":
 	case landscape:
 		w, h = h, w

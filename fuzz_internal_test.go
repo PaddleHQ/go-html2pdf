@@ -19,11 +19,8 @@ func FuzzParseUnitReal(f *testing.F) {
 		v, err := parseUnitReal(s)
 		if err != nil {
 			assert.Zero(t, v, "parseUnitReal(%q) with error %v", s, err)
+			return
 		}
-		if err == nil && math.IsNaN(v) {
-			// ParseFloat accepts "NaN"; the converter treats the result as
-			// a length, so record it rather than fail the fuzz run.
-			t.Logf("parseUnitReal(%q) = NaN", s)
-		}
+		assert.False(t, math.IsNaN(v) || math.IsInf(v, 0), "parseUnitReal(%q) = %v", s, v)
 	})
 }
