@@ -31,7 +31,13 @@ const (
 	argPassword  = "<password>"
 	argURL       = "<url>"
 	argReal      = "<real>"
+	argNumber    = "<number>"
+	argLevel     = "<level>"
+	argBytes     = "<bytes>"
 )
+
+// valueNone turns off what --log-level, --pdfa and --permissions set.
+const valueNone = "none"
 
 // Help texts shared by several flags.
 const (
@@ -43,7 +49,7 @@ const (
 
 // logLevels are the values of --log-level.
 var logLevels = map[string]slog.Level{
-	"none": logOff, "error": slog.LevelError, "warn": slog.LevelWarn, "info": slog.LevelInfo,
+	valueNone: logOff, "error": slog.LevelError, "warn": slog.LevelWarn, "info": slog.LevelInfo,
 }
 
 // scope says where on the command line a flag may appear.
@@ -231,7 +237,7 @@ var permissionNames = map[string]html2pdf.Permission{
 	"print": html2pdf.PermitPrint, "print-high-quality": html2pdf.PermitPrintHighQuality,
 	"modify": html2pdf.PermitModify, "copy": html2pdf.PermitCopy, "annotate": html2pdf.PermitAnnotate,
 	"fill-forms": html2pdf.PermitFillForms, "accessibility": html2pdf.PermitAccessibility,
-	"assemble": html2pdf.PermitAssemble, "all": html2pdf.PermitAll, "none": 0,
+	"assemble": html2pdf.PermitAssemble, "all": html2pdf.PermitAll, valueNone: 0,
 }
 
 func permissionsF(v []string) (html2pdf.GlobalOption, error) {
@@ -255,6 +261,17 @@ func cipherF(v []string) (html2pdf.GlobalOption, error) {
 		return html2pdf.EncryptionCipher(html2pdf.CipherAES128), nil
 	}
 	return nil, fmt.Errorf("%w, got %q", errExpectedCipher, v[0])
+}
+
+// pdfaLevels are the values of --pdfa.
+var pdfaLevels = map[string]html2pdf.PDFALevel{valueNone: html2pdf.PDFANone, "2b": html2pdf.PDFA2b, "3b": html2pdf.PDFA3b}
+
+func pdfaF(v []string) (html2pdf.GlobalOption, error) {
+	l, ok := pdfaLevels[strings.ToLower(v[0])]
+	if !ok {
+		return nil, fmt.Errorf("%w 2b, 3b, none, got %q", errExpectedOneOf, v[0])
+	}
+	return html2pdf.PDFA(l), nil
 }
 
 // duration accepts a Go duration ("90s", "2m") or a bare number of seconds.
@@ -291,7 +308,7 @@ var sections = []section{
 		{"--collate", "", "", "Collate when printing multiple copies (default)", gOpt(boolF(html2pdf.NoCollate, false))},
 		{"--no-collate", "", "", "Do not collate when printing multiple copies", gOpt(boolF(html2pdf.NoCollate, true))},
 		{"--cookie-jar", "", argPath, helpIgnoredCookies, ignoredG(1)},
-		{"--copies", "", "<number>", "Number of copies to print into the pdf file (default 1)", gOpt(intF(html2pdf.Copies))},
+		{"--copies", "", argNumber, "Number of copies to print into the pdf file (default 1)", gOpt(intF(html2pdf.Copies))},
 		{"--dpi", "-d", "<dpi>", "Change the dpi explicitly (default 96)", gOpt(intF(html2pdf.DPI))},
 		{"--extended-help", "-H", "", "Display this help", action("help")},
 		{"--grayscale", "-g", "", "PDF will be generated in grayscale", gOpt(boolF(html2pdf.Grayscale, true))},
@@ -300,7 +317,7 @@ var sections = []section{
 		{"--image-dpi", "", "<integer>", "Scale embedded images down to this dpi (default 600)", gOpt(intF(html2pdf.ImageDPI))},
 		{"--image-quality", "", "<integer>", "JPEG quality of recompressed images (default 94)", gOpt(intF(html2pdf.ImageQuality))},
 		{"--license", "", "", "Output license information and exit", action("license")},
-		{"--log-level", "", "<level>", "Set log level to: none, error, warn or info (default info)", logLevelFlag()},
+		{"--log-level", "", argLevel, "Set log level to: none, error, warn or info (default info)", logLevelFlag()},
 		{
 			"--lowquality", "-l", "",
 			"Generates lower quality pdf. Useful to shrink the result document space",
@@ -344,7 +361,7 @@ var sections = []section{
 		{"--dump-outline", "", "<file>", "Dump the outline to a file", gOpt(strF(html2pdf.DumpOutline))},
 		{"--outline", "", "", "Put an outline into the pdf (default)", gOpt(boolF(html2pdf.NoOutline, false))},
 		{"--no-outline", "", "", "Do not put an outline into the pdf", gOpt(boolF(html2pdf.NoOutline, true))},
-		{"--outline-depth", "", "<level>", "Set the depth of the outline (default 4)", gOpt(intF(html2pdf.OutlineDepth))},
+		{"--outline-depth", "", argLevel, "Set the depth of the outline (default 4)", gOpt(intF(html2pdf.OutlineDepth))},
 	}},
 	{"Page Options", []flag{
 		{
@@ -559,12 +576,12 @@ var sections = []section{
 			gOpt(boolF(html2pdf.BlockPrivateNetworks, true)),
 		},
 		{
-			"--max-resource-size", "", "<bytes>",
+			"--max-resource-size", "", argBytes,
 			"Largest document or resource that is read (default 268435456)",
 			gOpt(int64F(html2pdf.MaxResourceSize)),
 		},
 		{
-			"--cache-size", "", "<bytes>",
+			"--cache-size", "", argBytes,
 			"Keep up to this many bytes of fetched images, fonts and style sheets, and of decoded fonts, in " +
 				"memory and reuse them in the later conversions of --read-args-from-stdin",
 			cacheSizeFlag(),
@@ -605,6 +622,70 @@ var sections = []section{
 			"--compact-pdf", "", "",
 			"Write a smaller PDF 1.5 file with object and cross-reference streams",
 			gOpt(boolF(html2pdf.CompactPDF, true)),
+		},
+		{"--author", "", argText, "The author of the pdf (default: <meta name=\"author\"> of the first document)", gOpt(strF(html2pdf.Author))},
+		{
+			"--subject", "", argText,
+			"The subject of the pdf (default: <meta name=\"description\"> of the first document)",
+			gOpt(strF(html2pdf.Subject)),
+		},
+		{
+			"--keywords", "", argText,
+			"The keywords of the pdf, separated by commas (default: <meta name=\"keywords\"> of the first document)",
+			gOpt(strF(html2pdf.Keywords)),
+		},
+		{"--creator", "", argText, "The application that created the pdf (default go-html2pdf)", gOpt(strF(html2pdf.Creator))},
+		{
+			"--lang", "", "<tag>",
+			"The language of the pdf as a BCP 47 tag such as en-GB (default: <html lang> of the first document)",
+			gOpt(strF(html2pdf.Lang)),
+		},
+		{"--xmp-metadata", "", "", "Also write the metadata as an XMP stream", gOpt(boolF(html2pdf.XMPMetadata, true))},
+		{
+			"--pdfa", "", argLevel,
+			"Produce a PDF/A file of conformance level 2b or 3b, or none (default none)",
+			gOpt(conv[html2pdf.GlobalOption]{1, pdfaF}),
+		},
+		{
+			"--css-page-rules", "", "",
+			"Take the page size and margins not given as flags from the documents' @page rules",
+			gOpt(boolF(html2pdf.CSSPageRules, true)),
+		},
+		{
+			"--layout-media-queries", "", "",
+			"Evaluate width and height media queries against the page instead of a 0x0 viewport",
+			pOpt(boolF(html2pdf.LayoutMediaQueries, true)),
+		},
+		{
+			"--date-format", "", "<layout>",
+			"Go time layout of the [date] header and footer variable (default 1/2/06)",
+			gOpt(strF(html2pdf.DateFormat)),
+		},
+		{
+			"--time-format", "", "<layout>",
+			"Go time layout of the [time] header and footer variable (default 3:04 PM)",
+			gOpt(strF(html2pdf.TimeFormat)),
+		},
+		{"--max-pages", "", argNumber, "Most pages the pdf may have, counting copies (default 10000)", gOpt(int64F(html2pdf.MaxPages))},
+		{
+			"--max-boxes", "", argNumber,
+			"Most layout boxes of each document, header or footer (default 2000000)",
+			gOpt(int64F(html2pdf.MaxBoxes)),
+		},
+		{
+			"--max-image-pixels", "", argNumber,
+			"Largest raster image decoded, in pixels; larger ones are left out (default 50000000)",
+			gOpt(int64F(html2pdf.MaxImagePixels)),
+		},
+		{
+			"--max-total-image-pixels", "", argNumber,
+			"Most pixels of all decoded raster images (default 1000000000)",
+			gOpt(int64F(html2pdf.MaxTotalImagePixels)),
+		},
+		{
+			"--max-total-resource-size", "", argBytes,
+			"Most bytes read for all documents and resources, not counting cache hits (default 1073741824)",
+			gOpt(int64F(html2pdf.MaxTotalResourceSize)),
 		},
 	}},
 }
