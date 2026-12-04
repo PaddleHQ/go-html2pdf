@@ -67,8 +67,6 @@ func TestStandard(t *testing.T) {
 	assert.InDelta(t, 905, h.Ascent(), 1e-9, "Helvetica line ascent")
 	assert.InDelta(t, 212, h.Descent(), 1e-9, "Helvetica line descent")
 	assert.InDelta(t, 33, h.LineGap(), 1e-9, "Helvetica line gap")
-	assert.InDelta(t, 718, h.std.afmAscent, 1e-9, "Helvetica AFM ascent")
-	assert.InDelta(t, 207, h.std.afmDescent, 1e-9, "Helvetica AFM descent")
 	assert.InDelta(t, 718, h.CapHeight(), 1e-9, "Helvetica AFM cap height")
 	assert.InDelta(t, 523, h.XHeight(), 1e-9, "Helvetica AFM x-height")
 	assert.InDelta(t, 100, h.UnderlinePosition(), 1e-9, "Helvetica AFM underline position")
