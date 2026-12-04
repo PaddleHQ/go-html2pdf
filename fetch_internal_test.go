@@ -75,6 +75,12 @@ func TestIsPrivateAddr(t *testing.T) {
 	}
 }
 
+// blockedAddr sets the test seam that decides which addresses
+// BlockPrivateNetworks refuses.
+func blockedAddr(f func(netip.AddrPort) bool) GlobalOption {
+	return func(g *globalOptions) { g.BlockedAddr = f }
+}
+
 func loadErr(opts ...Option) func(input string) error {
 	return func(input string) error {
 		d := New(opts...)
@@ -106,10 +112,8 @@ func TestBlockPrivateNetworks(t *testing.T) {
 	// Pretend the front server is public: its redirect to the loopback
 	// target must still be refused.
 	frontPort := netip.MustParseAddrPort(front.Listener.Addr().String()).Port()
-	saved := blockedAddr
-	blockedAddr = func(ap netip.AddrPort) bool { return ap.Port() != frontPort && isPrivateAddr(ap.Addr()) }
-	defer func() { blockedAddr = saved }()
-	assert.ErrorIs(t, load(front.URL), ErrBlockedAddress, "redirect")
+	publicFront := blockedAddr(func(ap netip.AddrPort) bool { return ap.Port() != frontPort && isPrivateAddr(ap.Addr()) })
+	assert.ErrorIs(t, loadErr(BlockPrivateNetworks(true), publicFront)(front.URL), ErrBlockedAddress, "redirect")
 	d := New()
 	d.AddPage(front.URL)
 	assert.Contains(t, texts(render(t, d).objs[0], 0), "internal secret", "guard off: redirect not followed")
