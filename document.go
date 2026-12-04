@@ -201,10 +201,14 @@ func (d *Document) WriteFile(path string) error {
 }
 
 // WriteFileContext converts the document and streams the PDF to a file.
-// The PDF is written to a temporary file in the same directory, which
-// replaces the file at path once complete, so a failed conversion leaves no
-// partial file behind. Canceling the context stops the conversion, as
-// for WriteContext.
+// The PDF is written to a temporary file in the directory of the file (of
+// its target, for a symbolic link), synced and renamed over it once
+// complete. A device, a named pipe, or a file in a directory where no file
+// can be created, is written in place instead, once the conversion has
+// succeeded, from a copy of the PDF held in memory. Either way a failed
+// conversion leaves the file as it was; only an error while writing in
+// place can leave it partly written. Canceling the context stops the
+// conversion, as for WriteContext.
 func (d *Document) WriteFileContext(ctx context.Context, path string) error {
 	fw := &fileWriter{path: path}
 	err := d.WriteContext(ctx, fw)
