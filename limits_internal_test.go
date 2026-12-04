@@ -146,7 +146,7 @@ func TestHostileInputs(t *testing.T) {
 	baseline := time.Duration(math.MaxInt64)
 	for range 2 {
 		start := time.Now()
-		_, err := FromHTML(benign)
+		_, err := FromHTML(t.Context(), benign)
 		require.NoError(t, err)
 		baseline = min(baseline, time.Since(start))
 	}
@@ -195,7 +195,7 @@ func TestHostileInputs(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			d := New(append([]Option{Quiet(true)}, tc.opts...)...)
+			d := New(tc.opts...)
 			d.AddHTML(tc.html)
 			if tc.withTOC {
 				d.AddTOC()
@@ -231,14 +231,14 @@ func TestSVGBudget(t *testing.T) {
 	t.Cleanup(func() { maxSVGWork = old })
 	svg := "<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'>" + strings.Repeat("<rect width='1' height='1'/>", 1000) + "</svg>"
 	img := "<img width=10 height=10 src='" + dataURI("image/svg+xml", []byte(svg)) + "'>"
-	_, err := FromHTML(strings.Repeat(img, 20))
+	_, err := FromHTML(t.Context(), strings.Repeat(img, 20))
 	require.NoError(t, err, "within budget")
 	for name, html := range map[string]string{
 		"one image drawn often": strings.Repeat(img, 100),
 		"inline use fan-outs":   strings.Repeat(useBomb(3, 100), 20),
 	} {
 		start := time.Now()
-		_, err = FromHTML(html)
+		_, err = FromHTML(t.Context(), html)
 		assert.ErrorIs(t, err, ErrLimitExceeded, name)
 		assert.LessOrEqual(t, time.Since(start), 30*time.Second, "%s: duration", name)
 	}
