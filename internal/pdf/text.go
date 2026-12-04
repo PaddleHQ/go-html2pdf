@@ -9,6 +9,8 @@ import (
 	"unicode/utf16"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/font"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // fontRes is a font used by the document. For embedded fonts it records the
@@ -322,7 +324,7 @@ func (f *fontRes) toUnicode(gids []int) []byte {
 		fmt.Fprintf(&b, "%d beginbfchar\n", len(chunk))
 		for _, g := range chunk {
 			line := append(appendHex4(append(line[:0], '<'), uint16(g)), "> <"...)
-			for _, u := range utf16.Encode([]rune{f.used[uint16(g)]}) {
+			for _, u := range utf16.Encode(extractedText(f.used[uint16(g)])) {
 				line = appendHex4(line, u)
 			}
 			b.Write(append(line, ">\n"...))
@@ -331,4 +333,15 @@ func (f *fontRes) toUnicode(gids []int) []byte {
 	}
 	b.WriteString("endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n")
 	return []byte(b.String())
+}
+
+// extractedText returns the text a glyph drawn for r copies as. bidi.Shape
+// draws Arabic letters as presentation forms (U+FB50..U+FDFF and
+// U+FE70..U+FEFF); they copy as the letters they decompose to, so that
+// extracted text is searchable and a lam-alef ligature yields both letters.
+func extractedText(r rune) []rune {
+	if r >= 0xFB50 && r <= 0xFDFF || r >= 0xFE70 && r <= 0xFEFF {
+		return []rune(norm.NFKC.String(string(r)))
+	}
+	return []rune{r}
 }
