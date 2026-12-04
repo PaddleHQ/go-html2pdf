@@ -5,6 +5,7 @@ import (
 	"encoding/xml"
 	"io"
 	"regexp"
+	"strconv"
 	"testing"
 	"time"
 
@@ -102,7 +103,7 @@ func embeddableFonts(t *testing.T) {
 
 func TestPDFA(t *testing.T) {
 	embeddableFonts(t)
-	gen := func(level string) []byte {
+	gen := func(level PDFALevel) []byte {
 		d := New(Now(time.Date(2024, 3, 9, 15, 4, 0, 0, time.UTC)), PDFA(level))
 		d.AddTOC()
 		d.AddHTML(`<html lang="en"><title>Archive</title><h1>Heading</h1><p style="opacity:.5">text <a href="https://example.com">link</a> <a href="#b">internal</a></p>
@@ -112,12 +113,12 @@ func TestPDFA(t *testing.T) {
 		require.NoError(t, err)
 		return b
 	}
-	for _, level := range []string{"2b", "PDF/A-3B"} {
+	for _, level := range []PDFALevel{PDFA2b, PDFA3b} {
 		b := gen(level)
 		assert.True(t, bytes.Equal(b, gen(level)), "%s: two conversions with a fixed clock differ", level)
 		assert.True(t, bytes.HasPrefix(b, []byte("%PDF-1.7\n%")), "%s: header %q", level, b[:9])
 		packet := xmpPacket(t, b)
-		part := level[len(level)-2 : len(level)-1]
+		part := strconv.Itoa(level.part())
 		assert.Contains(t, packet, "<pdfaid:part>"+part+"</pdfaid:part>", "%s: XMP lacks the PDF/A identification", level)
 		assert.Contains(t, packet, "<pdfaid:conformance>B</pdfaid:conformance>", "%s: XMP lacks the PDF/A identification", level)
 		s := string(b)
@@ -129,14 +130,15 @@ func TestPDFA(t *testing.T) {
 }
 
 func TestPDFAErrors(t *testing.T) {
-	for _, level := range []string{"1b", "1a", "2a", "4", "x"} {
+	for _, level := range []PDFALevel{PDFA3b + 1, 255} {
 		d := New(PDFA(level))
 		d.AddHTML(`<p>x</p>`)
 		_, err := d.Bytes()
-		assert.ErrorContains(t, err, "PDF/A", "PDFA(%q)", level)
+		assert.ErrorIs(t, err, ErrInvalidOption, "PDFA(%d)", level)
+		assert.ErrorContains(t, err, "PDF/A", "PDFA(%d)", level)
 	}
 
-	d := New(PDFA("2b"), EnableForms(true))
+	d := New(PDFA(PDFA2b), EnableForms(true))
 	d.AddHTML(`<input value="x">`)
 	_, err := d.Bytes()
 	assert.ErrorIs(t, err, ErrPDFA, "EnableForms")
@@ -147,14 +149,14 @@ func TestPDFAErrors(t *testing.T) {
 		{"text", `<p>x</p>`},
 		{"svg text", `<svg width="50" height="20"><text y="10">x</text></svg>`},
 	} {
-		d = New(PDFA("2b"))
+		d = New(PDFA(PDFA2b))
 		d.newFonts = font.NewEmptyCollection
 		d.AddHTML(c.html)
 		_, err = d.Bytes()
 		assert.ErrorIs(t, err, ErrPDFA, "%s with standard fonts", c.name)
 		assert.ErrorContains(t, err, "standard font", "%s with standard fonts", c.name)
 	}
-	d = New(PDFA("2b"), FooterCenter("[page]"))
+	d = New(PDFA(PDFA2b), FooterCenter("[page]"))
 	d.newFonts = font.NewEmptyCollection
 	d.AddHTML(`<div style="height:10px"></div>`)
 	_, err = d.Bytes()
@@ -170,7 +172,7 @@ func TestPDFAErrors(t *testing.T) {
 
 func TestPDFAMissingGlyph(t *testing.T) {
 	embeddableFonts(t)
-	d := New(PDFA("2b"))
+	d := New(PDFA(PDFA2b))
 	d.AddHTML("<p>a\U0010FFFDb</p>")
 	_, err := d.Bytes()
 	assert.ErrorIs(t, err, ErrPDFA)
