@@ -276,6 +276,30 @@ func TestParseDocumentShape(t *testing.T) {
 	}
 }
 
+func TestQuirksMode(t *testing.T) {
+	tests := []struct {
+		src    string
+		quirks bool
+	}{
+		{`<p>x`, true},
+		{`<!DOCTYPE html><p>x`, false},
+		{"  <!-- c -->\n<!doctype HTML>", false},
+		{`<p>x<!DOCTYPE html>`, true},
+		{`<!DOCTYPE svg>`, true},
+		{`<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01//EN" "http://www.w3.org/TR/html4/strict.dtd">`, false},
+		{`<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN" "http://www.w3.org/TR/html4/loose.dtd">`, false},
+		{`<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">`, true},
+		{`<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">`, true},
+		{`<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">`, false},
+		{`<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 3.2 Final//EN">`, true},
+		{`<!DOCTYPE html SYSTEM 'about:legacy-compat'>`, false},
+	}
+	for _, tt := range tests {
+		assert.Equal(t, tt.quirks, Parse(tt.src).Quirks(), "%s", tt.src)
+	}
+	assert.False(t, Parse(`<p>`).Find("p").Quirks(), "only a document has a mode")
+}
+
 func TestTextMerging(t *testing.T) {
 	body := Parse(`a</x>b</y>c<p>d</z>e</p>f<!--k-->g`).Find("body")
 	assert.Equal(t, `body("abc" p("de") "f" <!--k--> "g")`, dump(body))
