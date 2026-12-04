@@ -65,7 +65,8 @@ func write(t testing.TB, path, got string) {
 }
 
 // Num formats v rounded to 0.01 without a negative zero, identically on
-// every architecture.
+// every architecture. It is coarser than pdf's number formatting on purpose,
+// so that a dump does not churn on sub-0.01 px layout noise.
 func Num(v float64) string {
 	if math.IsNaN(v) || math.IsInf(v, 0) {
 		return strconv.FormatFloat(v, 'g', -1, 64)
@@ -79,7 +80,7 @@ func Num(v float64) string {
 
 // Hex formats a color as #rrggbb, or #rrggbbaa when it is translucent.
 func Hex(c layout.Color) string {
-	b := func(v float64) int { return int(math.Round(math.Max(0, math.Min(1, v)) * 255)) }
+	b := func(v float64) int { return int(math.Round(min(max(v, 0), 1) * 255)) }
 	s := fmt.Sprintf("#%02x%02x%02x", b(c.R), b(c.G), b(c.B))
 	if a := b(c.A); a != 255 {
 		s += fmt.Sprintf("%02x", a)
