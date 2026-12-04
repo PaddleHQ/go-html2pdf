@@ -3,42 +3,42 @@ page 1
   rect x=10 y=0 w=216 h=56 color=#eeeeee border[t:3 solid #333333 r:3 solid #333333 b:3 solid #333333 l:3 solid #333333]
   clip x=13 y=3 w=210 h=50
   rect x=18 y=8 w=400 h=60 color=#cc0000
-  text x=18 y=8 w=269.22 h=20 base=21.58 size=14 color=#000000 font=Helvetica "Wide child with text running far past the clip"
+  text x=18 y=8 w=269.22 h=20 base=22.85 size=14 color=#000000 font=Helvetica "Wide child with text running far past the clip"
   endclip
   rect x=10 y=66 w=150 h=60 color=#cccccc radius[20 20 20 20]
   clip x=10 y=66 w=150 h=60 radius[20 20 20 20]
   rect x=10 y=66 w=150 h=200 color=#00aa00
-  text x=10 y=66 w=56.81 h=20 base=79.58 size=14 color=#000000 font=Helvetica "Rounded"
+  text x=10 y=66 w=56.81 h=20 base=80.85 size=14 color=#000000 font=Helvetica "Rounded"
   endclip
   rect x=10 y=176 w=100 h=30 color=#dddddd
   clip x=10 y=216 w=120 h=20
-  text x=10 y=216 w=115.92 h=20 base=229.58 size=14 color=#000000 font=Helvetica "This line is far to…"
+  text x=10 y=216 w=115.92 h=20 base=230.85 size=14 color=#000000 font=Helvetica "This line is far to…"
   endclip
   rect x=10 y=246 w=304 h=488 border[t:2 solid #0000ff r:2 solid #0000ff b:2 solid #0000ff l:2 solid #0000ff]
   clip x=12 y=248 w=300 h=484
   rect x=12 y=248 w=300 h=121 border[b:1 solid #000000]
-  text x=12 y=248 w=7.78 h=20 base=261.58 size=14 color=#000000 font=Helvetica "1"
+  text x=12 y=248 w=7.78 h=20 base=262.85 size=14 color=#000000 font=Helvetica "1"
   endclip
   rect x=10 y=136 w=100 h=30 color=#dddddd
   clip x=10 y=136 w=100 h=30
   rect x=60 y=146 w=200 h=100 color=#0000cc
-  text x=60 y=146 w=36.57 h=20 base=159.58 size=14 color=#000000 font=Helvetica "inside"
+  text x=60 y=146 w=36.57 h=20 base=160.85 size=14 color=#000000 font=Helvetica "inside"
   endclip
   rect x=50 y=10 w=200 h=100 color=#cc00cc
-  text x=50 y=10 w=45.14 h=20 base=23.58 size=14 color=#000000 font=Helvetica "outside"
+  text x=50 y=10 w=45.14 h=20 base=24.85 size=14 color=#000000 font=Helvetica "outside"
 page 2
   rect x=10 y=246 w=304 h=488 border[t:2 solid #0000ff r:2 solid #0000ff b:2 solid #0000ff l:2 solid #0000ff]
   clip x=12 y=248 w=300 h=484
   rect x=12 y=248 w=300 h=121 border[b:1 solid #000000]
   rect x=12 y=369 w=300 h=121 border[b:1 solid #000000]
-  text x=12 y=369 w=7.78 h=20 base=382.58 size=14 color=#000000 font=Helvetica "2"
+  text x=12 y=369 w=7.78 h=20 base=383.85 size=14 color=#000000 font=Helvetica "2"
   rect x=12 y=490 w=300 h=121 border[b:1 solid #000000]
-  text x=12 y=490 w=7.78 h=20 base=503.58 size=14 color=#000000 font=Helvetica "3"
+  text x=12 y=490 w=7.78 h=20 base=504.85 size=14 color=#000000 font=Helvetica "3"
   endclip
 page 3
   rect x=10 y=246 w=304 h=488 border[t:2 solid #0000ff r:2 solid #0000ff b:2 solid #0000ff l:2 solid #0000ff]
   clip x=12 y=248 w=300 h=484
   rect x=12 y=490 w=300 h=121 border[b:1 solid #000000]
   rect x=12 y=611 w=300 h=121 border[b:1 solid #000000]
-  text x=12 y=611 w=7.78 h=20 base=624.58 size=14 color=#000000 font=Helvetica "4"
+  text x=12 y=611 w=7.78 h=20 base=625.85 size=14 color=#000000 font=Helvetica "4"
   endclip
