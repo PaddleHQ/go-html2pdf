@@ -166,9 +166,9 @@ func TestShadingGrayscale(t *testing.T) {
 	assert.Contains(t, sh.dict, "/C0 [0.299 0.299 0.299] /C1 [0.114 0.114 0.114]", "grayscale shading")
 }
 
-// TestShadingRasterise renders gradients with the system PDF renderer and
+// TestShadingRasterize renders gradients with the system PDF renderer and
 // checks colors where they are unambiguous.
-func TestShadingRasterise(t *testing.T) {
+func TestShadingRasterize(t *testing.T) {
 	sips, err := exec.LookPath("sips")
 	if err != nil {
 		t.Skip("sips not available")
