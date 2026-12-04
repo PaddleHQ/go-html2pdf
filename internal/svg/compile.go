@@ -80,11 +80,10 @@ func (c *compiler) newNode() *node {
 
 // coord resolves a geometry attribute; ref is what a percentage refers to.
 func coord(n *dom.Node, name string, ref float64, st *style, def float64) float64 {
-	v, ok := n.Attrs[name]
-	if !ok {
+	if !n.HasAttr(name) {
 		return def
 	}
-	l, ok := parseLength(v)
+	l, ok := parseLength(n.Attr(name))
 	if !ok {
 		return def
 	}
@@ -239,11 +238,11 @@ func (c *compiler) viewportElement(n *dom.Node, st *style, vp viewport, depth in
 	inner := c.newNode()
 	inner.m = translate(box.x, box.y)
 	innerVP := viewport{box.w, box.h}
-	if vb, ok := parseViewBox(n.Attrs["viewbox"]); ok {
+	if vb, ok := parseViewBox(n.Attr("viewbox")); ok {
 		if vb.empty() {
 			return nil
 		}
-		inner.m = viewBoxMatrix(vb, parseAspect(n.Attrs["preserveaspectratio"]), box)
+		inner.m = viewBoxMatrix(vb, parseAspect(n.Attr("preserveaspectratio")), box)
 		innerVP = viewport{vb.w, vb.h}
 	}
 	c.children(inner, n, st, innerVP, depth)
@@ -292,9 +291,9 @@ func (c *compiler) cachedPath(n *dom.Node, parse func() path) path {
 func (c *compiler) geometry(n *dom.Node, tag string, st *style, vp viewport) path {
 	switch tag {
 	case "path":
-		return c.cachedPath(n, func() path { return parsePath(n.Attrs["d"]) })
+		return c.cachedPath(n, func() path { return parsePath(n.Attr("d")) })
 	case "polyline", tagPolygon:
-		return c.cachedPath(n, func() path { return polyPath(n.Attrs["points"], tag == tagPolygon) })
+		return c.cachedPath(n, func() path { return polyPath(n.Attr("points"), tag == tagPolygon) })
 	case "rect":
 		return rectGeometry(n, st, vp)
 	case "circle":
@@ -329,9 +328,8 @@ func rectGeometry(n *dom.Node, st *style, vp viewport) path {
 
 // rectRadius resolves a non-negative rx or ry attribute.
 func rectRadius(n *dom.Node, name string, ref float64, b lengthBase) (float64, bool) {
-	v, has := n.Attrs[name]
-	l, ok := parseLength(v)
-	if !has || !ok || !(l.v >= 0) {
+	l, ok := parseLength(n.Attr(name))
+	if !ok || !(l.v >= 0) {
 		return 0, false
 	}
 	return l.resolve(ref, b), true

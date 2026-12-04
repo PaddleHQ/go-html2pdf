@@ -15,7 +15,7 @@ type props struct {
 }
 
 func (p props) get(name string) string {
-	return strings.TrimSpace(p.n.Attrs[name])
+	return strings.TrimSpace(p.n.Attr(name))
 }
 
 type paintKind uint8

@@ -158,8 +158,8 @@ func Parse(root *dom.Node, o Options) (*Image, error) {
 	}
 	c := newCompiler(o)
 
-	im := &Image{aspect: parseAspect(root.Attrs["preserveaspectratio"]), clip: true}
-	vb, hasVB := parseViewBox(root.Attrs["viewbox"])
+	im := &Image{aspect: parseAspect(root.Attr("preserveaspectratio")), clip: true}
+	vb, hasVB := parseViewBox(root.Attr("viewbox"))
 	w, h := intrinsicSize(root, vb, hasVB)
 	im.Width, im.Height = w, h
 	if hasVB && vb.empty() {
@@ -229,7 +229,7 @@ func intrinsicSize(root *dom.Node, vb rect, hasVB bool) (w, h float64) {
 // attrSize resolves the width or height attribute of the root element; ok
 // is false unless it is a finite positive length other than a percentage.
 func attrSize(root *dom.Node, name string) (float64, bool) {
-	l, ok := parseLength(root.Attrs[name])
+	l, ok := parseLength(root.Attr(name))
 	if !ok || l.u == unitPercent {
 		return 0, false
 	}
