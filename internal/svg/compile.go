@@ -22,6 +22,11 @@ const (
 	tagSVG            = "svg"
 	tagSymbol         = "symbol"
 	tagLine           = "line"
+	tagCircle         = "circle"
+	tagEllipse        = "ellipse"
+	tagPath           = "path"
+	tagRect           = "rect"
+	tagPolyline       = "polyline"
 	tagPolygon        = "polygon"
 	tagLinearGradient = "lineargradient"
 	tagRadialGradient = "radialgradient"
@@ -234,7 +239,7 @@ func (c *compiler) content(n *dom.Node, tag string, st *style, vp viewport, dept
 		return c.viewportElement(n, st, vp, depth, nil, nil)
 	case "use":
 		return c.use(n, st, vp, depth)
-	case "path", "rect", "circle", "ellipse", tagLine, "polyline", tagPolygon:
+	case tagPath, tagRect, tagCircle, tagEllipse, tagLine, tagPolyline, tagPolygon:
 		return c.shape(n, tag, st, vp)
 	}
 	return nil
@@ -460,16 +465,16 @@ func (c *compiler) cachedPath(n *dom.Node, parse func() path) path {
 
 func (c *compiler) geometry(n *dom.Node, tag string, st *style, vp viewport) path {
 	switch tag {
-	case "path":
+	case tagPath:
 		return c.cachedPath(n, func() path { return parsePath(n.Attr("d")) })
-	case "polyline", tagPolygon:
+	case tagPolyline, tagPolygon:
 		return c.cachedPath(n, func() path { return polyPath(n.Attr("points"), tag == tagPolygon) })
-	case "rect":
+	case tagRect:
 		return rectGeometry(n, st, vp)
-	case "circle":
+	case tagCircle:
 		r := coord(n, "r", vp.diag(), st, 0)
 		return ellipsePath(coord(n, "cx", vp.w, st, 0), coord(n, "cy", vp.h, st, 0), r, r)
-	case "ellipse":
+	case tagEllipse:
 		return ellipsePath(coord(n, "cx", vp.w, st, 0), coord(n, "cy", vp.h, st, 0),
 			coord(n, "rx", vp.w, st, 0), coord(n, "ry", vp.h, st, 0))
 	case tagLine:
@@ -645,7 +650,7 @@ func (c *compiler) clipShapes(n *dom.Node, st *style, vp viewport, m pdf.Matrix,
 	switch tag := tagOf(n); tag {
 	case "use":
 		c.clipUse(n, st, vp, m, depth, out)
-	case "path", "rect", "circle", "ellipse", tagLine, "polyline", tagPolygon:
+	case tagPath, tagRect, tagCircle, tagEllipse, tagLine, tagPolyline, tagPolygon:
 		c.clipShape(n, tag, p, st, vp, m, depth, out)
 	}
 }
