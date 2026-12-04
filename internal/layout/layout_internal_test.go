@@ -49,3 +49,16 @@ func TestValues(t *testing.T) {
 		assert.False(t, ok, "parseLength(%q)", in)
 	}
 }
+
+func TestOverflowingLengthsAreClamped(t *testing.T) {
+	lc := lenCtx{em: 1e300, rem: 16, vw: 1e300, vh: 100}
+	for in, want := range map[string]Length{
+		"1e308in": {V: maxLength}, "-1e308in": {V: -maxLength}, "1e300px": {V: maxLength},
+		"1e10em": {V: maxLength}, "1e10vw": {V: maxLength}, "1e308%": {V: maxLength, U: UPct},
+	} {
+		got, ok := parseLength(in, lc)
+		if assert.True(t, ok, "parseLength(%q)", in) {
+			assert.Equal(t, want, got, "parseLength(%q)", in)
+		}
+	}
+}
