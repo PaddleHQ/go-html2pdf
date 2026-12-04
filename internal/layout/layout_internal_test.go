@@ -206,7 +206,7 @@ func TestLinksAnchorsHeadings(t *testing.T) {
 			anchors++
 		case IHeading:
 			heading++
-			assert.Equal(t, 2, it.Level, "heading level")
+			assert.Equal(t, 2, it.Heading, "heading level")
 			assert.Equal(t, "Title here", it.Text, "heading text")
 		}
 	}
@@ -366,7 +366,7 @@ func TestInlineSVGGetsParentAndRootFontSize(t *testing.T) {
 		}
 	}
 	require.Len(t, img, 1, "image items")
-	assert.Equal(t, "svg1", img[0].URL)
+	assert.Equal(t, "svg1", img[0].Src)
 	assert.InDelta(t, 30, img[0].W, 1e-9, "image width")
 }
 

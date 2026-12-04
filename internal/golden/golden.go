@@ -125,19 +125,28 @@ func writeKind(b *strings.Builder, it *layout.Item) {
 		writeText(b, it)
 	case layout.IRect, layout.IEllipse:
 		writeShape(b, it)
-	case layout.ILink, layout.IAnchor:
+	case layout.ILink:
 		b.WriteString(" url=" + strconv.Quote(it.URL))
+	case layout.IAnchor:
+		b.WriteString(" anchor=" + strconv.Quote(it.Anchor))
 	case layout.IHeading:
-		fmt.Fprintf(b, " level=%d %s", it.Level, strconv.Quote(it.Text))
+		fmt.Fprintf(b, " level=%d %s", it.Heading, strconv.Quote(it.Text))
 	case layout.IImage:
-		b.WriteString(" src=" + strconv.Quote(short(it.URL)))
-	case layout.ICheck, layout.IField:
-		fmt.Fprintf(b, " level=%d on=%v", it.Level, it.On)
-		if it.Text != "" {
-			b.WriteString(" " + strconv.Quote(it.Text))
-		}
+		b.WriteString(" src=" + strconv.Quote(short(it.Src)))
+	case layout.ICheck:
+		fmt.Fprintf(b, " radio=%v on=%v", it.Radio, it.On)
+	case layout.IField:
+		writeField(b, it)
 	default:
 		// INone and the clip items have no attributes beyond the position.
+	}
+}
+
+// writeField appends the attributes of a form field.
+func writeField(b *strings.Builder, it *layout.Item) {
+	fmt.Fprintf(b, " field=%v name=%s on=%v", it.Field, strconv.Quote(it.Name), it.On)
+	if it.Text != "" {
+		b.WriteString(" " + strconv.Quote(it.Text))
 	}
 }
 
@@ -147,7 +156,7 @@ func writeShape(b *strings.Builder, it *layout.Item) {
 		b.WriteString(" color=" + Hex(it.Color))
 	}
 	if it.Kind == layout.IEllipse {
-		fmt.Fprintf(b, " level=%d", it.Level)
+		fmt.Fprintf(b, " ring=%v", it.Ring)
 	}
 }
 
