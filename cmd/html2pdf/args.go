@@ -1,13 +1,11 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
 
 	html2pdf "github.com/PaddleHQ/go-html2pdf"
-	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 )
 
 // The kinds of object of a command line.
@@ -16,10 +14,6 @@ const (
 	kindCover = "cover"
 	kindTOC   = "toc"
 )
-
-// errUnterminatedQuote is the error of a line of --read-args-from-stdin that
-// opens a quote it never closes.
-var errUnterminatedQuote = errors.New("unterminated quote")
 
 // object is one page, cover or toc object of the command line.
 type object struct {
@@ -271,85 +265,60 @@ func (s flagSpec) applyT(cur *object, name string, v []string) error {
 	return nil
 }
 
-// splitLine splits a line into arguments the way a shell does: words are
-// separated by white space, single quotes keep everything literally, double
-// quotes allow backslash escapes of \ and ", and a backslash outside quotes
-// escapes the next character.
-func splitLine(line string) ([]string, error) {
-	var sp lineSplitter
-	rs := []rune(line)
-	for i := 0; i < len(rs); i++ {
-		switch sp.quote {
-		case '\'':
-			sp.single(rs[i])
-		case '"':
-			i = sp.double(rs, i)
-		default:
-			i = sp.unquoted(rs, i)
+// splitLine splits a line of --read-args-from-stdin into arguments as
+// wkhtmltopdf's parseString does: words are separated by spaces and tabs,
+// single and double quotes group words, a backslash escapes the next
+// character inside quotes and out, and the line ends at a CR or LF. A quote
+// left open runs to the end of the line.
+func splitLine(line string) []string {
+	var sp splitter
+	for _, r := range line {
+		if r == '\n' || r == '\r' {
+			break
 		}
+		sp.feed(r)
 	}
-	if sp.quote != 0 {
-		return nil, errUnterminatedQuote
+	sp.endWord()
+	return sp.args
+}
+
+// splitter holds splitLine's state, which is wkhtmltopdf's.
+type splitter struct {
+	args    []string
+	cur     strings.Builder
+	inWord  bool
+	escaped bool // after a backslash
+	quote   rune // the open quote, or 0
+}
+
+func (sp *splitter) feed(r rune) {
+	switch {
+	case sp.escaped:
+		sp.escaped = false
+		sp.cur.WriteRune(r)
+	case r == '\\':
+		sp.escaped = true
+	case sp.quote != 0:
+		if r == sp.quote {
+			sp.quote = 0
+		} else {
+			sp.cur.WriteRune(r)
+		}
+	case r == ' ', r == '\t':
+		sp.endWord()
+		return
+	case r == '\'', r == '"':
+		sp.quote = r
+	default:
+		sp.cur.WriteRune(r)
 	}
+	sp.inWord = true
+}
+
+func (sp *splitter) endWord() {
 	if sp.inWord {
 		sp.args = append(sp.args, sp.cur.String())
+		sp.cur.Reset()
+		sp.inWord = false
 	}
-	return sp.args, nil
-}
-
-// lineSplitter is the state of splitLine.
-type lineSplitter struct {
-	args   []string
-	cur    strings.Builder
-	inWord bool
-	quote  rune // the open quote, or 0
-}
-
-// single handles a rune inside single quotes.
-func (sp *lineSplitter) single(r rune) {
-	if r == '\'' {
-		sp.quote = 0
-	} else {
-		sp.cur.WriteRune(r)
-	}
-}
-
-// double handles the rune rs[i] inside double quotes and returns the index
-// of the last rune it used.
-func (sp *lineSplitter) double(rs []rune, i int) int {
-	r := rs[i]
-	switch {
-	case r == '"':
-		sp.quote = 0
-	case r == '\\' && i+1 < len(rs) && (rs[i+1] == '"' || rs[i+1] == '\\'):
-		i++
-		sp.cur.WriteRune(rs[i])
-	default:
-		sp.cur.WriteRune(r)
-	}
-	return i
-}
-
-// unquoted handles the rune rs[i] outside quotes and returns the index of
-// the last rune it used.
-func (sp *lineSplitter) unquoted(rs []rune, i int) int {
-	r := rs[i]
-	switch {
-	case r == '\'' || r == '"':
-		sp.quote, sp.inWord = r, true
-	case r == '\\' && i+1 < len(rs):
-		i++
-		sp.cur.WriteRune(rs[i])
-		sp.inWord = true
-	case ascii.IsSpaceRune(r):
-		if sp.inWord {
-			sp.args = append(sp.args, sp.cur.String())
-			sp.cur.Reset()
-			sp.inWord = false
-		}
-	default:
-		sp.cur.WriteRune(r)
-		sp.inWord = true
-	}
-	return i
 }

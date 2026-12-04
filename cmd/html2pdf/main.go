@@ -161,12 +161,7 @@ func (e *env) runLine(ctx context.Context, base []string, line string) int {
 	if line == "" {
 		return exitOK
 	}
-	words, err := splitLine(line)
-	if err != nil {
-		emit(e.stderr, "html2pdf: %v: %s\n", err, line)
-		return exitUsageError
-	}
-	jargs := append(append([]string(nil), base...), words...)
+	jargs := append(append([]string(nil), base...), splitLine(line)...)
 	j, err := parseArgs(jargs)
 	if err == nil && j.action != "" {
 		err = usagef("%s cannot be used in arguments read from stdin", jargs[len(base)])
