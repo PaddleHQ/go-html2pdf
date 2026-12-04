@@ -208,7 +208,14 @@ func (pp *pathParser) step() bool {
 	if rel {
 		ox, oy = pp.cx, pp.cy
 	}
+	n := len(pp.p)
 	if draw, ok := commands[up]; !ok || !draw(pp, ox, oy) {
+		return false
+	}
+	if !pp.p[n:].finite() {
+		// Relative sums and reflected control points can overflow; end the
+		// path there as for an error.
+		pp.p = pp.p[:n]
 		return false
 	}
 	pp.prev = up
@@ -432,14 +439,21 @@ func rectPath(x, y, w, h, rx, ry float64) path {
 // finiteOrNil drops a shape whose coordinates overflowed: the PDF writer would
 // write ±Inf as a clamped number and draw an edge far off the page.
 func (p path) finiteOrNil() path {
+	if !p.finite() {
+		return nil
+	}
+	return p
+}
+
+func (p path) finite() bool {
 	for _, s := range p {
 		for _, v := range [...]float64{s.x1, s.y1, s.x2, s.y2, s.x, s.y} {
 			if math.IsInf(v, 0) || math.IsNaN(v) {
-				return nil
+				return false
 			}
 		}
 	}
-	return p
+	return true
 }
 
 // polyPath builds a polyline or polygon from a points list. An odd trailing

@@ -136,6 +136,8 @@ func TestParsePath(t *testing.T) {
 		{"empty", "  ", nil},
 		{"truncated move", "M10", nil},
 		{"overflowing number", "M0 0L1e999 0L5 5", []seg{M(0, 0)}},
+		{"overflowing relative sum ends the path", "M0 0 h1e308 h1e308 h1", []seg{M(0, 0), L(1e308, 0)}},
+		{"overflowing relative cubic", "M0 0c1e308 0 1e308 0 1e308 0c1e308 0 1e308 0 1e308 0", []seg{M(0, 0), C(1e308, 0)}},
 	} {
 		got := ends(parsePath(tc.d))
 		if len(got) == 0 {
@@ -146,6 +148,11 @@ func TestParsePath(t *testing.T) {
 			ok = got[i].kind == tc.want[i].kind && near(got[i].x, tc.want[i].x) && near(got[i].y, tc.want[i].y)
 		}
 		assert.True(t, ok, "%s: parsePath(%q) = %v, want %v", tc.name, tc.d, got, tc.want)
+	}
+	// Reflected and quadratic control points can overflow where the end
+	// points do not.
+	for _, d := range []string{"M0 0Q1e308 1e308 -1e308 -1e308", "M0 0C0 0 -1e308 0 1e308 0S1 1 1 1"} {
+		assert.True(t, parsePath(d).finite(), "parsePath(%q) is finite", d)
 	}
 }
 
