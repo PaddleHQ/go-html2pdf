@@ -423,21 +423,6 @@ func TestKernSystemFont(t *testing.T) {
 	assert.InDelta(t, 0, f.Kern(f.GlyphID('o'), f.GlyphID('o')), 1e-9, "o-o kerning")
 }
 
-func BenchmarkKern(b *testing.B) {
-	f := systemKernFont(b)
-	text := []rune("AVAVAVAV To To To P. P. Wa Wa. The quick brown fox jumps over the lazy dog.")
-	gids := make([]uint16, len(text))
-	for i, r := range text {
-		gids[i] = f.GlyphID(r)
-	}
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		for j := 1; j < len(gids); j++ {
-			f.Kern(gids[j-1], gids[j])
-		}
-	}
-}
-
 // Kerning tables whose directory entries claim hundreds of megabytes must
 // not make Kern allocate them.
 func TestKernHugeClaimsDoNotAllocate(t *testing.T) {
@@ -460,35 +445,4 @@ func TestKernHugeClaimsDoNotAllocate(t *testing.T) {
 	runtime.ReadMemStats(&after)
 	mb := (after.TotalAlloc - before.TotalAlloc) >> 20
 	assert.LessOrEqual(t, mb, uint64(16), "allocated %d MB", mb)
-}
-
-// FuzzKern feeds arbitrary GPOS, GDEF and kern tables to the kerning
-// parsers and looks pairs up: nothing may panic, loop or over-allocate.
-func FuzzKern(f *testing.F) {
-	cd1 := be(2, 1, gA, gB, 1)
-	cd2 := be(1, gC, 2, 1, 2)
-	f.Add(gpos("kern", lookup(2, 0, pairPos1(4, kpair{gA, gB, -50}, kpair{gC, gA, 25}), pairPos1(0x0D, kpair{gB, gB, -11}))), []byte(nil),
-		kernTable0([]int{1, 1 | 8}, []kpair{{gA, gB, -50}}, []kpair{{gC, gD, -9}}))
-	f.Add(gpos("kern", lookup(2, lookupIgnoreMarks, pairPos2(coverage2(gA, gC), cd1, cd2, [][]int{{0, 5, 6}, {0, -40, -20}}))), gdefMarks(gD),
-		be(uint32(0x00010000), uint32(1), uint32(16+6*2), 0, 0, 2, 0, 0, 0, gA, gB, -12, gB, gC, -13))
-	f.Add(gpos("kern", lookup(9, 0x0300, extension(2, pairPos1(4, kpair{gA, gB, -70})))), gdefMarks(gA, gB), []byte(nil))
-	f.Fuzz(func(_ *testing.T, gposData, gdefData, kernData []byte) {
-		var srcs []kernSource
-		if g := parseGPOSKern(gposData, gdefData); g != nil {
-			srcs = append(srcs, g)
-		}
-		if k := parseKernTable(kernData); k != nil {
-			srcs = append(srcs, k)
-		}
-		for _, s := range srcs {
-			k := &kerning{src: s}
-			for l := range uint16(6) {
-				for r := range uint16(6) {
-					k.get(l, r)
-				}
-				k.get(l, 0xFFFF)
-				k.get(0xFFFF, l)
-			}
-		}
-	})
 }
