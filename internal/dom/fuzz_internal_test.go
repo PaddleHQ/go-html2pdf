@@ -1,10 +1,8 @@
-package dom_test
+package dom
 
 import (
 	"strings"
 	"testing"
-
-	"github.com/PaddleHQ/go-html2pdf/internal/dom"
 
 	"github.com/stretchr/testify/require"
 )
@@ -25,10 +23,10 @@ func FuzzParse(f *testing.F) {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, src string) {
-		doc := dom.Parse(src)
+		doc := Parse(src)
 		require.NotNil(t, doc, "Parse returned nil")
 		n := 0
-		doc.Walk(func(c *dom.Node) bool {
+		doc.Walk(func(c *Node) bool {
 			n++
 			for _, k := range c.Children() {
 				require.Same(t, c, k.Parent, "child of <%s> has wrong parent", c.Tag)

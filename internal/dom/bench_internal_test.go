@@ -1,11 +1,9 @@
-package dom_test
+package dom
 
 import (
 	"fmt"
 	"strings"
 	"testing"
-
-	"github.com/PaddleHQ/go-html2pdf/internal/dom"
 
 	"github.com/stretchr/testify/require"
 )
@@ -30,7 +28,7 @@ func BenchmarkParse(b *testing.B) {
 	src := benchDocument(10000)
 	b.SetBytes(int64(len(src)))
 	b.ReportAllocs()
-	for i := 0; i < b.N; i++ {
-		require.NotNil(b, dom.Parse(src), "nil document")
+	for b.Loop() {
+		require.NotNil(b, Parse(src), "nil document")
 	}
 }
