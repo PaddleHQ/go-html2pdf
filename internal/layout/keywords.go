@@ -4,35 +4,28 @@ import "maps"
 
 // CSS keywords that the style computation and the layout both test for.
 const (
-	kwNone         = "none"
-	kwAuto         = "auto"
-	kwNormal       = "normal"
-	kwInherit      = "inherit"
-	kwInitial      = "initial"
-	kwHidden       = "hidden"
-	kwLeft         = "left"
-	kwRight        = "right"
-	kwCenter       = "center"
-	kwTop          = "top"
-	kwBottom       = "bottom"
-	kwMiddle       = "middle"
-	kwBaseline     = "baseline"
-	kwSuper        = "super"
-	kwSub          = "sub"
-	kwStart        = "start"
-	kwStretch      = "stretch"
-	kwRTL          = "rtl"
-	kwRow          = "row"
-	kwFlexStart    = "flex-start"
-	kwFlexEnd      = "flex-end"
-	kwSpaceBetween = "space-between"
-	kwSpaceAround  = "space-around"
-	kwSpaceEvenly  = "space-evenly"
-	kwStatic       = "static"
-	kwAbsolute     = "absolute"
-	kwPre          = "pre"
-	kwPreWrap      = "pre-wrap"
-	kwNowrap       = "nowrap"
+	kwNone     = "none"
+	kwAuto     = "auto"
+	kwNormal   = "normal"
+	kwInherit  = "inherit"
+	kwInitial  = "initial"
+	kwHidden   = "hidden"
+	kwLeft     = "left"
+	kwRight    = "right"
+	kwCenter   = "center"
+	kwTop      = "top"
+	kwBottom   = "bottom"
+	kwMiddle   = "middle"
+	kwBaseline = "baseline"
+	kwSuper    = "super"
+	kwSub      = "sub"
+	kwStart    = "start"
+	kwRTL      = "rtl"
+	kwStatic   = "static"
+	kwAbsolute = "absolute"
+	kwPre      = "pre"
+	kwPreWrap  = "pre-wrap"
+	kwNowrap   = "nowrap"
 )
 
 // keywordTable maps the CSS keywords of a property to the values of the
@@ -334,3 +327,69 @@ var textRenderingKeywords = newKeywordTable[TextRendering]([]string{
 	renderingAuto: kwAuto, renderingOptimizeSpeed: "optimizespeed", renderingOptimizeLegibility: "optimizelegibility",
 	renderingGeometricPrecision: "geometricprecision",
 }, nil)
+
+// FlexDirection is a computed flex-direction; the zero value is row.
+type FlexDirection uint8
+
+// The flex directions.
+const (
+	flexRow FlexDirection = iota
+	flexRowReverse
+	flexColumn
+	flexColumnReverse
+)
+
+var flexDirectionNames = [...]string{
+	flexRow: "row", flexRowReverse: "row-reverse", flexColumn: "column", flexColumnReverse: "column-reverse",
+}
+
+func (d FlexDirection) String() string { return flexDirectionNames[d] }
+
+var flexDirectionKeywords = newKeywordTable[FlexDirection](flexDirectionNames[:], nil)
+
+// reversed returns the reverse of a forward direction, as the 2009
+// box-direction: reverse makes it.
+func reversed(d FlexDirection) FlexDirection {
+	if d == flexColumn {
+		return flexColumnReverse
+	}
+	return flexRowReverse
+}
+
+// FlexAlign is a computed justify-content, align-items or align-self; the
+// zero value is flex-start.
+type FlexAlign uint8
+
+// The flexbox alignments. flexAuto, align-self's initial value, defers to
+// the container's align-items.
+const (
+	flexStart FlexAlign = iota
+	flexEnd
+	flexCenter
+	flexSpaceBetween
+	flexSpaceAround
+	flexSpaceEvenly
+	flexStretch
+	flexBaseline
+	flexAuto
+)
+
+var flexAlignNames = [...]string{
+	flexStart: "flex-start", flexEnd: "flex-end", flexCenter: kwCenter, flexSpaceBetween: "space-between",
+	flexSpaceAround: "space-around", flexSpaceEvenly: "space-evenly", flexStretch: "stretch", flexBaseline: kwBaseline,
+	flexAuto: kwAuto,
+}
+
+func (a FlexAlign) String() string { return flexAlignNames[a] }
+
+// flexAlignKeywords also maps the keywords of the 2009 box-pack and
+// box-align and the 2012 -ms-flex-pack and -ms-flex-align. auto is left to
+// align-self, the one property that takes it.
+var flexAlignKeywords = func() keywordTable[FlexAlign] {
+	t := newKeywordTable(flexAlignNames[:], map[string]FlexAlign{
+		kwStart: flexStart, kwLeft: flexStart, kwNormal: flexStart, "end": flexEnd, kwRight: flexEnd,
+		"justify": flexSpaceBetween, "distribute": flexSpaceAround,
+	})
+	delete(t, kwAuto)
+	return t
+}()
