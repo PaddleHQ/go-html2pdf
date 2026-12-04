@@ -1305,7 +1305,9 @@ func (r *run) paint() error {
 	r.pdf.SetCompression(!g.NoPDFCompression)
 	r.pdf.SetGrayscale(g.Grayscale)
 	r.setMetadata()
-	r.setSecurity()
+	if err := r.setSecurity(); err != nil {
+		return err
+	}
 
 	if err := r.paintPages(max(g.Copies, 1)); err != nil {
 		return err

@@ -94,7 +94,7 @@ func embeddableFonts(t *testing.T) {
 	t.Helper()
 	c := font.NewCollection()
 	for _, fam := range []string{"sans-serif", "Arial"} {
-		if c.Match([]string{fam}, false, false).IsStandard() {
+		if c.Match([]string{fam}, 400, false).IsStandard() {
 			t.Skipf("no embeddable font for %s on this machine", fam)
 		}
 	}
