@@ -161,7 +161,7 @@ func TestShorthands(t *testing.T) {
 		{"border-collapse: COLLAPSE", "border-collapse:collapse"},
 	}
 	for _, tt := range tests {
-		assert.Equal(t, tt.want, fmtDecls(ParseInline(tt.in, "")), "%s", tt.in)
+		assert.Equal(t, tt.want, fmtDecls(ParseDeclarations(tt.in, "")), "%s", tt.in)
 	}
 }
 

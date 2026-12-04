@@ -203,12 +203,12 @@ var shorthands = func() map[string][]string {
 }()
 
 var (
-	borderStyles = wordSet("none hidden dotted dashed solid double groove ridge inset outset")
-	fontSizes    = wordSet("xx-small x-small small medium large x-large xx-large xxx-large larger smaller")
-	fontStretch  = wordSet("ultra-condensed extra-condensed condensed semi-condensed semi-expanded expanded extra-expanded ultra-expanded")
-	bgRepeats    = wordSet("repeat repeat-x repeat-y no-repeat space round")
-	bgIgnored    = wordSet("scroll fixed local border-box padding-box content-box")
-	bgPositions  = wordSet("left right top bottom center")
+	borderStyles = ascii.Words("none hidden dotted dashed solid double groove ridge inset outset")
+	fontSizes    = ascii.Words("xx-small x-small small medium large x-large xx-large xxx-large larger smaller")
+	fontStretch  = ascii.Words("ultra-condensed extra-condensed condensed semi-condensed semi-expanded expanded extra-expanded ultra-expanded")
+	bgRepeats    = ascii.Words("repeat repeat-x repeat-y no-repeat space round")
+	bgIgnored    = ascii.Words("scroll fixed local border-box padding-box content-box")
+	bgPositions  = ascii.Words("left right top bottom center")
 )
 
 // expand appends the longhand declarations for name: v to dst. Invalid
@@ -389,7 +389,7 @@ func borderParts(v string) (w, s, c string, ok bool) {
 	}
 	for _, t := range f {
 		switch {
-		case borderStyles[t]:
+		case borderStyles.Has(t):
 			ok = setOnce(&s, &hs, t)
 		case isBorderWidth(t):
 			ok = setOnce(&w, &hw, t)
@@ -416,7 +416,7 @@ const (
 // fontWordOther covers numeric weights, which depend on their position.
 func fontWordKind(f string) int {
 	switch {
-	case f == kwNormal, fontStretch[f], isAngle(f):
+	case f == kwNormal, fontStretch.Has(f), isAngle(f):
 		return fontWordIgnored
 	case f == "italic" || f == "oblique":
 		return fontWordStyle
@@ -477,7 +477,7 @@ func fontParts(v string) (out [6]string, ok bool) {
 	}
 	size := t[i]
 	i++
-	if !fontSizes[size] && !isLength(size) {
+	if !fontSizes.Has(size) && !isLength(size) {
 		return out, false
 	}
 	if i+1 < len(t) && t[i] == "/" {
@@ -558,11 +558,11 @@ func (l *bgLayer) addToken(t []string, i int) (kind, last int, ok bool) {
 		return bgStored, end, true
 	case isBgImage(f):
 		return bgStored, i, setIfEmpty(&l.image, f)
-	case bgRepeats[f]:
+	case bgRepeats.Has(f):
 		return bgRepeat, i, true
-	case bgIgnored[f]:
+	case bgIgnored.Has(f):
 		return bgStored, i, true
-	case bgPositions[f] || isLength(f):
+	case bgPositions.Has(f) || isLength(f):
 		return bgPosition, i, true
 	default:
 		return bgStored, i, setIfEmpty(&l.color, f)
