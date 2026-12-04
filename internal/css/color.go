@@ -96,15 +96,11 @@ func parseHexColor(h string) (Color, bool) {
 
 // colorComponent parses a number or percentage; full is the value of 100%.
 func colorComponent(a string, full float64) (float64, bool) {
-	if a == "" || !startsNumber(a, 0) {
+	v, unit, ok := SplitDimension(a)
+	if !ok {
 		return 0, false
 	}
-	n := numberEnd(a, 0)
-	v, err := strconv.ParseFloat(a[:n], 64)
-	if err != nil || math.IsInf(v, 0) || math.IsNaN(v) {
-		return 0, false
-	}
-	switch a[n:] {
+	switch unit {
 	case "%":
 		return v / 100 * full, true
 	case "":
@@ -124,9 +120,7 @@ func hueComponent(a string) (float64, bool) {
 
 // isColorArgSep reports whether r separates the arguments of a color
 // function.
-func isColorArgSep(r rune) bool {
-	return r == ',' || r == '/' || r == ' ' || r == '\t' || r == '\n'
-}
+func isColorArgSep(r rune) bool { return r == ',' || r == '/' || ascii.IsSpaceRune(r) }
 
 // parseColorFunc parses rgb(), rgba(), hsl() or hsla().
 func parseColorFunc(s string) (Color, bool) {
@@ -192,8 +186,8 @@ func hslToRGB(h, s, l float64) (r, g, b float64) {
 	}
 	f := func(n float64) float64 {
 		k := math.Mod(n+h/30, 12)
-		a := s * math.Min(l, 1-l)
-		return l - a*math.Max(-1, math.Min(math.Min(k-3, 9-k), 1))
+		a := s * min(l, 1-l)
+		return l - a*max(-1, min(k-3, 9-k, 1))
 	}
 	return f(0), f(8), f(4)
 }
