@@ -3,6 +3,8 @@ package css
 import (
 	"strconv"
 	"strings"
+
+	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 )
 
 // selector is a complex selector stored right-to-left: parts[0] is the
@@ -91,7 +93,7 @@ var nthPseudos = map[string]pseudoKind{
 }
 
 // HTML attributes whose values compare case-insensitively in selectors.
-var foldAttrs = wordSet("type align valign dir method shape scope nowrap checked disabled selected")
+var foldAttrs = ascii.Words("type align valign dir method shape scope nowrap checked disabled selected")
 
 const (
 	specID    = 1 << 20
@@ -163,7 +165,7 @@ func reverseParts(parts []compound) []compound {
 
 func (p *selParser) skipSpace() bool {
 	start := p.i
-	for p.i < len(p.s) && isSpace(p.s[p.i]) {
+	for p.i < len(p.s) && ascii.IsSpace(p.s[p.i]) {
 		p.i++
 	}
 	return p.i > start
@@ -219,7 +221,7 @@ func (p *selParser) typeSelector(c *compound, sp *[3]uint32) bool {
 		return true
 	}
 	if p.identStart() {
-		c.tag = lower(p.name())
+		c.tag = ascii.ToLower(p.name())
 		sp[2]++
 		return true
 	}
@@ -269,7 +271,7 @@ func (p *selParser) attrSelector(c *compound, sp *[3]uint32) bool {
 func (p *selParser) pseudoSelector(c *compound, sp *[3]uint32) (pe string, ok bool) {
 	p.i++
 	double := p.skipByte(':')
-	name := lower(p.name())
+	name := ascii.ToLower(p.name())
 	switch {
 	case name == "":
 		return "", false
@@ -329,11 +331,11 @@ func (p *selParser) attr() (a attrSel, ok bool) {
 	s := p.s
 	p.i++ // '['
 	p.skipSpace()
-	a.name = lower(p.name())
+	a.name = ascii.ToLower(p.name())
 	if a.name == "" {
 		return a, false
 	}
-	a.fold = foldAttrs[a.name]
+	a.fold = foldAttrs.Has(a.name)
 	p.skipSpace()
 	if p.i >= len(s) {
 		return a, false
@@ -430,7 +432,7 @@ func makeNot(args string) (ps pseudoSel, sp [3]uint32, ok bool) {
 
 // parseNth parses an an+b expression (or odd/even).
 func parseNth(arg string) (a, b int, ok bool) {
-	arg = lower(strings.Join(strings.Fields(arg), ""))
+	arg = ascii.ToLower(strings.Join(strings.Fields(arg), ""))
 	switch arg {
 	case "odd":
 		return 2, 1, true
