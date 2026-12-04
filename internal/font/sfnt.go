@@ -176,16 +176,11 @@ const (
 )
 
 var (
-	errNotSFNT   = errors.New("font: not a TrueType/OpenType file")
-	errTruncated = errors.New("font: table truncated")
-
-	// ErrMetricsTables reports a head, hhea or maxp table that is missing
-	// or too short.
-	ErrMetricsTables = errors.New("font: head/hhea/maxp table missing or truncated")
-	// ErrUnitsPerEm reports a head table with an implausible unitsPerEm.
-	ErrUnitsPerEm = errors.New("font: bad unitsPerEm")
-	// ErrHmtx reports a missing or truncated hmtx table.
-	ErrHmtx = errors.New("font: hmtx table missing or truncated")
+	errNotSFNT       = errors.New("font: not a TrueType/OpenType file")
+	errTruncated     = errors.New("font: table truncated")
+	errMetricsTables = errors.New("font: head/hhea/maxp table missing or truncated")
+	errUnitsPerEm    = errors.New("font: bad unitsPerEm")
+	errHmtx          = errors.New("font: hmtx table missing or truncated")
 )
 
 func readDir(r io.ReaderAt, off uint32) (tableDir, error) {
@@ -290,7 +285,7 @@ func parseMetricsTables(dir tableDir, r io.ReaderAt) (head headTable, hhea hheaT
 	hhea, hheaErr := parseHhea(dir.read(r, tagHhea))
 	maxp, maxpErr := parseMaxp(dir.read(r, tagMaxp))
 	if headErr != nil || hheaErr != nil || maxpErr != nil {
-		return headTable{}, hheaTable{}, maxpTable{}, ErrMetricsTables
+		return headTable{}, hheaTable{}, maxpTable{}, errMetricsTables
 	}
 	return head, hhea, maxp, nil
 }
@@ -304,7 +299,7 @@ func readTTMetrics(dir tableDir, r io.ReaderAt) (t *ttFont, head headTable, hhea
 	}
 	upem := float64(head.unitsPerEm)
 	if upem < 16 || upem > 16384 {
-		return nil, headTable{}, hheaTable{}, ErrUnitsPerEm
+		return nil, headTable{}, hheaTable{}, errUnitsPerEm
 	}
 	t = &ttFont{scale: 1000 / upem, numGlyphs: int(maxp.numGlyphs), numHMetrics: int(hhea.numHMetrics)}
 	for i := range t.bbox {
@@ -312,7 +307,7 @@ func readTTMetrics(dir tableDir, r io.ReaderAt) (t *ttFont, head headTable, hhea
 	}
 	t.hmtx = dir.read(r, tagHmtx)
 	if t.numHMetrics == 0 || len(t.hmtx) < 4*t.numHMetrics {
-		return nil, headTable{}, hheaTable{}, ErrHmtx
+		return nil, headTable{}, hheaTable{}, errHmtx
 	}
 	return t, head, hhea, nil
 }
