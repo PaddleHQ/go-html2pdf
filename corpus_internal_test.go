@@ -275,7 +275,7 @@ func corpusSets() []corpusSet {
 		{name: "tagged", opts: []Option{TaggedPDF(true), Lang("en-GB"), Title("Tagged")}},
 		{name: "compact", opts: []Option{CompactPDF(true)}},
 		{name: "compact-tagged", opts: []Option{CompactPDF(true), TaggedPDF(true)}},
-		{name: "pdfa-2b", mayFail: true, opts: []Option{PDFA("2b"), Title("PDF/A"), Author("A. Author"), Lang("en")}},
+		{name: "pdfa-2b", mayFail: true, opts: []Option{PDFA(PDFA2b), Title("PDF/A"), Author("A. Author"), Lang("en")}},
 		{name: "xmp-metadata", opts: []Option{
 			XMPMetadata(true), Title("Metadata title"), Author("A. Author"), Subject("Subject"), Keywords("one, two"), Creator("Corpus"), Lang("en-GB"),
 		}},
