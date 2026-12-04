@@ -189,9 +189,9 @@ func (c *ctx) buildElement(n *dom.Node, ps *Style, env buildEnv) *Box {
 // passing the centring on to its text: <center> and align=center center a
 // table as a box; like browsers in quirks mode, its text does not inherit
 // the centring.
-func uncenterText(st *Style, decl map[string]string) {
-	if _, own := decl["text-align"]; !own {
-		st.TextAlign = kwLeft
+func uncenterText(st *Style, decl *css.Computed) {
+	if _, own := decl.Decls["text-align"]; !own {
+		st.TextAlign = alignLeft
 	}
 }
 
@@ -465,7 +465,7 @@ func (c *ctx) wrapTableParts(b *Box) []*Box {
 			tbl.Kids = append(tbl.Kids, k)
 			continue
 		}
-		if tbl != nil && k.Kind == KText && isSpace(k.Text) {
+		if tbl != nil && k.Kind == KText && ascii.IsAllSpace(k.Text) {
 			continue
 		}
 		tbl = nil
