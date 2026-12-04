@@ -2,10 +2,12 @@ package html2pdf
 
 import (
 	"io/fs"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/datauri"
@@ -92,4 +94,39 @@ func TestAllowFollowsNoLinkOut(t *testing.T) {
 	l.cache = map[string]*cacheEntry{}
 	r = l.fetch(fileURL(filepath.Join(allowed, "up", "secret.txt")), false)
 	require.NoError(t, r.err)
+}
+
+// The objects of a conversion share one transport per set of transport
+// options, and close releases its idle connections.
+func TestTransportsAreShared(t *testing.T) {
+	var conns atomic.Int32
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("x"))
+	}))
+	srv.Config.ConnState = func(_ net.Conn, s http.ConnState) {
+		if s == http.StateNew {
+			conns.Add(1)
+		}
+	}
+	srv.Start()
+	defer srv.Close()
+
+	var tr transports
+	a, err := newLoader(t.Context(), &pageOptions{}, &tr)
+	require.NoError(t, err)
+	b, err := newLoader(t.Context(), &pageOptions{CustomHeaders: []nameValue{{"X", "y"}}}, &tr)
+	require.NoError(t, err)
+	c, err := newLoader(t.Context(), &pageOptions{Proxy: "none"}, &tr)
+	require.NoError(t, err)
+	assert.Same(t, a.client.Transport, b.client.Transport, "same transport options")
+	assert.NotSame(t, a.client.Transport, c.client.Transport, "different proxy")
+
+	require.NoError(t, a.fetch(srv.URL+"/a", true).err)
+	require.NoError(t, b.fetch(srv.URL+"/b", true).err)
+	assert.Equal(t, int32(1), conns.Load(), "connections")
+
+	tr.close()
+	a.cache = map[string]*cacheEntry{}
+	require.NoError(t, a.fetch(srv.URL+"/a", true).err)
+	assert.Equal(t, int32(2), conns.Load(), "connections after close")
 }
