@@ -275,17 +275,28 @@ func pdfaF(v []string) (html2pdf.GlobalOption, error) {
 	return html2pdf.PDFA(l), nil
 }
 
-// duration accepts a Go duration ("90s", "2m") or a bare number of seconds.
-func duration(f func(time.Duration) html2pdf.PageOption) conv[html2pdf.PageOption] {
-	return conv[html2pdf.PageOption]{1, func(v []string) (html2pdf.PageOption, error) {
-		if d, err := time.ParseDuration(v[0]); err == nil {
-			return f(d), nil
+// timeoutF converts the argument of --timeout: a Go duration ("90s", "2m")
+// or a bare number of seconds.
+func timeoutF(v []string) (html2pdf.PageOption, error) {
+	d, err := time.ParseDuration(v[0])
+	if err != nil {
+		s, ferr := strconv.ParseFloat(v[0], 64)
+		if ferr != nil {
+			return nil, fmt.Errorf("%w, got %q", errExpectedDuration, v[0])
 		}
-		if s, err := strconv.ParseFloat(v[0], 64); err == nil {
-			return f(time.Duration(s * float64(time.Second))), nil
-		}
-		return nil, fmt.Errorf("%w, got %q", errExpectedDuration, v[0])
-	}}
+		d = time.Duration(s * float64(time.Second))
+	}
+	return html2pdf.Timeout(requestTimeout(d)), nil
+}
+
+// requestTimeout is the Timeout of --timeout d. The flag documents 0 as no
+// limit, while the library's Timeout(0) restores the default and a negative
+// duration means no limit.
+func requestTimeout(d time.Duration) time.Duration {
+	if d == 0 {
+		return -1
+	}
+	return d
 }
 
 // flag is one row of the table below.
@@ -569,7 +580,7 @@ var sections = []section{
 		{
 			"--timeout", "", "<duration>",
 			"Limit each HTTP request, e.g. 30s or 2m, or a number of seconds; 0 for no limit (default 30s)",
-			pOpt(duration(html2pdf.Timeout)),
+			pOpt(conv[html2pdf.PageOption]{1, timeoutF}),
 		},
 		{
 			"--block-private-networks", "", "",
