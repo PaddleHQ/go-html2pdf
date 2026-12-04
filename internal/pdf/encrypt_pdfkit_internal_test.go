@@ -106,7 +106,7 @@ func TestPDFKitEncryption(t *testing.T) {
 					"title=" + secretTitle + "\n", "text=" + secretText, "uri=" + secretURI + "\n",
 					"field=" + secretValue + "\n", "outline=Chapter «one»\n",
 				}
-				if sansFace(false, false) != nil {
+				if sansFace(400, false) != nil {
 					wants = append(wants, "Embedded Wörld")
 				}
 				for _, w := range wants {

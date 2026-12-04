@@ -38,7 +38,7 @@ func secureDoc(t testing.TB) *Document {
 	d.SetXMP(true)
 	p := d.AddPage(300, 300)
 	p.DrawText(font.Standard("Helvetica"), 12, 20, 40, secretText, 0, 0)
-	if face := sansFace(false, false); face != nil {
+	if face := sansFace(400, false); face != nil {
 		p.DrawText(face, 12, 20, 60, "Embedded Wörld", 0, 0)
 	}
 	p.LinkURI(20, 80, 100, 12, secretURI)
