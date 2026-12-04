@@ -1204,7 +1204,7 @@ func (r *run) paintBackLinks(pg *pdf.Page, st *objState, local int) {
 		if oi.obj != st || oi.localPage != local || oi.backPage < 0 {
 			continue
 		}
-		pg.LinkGoTo(r.ml+oi.hx*st.scale, oi.y, oi.hw*st.scale, math.Max(oi.hh*st.scale, 1), r.pageIndex(oi.backPage), oi.backY)
+		pg.LinkGoTo(r.ml+oi.hx*st.scale, oi.y, oi.hw*st.scale, max(oi.hh*st.scale, 1), r.pageIndex(oi.backPage), oi.backY)
 	}
 }
 
