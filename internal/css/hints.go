@@ -52,7 +52,7 @@ func intAttr(v string) (int, bool) {
 	return n, err == nil
 }
 
-// colorAttr normalises a legacy color attribute, adding the '#' that old
+// colorAttr normalizes a legacy color attribute, adding the '#' that old
 // markup often omits.
 func colorAttr(v string) string {
 	v = ascii.ToLower(strings.TrimSpace(v))
