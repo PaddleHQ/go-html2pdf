@@ -17,7 +17,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,9 +26,6 @@ import (
 
 	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 	"github.com/PaddleHQ/go-html2pdf/internal/datauri"
-
-	"golang.org/x/text/encoding/charmap"
-	"golang.org/x/text/encoding/htmlindex"
 )
 
 const (
@@ -694,75 +690,4 @@ func multipartBody(o *pageOptions) (body io.Reader, ctype string, failed *resour
 func decodeDataURL(s string) *resource {
 	mt, data, err := datauri.Decode(s)
 	return &resource{url: "data:", contentType: mt, data: data, err: err}
-}
-
-// ---- text decoding ----
-
-var metaCharsetRE = regexp.MustCompile(`(?i)<meta[^>]+charset\s*=\s*["']?\s*([a-z0-9_\-]+)`)
-
-// decodeText converts a fetched document to UTF-8. The charset is taken
-// from a BOM, the Content-Type, a <meta> declaration, the --encoding
-// default, and finally guessed.
-func decodeText(data []byte, contentType, fallback string, sniffMeta bool) string {
-	if label, n := bomCharset(data); label != "" {
-		return decodeCharset(data[n:], label)
-	}
-	charset := ""
-	if _, params, err := mime.ParseMediaType(contentType); err == nil {
-		charset = params["charset"]
-	}
-	if charset == "" && sniffMeta {
-		if m := metaCharset(data); m != nil {
-			charset = string(m)
-		}
-	}
-	if charset == "" {
-		charset = fallback
-	}
-	return decodeCharset(data, charset)
-}
-
-// bomCharset returns the charset a UTF-8 or UTF-16 byte order mark at the
-// start of data names, and the length of the mark.
-func bomCharset(data []byte) (label string, n int) {
-	switch {
-	case bytes.HasPrefix(data, []byte{0xEF, 0xBB, 0xBF}):
-		return "utf-8", 3
-	case bytes.HasPrefix(data, []byte{0xFF, 0xFE}):
-		return "utf-16le", 2
-	case bytes.HasPrefix(data, []byte{0xFE, 0xFF}):
-		return "utf-16be", 2
-	}
-	return "", 0
-}
-
-// metaCharset returns the charset a <meta> declaration near the start of
-// data names, or nil.
-func metaCharset(data []byte) []byte {
-	head := data
-	if len(head) > 4096 {
-		head = head[:4096]
-	}
-	if m := metaCharsetRE.FindSubmatch(head); m != nil {
-		return m[1]
-	}
-	return nil
-}
-
-// decodeCharset converts data in the given charset, a WHATWG encoding
-// label, to UTF-8. Unknown charsets are guessed: UTF-8 if the data is valid
-// UTF-8, else windows-1252.
-func decodeCharset(data []byte, charset string) string {
-	enc, err := htmlindex.Get(strings.TrimSpace(charset))
-	if err != nil {
-		if utf8.Valid(data) {
-			return string(data)
-		}
-		enc = charmap.Windows1252
-	}
-	out, err := enc.NewDecoder().Bytes(data)
-	if err != nil {
-		return strings.ToValidUTF8(string(data), "\uFFFD")
-	}
-	return string(out)
 }
