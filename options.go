@@ -2,7 +2,7 @@ package html2pdf
 
 import (
 	"errors"
-	"io"
+	"log/slog"
 )
 
 // Configuration uses functional options that mirror wkhtmltopdf's command
@@ -42,7 +42,6 @@ func (f PageOption) applyDocument(d *Document) {
 
 type globalOptions struct {
 	DPI          int
-	LogLevel     string
 	MarginBottom string
 	MarginLeft   string
 	MarginRight  string
@@ -51,9 +50,8 @@ type globalOptions struct {
 	PageHeight   string
 	PageSize     string
 	PageWidth    string
-	Quiet        bool
 
-	log io.Writer
+	Logger *slog.Logger
 
 	Err error // the invalid options given, joined
 }
@@ -115,19 +113,20 @@ func or[T comparable](v, def T) T {
 // ---------------------------------------------------------------------------
 // Global options
 
-// Logger sends progress, warning and error messages to w, filtered by
-// LogLevel. Without it they are discarded.
-func Logger(w io.Writer) GlobalOption {
-	return func(g *globalOptions) { g.log = w }
+// Logger sends the conversion's messages to l; without it they are
+// discarded. Progress is logged at slog.LevelInfo and documents or
+// resources that fail to load, when the conversion carries on without them,
+// at slog.LevelWarn. Messages are constant: the URL or file concerned is in
+// the "url.full" attribute and the error in "exception.message". Errors
+// that stop the conversion are returned, not logged.
+func Logger(l *slog.Logger) GlobalOption {
+	return func(g *globalOptions) { g.Logger = l }
 }
 
 // DPI (--dpi) sets the layout resolution (default 96). As in wkhtmltopdf it
 // does not change the size of the output: CSS pixels are mapped to the page
 // as described for DisableSmartShrinking.
 func DPI(dpi int) GlobalOption { return func(g *globalOptions) { g.DPI = dpi } }
-
-// LogLevel (--log-level) is one of none, error, warn or info (default info).
-func LogLevel(level string) GlobalOption { return func(g *globalOptions) { g.LogLevel = level } }
 
 // MarginTop (--margin-top) is a unitreal length such as "10mm" (default 10mm).
 func MarginTop(s string) GlobalOption { return func(g *globalOptions) { g.MarginTop = s } }
@@ -175,9 +174,6 @@ func PageHeight(s string) GlobalOption {
 	_, err := parseUnitReal(s)
 	return func(g *globalOptions) { g.PageHeight = s; g.fail("PageHeight", err) }
 }
-
-// Quiet (--quiet) is the same as LogLevel("none").
-func Quiet(v bool) GlobalOption { return func(g *globalOptions) { g.Quiet = v } }
 
 // ---------------------------------------------------------------------------
 // Page options
