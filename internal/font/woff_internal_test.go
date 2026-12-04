@@ -715,13 +715,13 @@ func TestWOFFCollection(t *testing.T) {
 	c := NewEmptyCollection()
 	woff := encodeWOFF(t, testFont(4, "Woffy", false, false), true)
 	woff2 := encodeWOFF2(t, richFont(0), true, storedBrotli)
-	require.NoError(t, c.AddData(woff, "", false, false), "AddData(WOFF)")
-	require.NoError(t, c.AddData(woff2, "Web Font", true, false), "AddData(WOFF2)")
-	f := c.Match([]string{"woffy"}, false, false)
+	require.NoError(t, c.AddData(woff, "", 400, false), "AddData(WOFF)")
+	require.NoError(t, c.AddData(woff2, "Web Font", 700, false), "AddData(WOFF2)")
+	f := c.Match([]string{"woffy"}, 400, false)
 	assert.False(t, f.IsStandard(), "WOFF face")
 	assert.True(t, f.Has('A'), "WOFF face")
 	assert.InDelta(t, 600, f.Advance('A'), 1e-9, "WOFF face: advance(A)")
-	f = c.Match([]string{"Web Font"}, true, false)
+	f = c.Match([]string{"Web Font"}, 700, false)
 	require.False(t, f.IsStandard(), "WOFF2 face")
 	require.Equal(t, "Web Font", f.Family(), "WOFF2 face")
 	require.InDelta(t, 700, f.Advance('B'), 1e-9, "WOFF2 face: advance(B)")
@@ -740,7 +740,7 @@ func TestWOFFCollection(t *testing.T) {
 		require.NoError(t, os.WriteFile(p, data, 0o644))
 		assert.NoError(t, c.AddFile(p), "AddFile(%s)", name)
 	}
-	f = c.Match([]string{"rich"}, false, false)
+	f = c.Match([]string{"rich"}, 400, false)
 	assert.False(t, f.IsStandard(), "WOFF2 file not usable")
 	assert.True(t, f.Has('D'), "WOFF2 file not usable")
 }
@@ -754,8 +754,8 @@ func TestWOFFCFF(t *testing.T) {
 		assert.Equal(t, "OTTO", string(sfnt[:4]), "decoded CFF font: flavor")
 		assert.NotNil(t, sfntTables(t, sfnt)["CFF "], "decoded CFF font: CFF table")
 		c := NewEmptyCollection()
-		require.NoError(t, c.AddData(w, "", false, false), "AddData(CFF WOFF)")
-		f := c.Match([]string{"Cff"}, false, false)
+		require.NoError(t, c.AddData(w, "", 400, false), "AddData(CFF WOFF)")
+		f := c.Match([]string{"Cff"}, 400, false)
 		assert.Equal(t, OutlineCFF, f.Outlines(), "CFF WOFF face")
 		assert.Equal(t, uint16(1), f.GlyphID('A'), "CFF WOFF face: gid")
 		assert.InDelta(t, 700, f.Advance('B'), 1e-9, "CFF WOFF face: advance")
@@ -766,7 +766,7 @@ func TestWOFFCFF(t *testing.T) {
 	tables := sfntTables(t, cffFont())
 	tables["CFF2"] = tables["CFF "]
 	delete(tables, "CFF ")
-	assert.ErrorIs(t, NewEmptyCollection().AddData(buildSFNT(tables), "", false, false), errCFF2, "AddData(CFF2)")
+	assert.ErrorIs(t, NewEmptyCollection().AddData(buildSFNT(tables), "", 400, false), errCFF2, "AddData(CFF2)")
 }
 
 func TestWOFFErrors(t *testing.T) {
@@ -818,7 +818,7 @@ func TestWOFFErrors(t *testing.T) {
 		_, err = unwrapFont(w)
 		assert.Error(t, err, "WOFF2 with %s stream", name)
 	}
-	assert.Error(t, NewEmptyCollection().AddData(woff2[:100], "", false, false), "AddData(truncated WOFF2)")
+	assert.Error(t, NewEmptyCollection().AddData(woff2[:100], "", 400, false), "AddData(truncated WOFF2)")
 }
 
 // TestLocalWOFFFiles decodes the WOFF and WOFF2 files listed in
@@ -840,7 +840,7 @@ func TestLocalWOFFFiles(t *testing.T) {
 		}
 		checkSFNT(t, sfnt)
 		c := NewEmptyCollection()
-		assert.NoError(t, c.AddData(data, "Local", false, false), "%s: AddData", p)
+		assert.NoError(t, c.AddData(data, "Local", 400, false), "%s: AddData", p)
 		base := strings.TrimSuffix(p, filepath.Ext(p))
 		for _, ext := range []string{".ttf", ".woff"} {
 			ref := base + ext
