@@ -1,7 +1,6 @@
 package font
 
 import (
-	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -52,11 +51,12 @@ type Collection struct {
 func NewEmptyCollection() *Collection { return &Collection{} }
 
 // AddFile adds every usable face of a .ttf, .otf, .ttc, .otc, .woff or
-// .woff2 file, with TrueType or CFF outlines.
+// .woff2 file, with TrueType or CFF outlines. An error about the file's
+// contents does not repeat its path, which the caller knows.
 func (c *Collection) AddFile(path string) error {
 	faces, err := scanFile(path)
 	if err != nil {
-		return fmt.Errorf("font: %s: %w", path, err)
+		return err
 	}
 	return c.addFaces(faces)
 }
