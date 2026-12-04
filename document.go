@@ -451,7 +451,7 @@ func (r *run) mediaOptions(o *pageOptions, vw float64) css.Options {
 // and the document's own <link> and <style> sheets.
 func (r *run) styles(doc *dom.Node, base *string, ld *loader, o *pageOptions, vw float64) *css.Cascade {
 	if b := doc.Find("base"); b != nil && b.Attr("href") != "" {
-		*base = resolveURL(*base, b.Attr("href"))
+		*base = css.ResolveURL(*base, b.Attr("href"))
 	}
 	sb := sheetBuilder{r: r, ld: ld, mo: r.mediaOptions(o, vw), cas: css.NewCascade()}
 	sb.cas.SetBaseURL(*base)
@@ -550,7 +550,7 @@ func walkSheets(doc *dom.Node, mo css.Options, base string, fn func(n *dom.Node,
 			return false
 		case "link":
 			if isStyleSheetLink(n) && n.Attr("href") != "" && css.MatchMediaAttr(n.Attr("media"), mo) {
-				fn(n, resolveURL(base, n.Attr("href")))
+				fn(n, css.ResolveURL(base, n.Attr("href")))
 			}
 			return false
 		}
@@ -580,7 +580,7 @@ func resolver(o *pageOptions, base string) func(string) string {
 		if o.KeepRelativeLinks && !strings.Contains(ref, ":") {
 			return ref
 		}
-		return resolveURL(base, ref)
+		return css.ResolveURL(base, ref)
 	}
 }
 

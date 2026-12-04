@@ -332,22 +332,6 @@ func filePath(u *url.URL) string {
 	return filepath.FromSlash(p)
 }
 
-func resolveURL(base, ref string) string {
-	ref = strings.TrimSpace(ref)
-	if base == "" || strings.HasPrefix(ref, "data:") {
-		return ref
-	}
-	b, err := url.Parse(base)
-	if err != nil {
-		return ref
-	}
-	r, err := url.Parse(ref)
-	if err != nil {
-		return ref
-	}
-	return b.ResolveReference(r).String()
-}
-
 // URL schemes the loader handles.
 const (
 	schemeHTTP  = "http"
