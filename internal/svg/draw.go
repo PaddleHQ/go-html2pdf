@@ -11,7 +11,8 @@ import (
 // parameters are not repeated for every shape.
 type lineState struct {
 	known      bool
-	cap, join  int
+	cap        pdf.LineCap
+	join       pdf.LineJoin
 	miterLimit float64
 	dash       []float64
 	dashOffset float64
@@ -39,15 +40,15 @@ func (d *drawer) restore() {
 	d.pg.Restore()
 }
 
-func (d *drawer) node(n *node, ctm matrix, opacity float64, depth int) {
+func (d *drawer) node(n *node, ctm pdf.Matrix, opacity float64, depth int) {
 	if depth > maxTreeDepth {
 		return
 	}
 	m := ctm
-	if n.m != identity {
-		m = n.m.mul(ctm)
+	if n.m != pdf.Identity {
+		m = n.m.Mul(ctm)
 	}
-	if !m.finite() {
+	if !finite(m) {
 		return
 	}
 	if len(n.clips) > 0 {
@@ -63,7 +64,7 @@ func (d *drawer) node(n *node, ctm matrix, opacity float64, depth int) {
 }
 
 // content draws n and its children, painting each object with opacity.
-func (d *drawer) content(n *node, m matrix, opacity float64, depth int) {
+func (d *drawer) content(n *node, m pdf.Matrix, opacity float64, depth int) {
 	switch l := n.leaf.(type) {
 	case *shapeLeaf:
 		d.shape(l, m, opacity)
@@ -77,7 +78,7 @@ func (d *drawer) content(n *node, m matrix, opacity float64, depth int) {
 
 // group draws n as one transparency group painted with opacity, so that
 // overlapping objects inside it do not show through each other.
-func (d *drawer) group(n *node, m matrix, opacity float64, depth int) {
+func (d *drawer) group(n *node, m pdf.Matrix, opacity float64, depth int) {
 	line := d.line
 	d.pg.BeginGroup()
 	d.content(n, m, 1, depth)
@@ -116,7 +117,7 @@ func (o *paintOps) paints() int {
 }
 
 // clip intersects the clipping path with each of clips, mapped through m.
-func (d *drawer) clip(clips []clip, m matrix) {
+func (d *drawer) clip(clips []clip, m pdf.Matrix) {
 	for _, cl := range clips {
 		d.emit(cl.p, m)
 		if cl.evenOdd {
@@ -128,20 +129,20 @@ func (d *drawer) clip(clips []clip, m matrix) {
 }
 
 // emit writes a path, mapped through m, as the current path.
-func (d *drawer) emit(p path, m matrix) {
+func (d *drawer) emit(p path, m pdf.Matrix) {
 	pg := d.pg
 	for _, s := range p {
 		switch s.kind {
 		case segMove:
-			x, y := m.apply(s.x, s.y)
+			x, y := m.Apply(s.x, s.y)
 			pg.MoveTo(x, y)
 		case segLine:
-			x, y := m.apply(s.x, s.y)
+			x, y := m.Apply(s.x, s.y)
 			pg.LineTo(x, y)
 		case segCubic:
-			x1, y1 := m.apply(s.x1, s.y1)
-			x2, y2 := m.apply(s.x2, s.y2)
-			x, y := m.apply(s.x, s.y)
+			x1, y1 := m.Apply(s.x1, s.y1)
+			x2, y2 := m.Apply(s.x2, s.y2)
+			x, y := m.Apply(s.x, s.y)
 			pg.CurveTo(x1, y1, x2, y2, x, y)
 		case segClose:
 			pg.ClosePath()
@@ -153,7 +154,7 @@ func (d *drawer) emit(p path, m matrix) {
 // extent returns the area about to be painted, in page space. When the
 // paint needs a soft mask the graphics state is saved first and the caller
 // must restore it after painting.
-func (d *drawer) setPaint(p paint, stroke bool, m matrix, opacity float64, extent func() rect) (saved bool) {
+func (d *drawer) setPaint(p paint, stroke bool, m pdf.Matrix, opacity float64, extent func() rect) (saved bool) {
 	pg := d.pg
 	a := p.c.A * opacity
 	if p.grad == nil {
@@ -166,13 +167,14 @@ func (d *drawer) setPaint(p paint, stroke bool, m matrix, opacity float64, exten
 		return false
 	}
 	g := p.grad
-	gm := [6]float64(g.m.mul(m))
+	gm := g.m.Mul(m)
 	shading := func(stops []pdf.GradientStop) *pdf.Shading {
-		c := g.coords
 		if g.radial {
-			return d.doc.NewRadialShading(c[0], c[1], c[2], c[3], c[4], c[5], stops)
+			c := g.circles
+			return d.doc.NewRadialShading(c.fx, c.fy, c.fr, c.cx, c.cy, c.r, stops)
 		}
-		return d.doc.NewAxialShading(c[0], c[1], c[2], c[3], stops)
+		a := g.axis
+		return d.doc.NewAxialShading(a.x1, a.y1, a.x2, a.y2, stops)
 	}
 	if g.alpha != nil {
 		d.save()
@@ -257,7 +259,7 @@ func strokeExtent(l *lineStyle) float64 {
 	return l.width / 2 * math.Max(l.miterLimit, 1.5)
 }
 
-func (d *drawer) shape(n *shapeLeaf, m matrix, opacity float64) {
+func (d *drawer) shape(n *shapeLeaf, m pdf.Matrix, opacity float64) {
 	if len(n.path) < 2 {
 		return
 	}
@@ -276,7 +278,7 @@ func (d *drawer) shape(n *shapeLeaf, m matrix, opacity float64) {
 	}
 }
 
-func (d *drawer) fillShape(n *shapeLeaf, m matrix, opacity float64, extent func() rect) {
+func (d *drawer) fillShape(n *shapeLeaf, m pdf.Matrix, opacity float64, extent func() rect) {
 	if n.fill.none() {
 		return
 	}
@@ -292,13 +294,13 @@ func (d *drawer) fillShape(n *shapeLeaf, m matrix, opacity float64, extent func(
 	}
 }
 
-func (d *drawer) strokeShape(n *shapeLeaf, m matrix, opacity float64, extent func() rect) {
+func (d *drawer) strokeShape(n *shapeLeaf, m pdf.Matrix, opacity float64, extent func() rect) {
 	if n.stroke.none() || n.line == nil {
 		return
 	}
 	pg := d.pg
 	saved := d.setPaint(n.stroke, true, m, opacity, extent)
-	if scale, uniform := m.similarity(); uniform {
+	if scale, uniform := similarity(m); uniform {
 		if scale > 0 {
 			d.setLine(n.line, scale)
 			d.emit(n.path, m)
@@ -310,7 +312,7 @@ func (d *drawer) strokeShape(n *shapeLeaf, m matrix, opacity float64, extent fun
 		d.save()
 		pg.Transform(m[0], m[1], m[2], m[3], m[4], m[5])
 		d.setLine(n.line, 1)
-		d.emit(n.path, identity)
+		d.emit(n.path, pdf.Identity)
 		pg.Stroke()
 		d.restore()
 	}
@@ -319,7 +321,7 @@ func (d *drawer) strokeShape(n *shapeLeaf, m matrix, opacity float64, extent fun
 	}
 }
 
-func (d *drawer) text(n *textLeaf, m matrix, opacity float64) {
+func (d *drawer) text(n *textLeaf, m pdf.Matrix, opacity float64) {
 	extent := func() rect {
 		var b bounds
 		box := n.box()
@@ -336,41 +338,41 @@ func (d *drawer) text(n *textLeaf, m matrix, opacity float64) {
 	}
 }
 
-func (d *drawer) fillText(n *textLeaf, m matrix, opacity float64, extent func() rect) {
+func (d *drawer) fillText(n *textLeaf, m pdf.Matrix, opacity float64, extent func() rect) {
 	if n.fill.none() {
 		return
 	}
 	saved := d.setPaint(n.fill, false, m, opacity, extent)
-	d.showText(n, m, 0)
+	d.showText(n, m, pdf.TextFill)
 	if saved {
 		d.restore()
 	}
 }
 
-func (d *drawer) strokeText(n *textLeaf, m matrix, opacity float64, extent func() rect) {
+func (d *drawer) strokeText(n *textLeaf, m pdf.Matrix, opacity float64, extent func() rect) {
 	if n.stroke.none() || n.line == nil {
 		return
 	}
 	saved := d.setPaint(n.stroke, true, m, opacity, extent)
-	d.showText(n, m, 1)
+	d.showText(n, m, pdf.TextStroke)
 	if saved {
 		d.restore()
 	}
 }
 
 // showText draws a text run under m with the given text render mode.
-func (d *drawer) showText(n *textLeaf, m matrix, mode int) {
+func (d *drawer) showText(n *textLeaf, m pdf.Matrix, mode pdf.TextRenderMode) {
 	pg := d.pg
 	// Upright, uniformly scaled text needs no matrix of its own.
 	plain := m[1] == 0 && m[2] == 0 && m[0] == m[3] && m[0] > 0
-	if plain && mode == 0 {
-		x, y := m.apply(n.x, n.y)
+	if plain && mode == pdf.TextFill {
+		x, y := m.Apply(n.x, n.y)
 		pg.DrawText(n.face, n.size*m[0], x, y, n.text, n.spacing*m[0], 0)
 		return
 	}
 	d.save()
 	pg.Transform(m[0], m[1], m[2], m[3], m[4], m[5])
-	if mode != 0 {
+	if mode != pdf.TextFill {
 		pg.SetTextRenderMode(mode)
 		d.setLine(n.line, 1)
 	}
