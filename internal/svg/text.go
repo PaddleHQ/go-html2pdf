@@ -532,12 +532,18 @@ func (c *compiler) paintRuns(runs []textRun, vp viewport) *node {
 	g := c.newNode()
 	// Overflowing sizes and spacings leave runs nothing can place.
 	runs = slices.DeleteFunc(runs, func(r textRun) bool { return !allFinite(r.t.x, r.t.y, r.t.width, r.t.box().h) })
+	var bb bounds
+	measured := false
 	bbox := func() (rect, bool) {
-		var b bounds
-		for _, r := range runs {
-			b.addRect(r.t.box(), pdf.Identity)
+		// Every run's paint may ask; measure the text once.
+		if !measured {
+			measured = true
+			c.work += len(runs)
+			for _, r := range runs {
+				bb.addRect(r.t.box(), pdf.Identity)
+			}
 		}
-		return b.rect(), b.ok
+		return bb.rect(), bb.ok
 	}
 	for _, r := range runs {
 		if !r.st.visible {

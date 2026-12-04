@@ -128,3 +128,16 @@ func TestNestedBoundingBoxClipsMeasureOnce(t *testing.T) {
 	deep := fastestParse(t, src(100))
 	assert.Less(t, deep, 3*shallow+50*time.Millisecond, "100 levels %v, one level %v", deep, shallow)
 }
+
+// A bounding-box gradient on text measures the text once, not once per
+// run.
+func TestTextGradientMeasuresOnce(t *testing.T) {
+	src := func(spans int) string {
+		return `<svg width="100" height="100"><linearGradient id="g"><stop offset="0" stop-color="red"/>` +
+			`<stop offset="1" stop-color="blue"/></linearGradient><text fill="url(#g)">` +
+			strings.Repeat("<tspan>x</tspan>", spans) + `</text></svg>`
+	}
+	small := fastestParse(t, src(500))
+	large := fastestParse(t, src(4000))
+	assert.Less(t, large, 16*small+50*time.Millisecond, "4,000 runs %v, 500 runs %v", large, small)
+}
