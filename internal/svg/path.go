@@ -89,8 +89,8 @@ func (b *bounds) add(x, y float64) {
 		*b = bounds{x, y, x, y, true}
 		return
 	}
-	b.x0, b.x1 = math.Min(b.x0, x), math.Max(b.x1, x)
-	b.y0, b.y1 = math.Min(b.y0, y), math.Max(b.y1, y)
+	b.x0, b.x1 = min(b.x0, x), max(b.x1, x)
+	b.y0, b.y1 = min(b.y0, y), max(b.y1, y)
 }
 
 func (b *bounds) rect() rect { return rect{b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0} }
