@@ -4,6 +4,8 @@ package svg
 
 import (
 	"bytes"
+
+	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 )
 
 // IsSVG reports whether data looks like an SVG document: optional byte
@@ -69,7 +71,7 @@ func hasSVGTag(data []byte) bool {
 	for _, tag := range []string{"<svg:svg", "<svg"} {
 		if len(data) > len(tag) && bytes.EqualFold(data[:len(tag)], []byte(tag)) {
 			c := data[len(tag)]
-			return isSpace(c) || c == '>' || c == '/'
+			return ascii.IsSpace(c) || c == '>' || c == '/'
 		}
 	}
 	return false
