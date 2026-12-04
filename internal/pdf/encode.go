@@ -96,13 +96,11 @@ func textString(s string) string {
 	if ascii {
 		return literal([]byte(s))
 	}
-	var sb strings.Builder
-	sb.WriteString("<FEFF")
+	b := append(make([]byte, 0, 4*len(s)+6), "<FEFF"...)
 	for _, u := range utf16.Encode([]rune(s)) {
-		fmt.Fprintf(&sb, "%04X", u)
+		b = appendHex4(b, u)
 	}
-	sb.WriteByte('>')
-	return sb.String()
+	return string(append(b, '>'))
 }
 
 // delimiters are the PDF delimiter characters (ISO 32000-1, 7.2.2).
