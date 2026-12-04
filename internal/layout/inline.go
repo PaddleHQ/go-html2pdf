@@ -244,7 +244,11 @@ func (lb *lineBuilder) addText(tb *Box) {
 			t.flush()
 			t.breakOpportunity()
 		default:
-			t.char(r, level)
+			var next rune
+			if i+1 < len(runes) {
+				next = runes[i+1]
+			}
+			t.char(r, next, level)
 		}
 	}
 	t.flush()
@@ -376,8 +380,9 @@ func (t *textAdder) preservedSpace(r rune, level uint8) {
 	}
 }
 
-// char adds a character other than white space.
-func (t *textAdder) char(r rune, level uint8) {
+// char adds a character other than white space; next is the character
+// after it in the text box, or 0.
+func (t *textAdder) char(r, next rune, level uint8) {
 	lb := t.lb
 	f := lb.c.faceFor(t.sel, r)
 	if f != t.wordFace || level != t.wordLevel {
@@ -387,21 +392,23 @@ func (t *textAdder) char(r rune, level uint8) {
 	if t.wrap && isCJK(r) {
 		t.flush()
 		lb.commit()
+	}
+	if len(t.word) == 0 {
 		t.wordPrev = t.kprev(f, level)
-		t.word = append(t.word, r)
+	}
+	t.word = append(t.word, r)
+	if t.breaksAfter(r, next) {
 		t.flush()
 		lb.commit()
-	} else {
-		if len(t.word) == 0 {
-			t.wordPrev = t.kprev(f, level)
-		}
-		t.word = append(t.word, r)
-		if t.wrap && r == '-' && len(t.word) > 1 {
-			t.flush()
-			lb.commit()
-		}
 	}
 	lb.space = false
+}
+
+// breaksAfter reports whether a line may break after r, just added to the
+// word: after a CJK character or a hyphen, unless next continues its
+// grapheme cluster.
+func (t *textAdder) breaksAfter(r, next rune) bool {
+	return t.wrap && (isCJK(r) || r == '-' && len(t.word) > 1) && !joins(r, next)
 }
 
 // pushWord adds a word drawn in face f at bidi level level, kerned with
@@ -450,22 +457,39 @@ func (lb *lineBuilder) breakWord(tb *Box, f *font.Face, rs []rune, level uint8, 
 }
 
 // fitRunes returns how many of rs fit on the rest of the line, at least
-// one on an empty line, and their width.
+// one grapheme cluster on an empty line, and their width. It breaks only
+// between clusters.
 func (lb *lineBuilder) fitRunes(st *Style, f *font.Face, rs []rune, k wordKern) (n int, cw float64) {
+	adv := func(i int) float64 {
+		a := f.Advance(rs[i])*st.FontSize/1000 + st.LetterSp
+		if i > 0 && k.pairs {
+			a += f.Kern(f.GlyphID(rs[i-1]), f.GlyphID(rs[i])) * st.FontSize / 1000
+		}
+		return a
+	}
 	avail := lb.lw - lb.lineW
 	n, cw = 0, k.kern
 	for n < len(rs) {
-		a := f.Advance(rs[n])*st.FontSize/1000 + st.LetterSp
-		if n > 0 && k.pairs {
-			a += f.Kern(f.GlyphID(rs[n-1]), f.GlyphID(rs[n])) * st.FontSize / 1000
+		end, w := n+1, cw+adv(n)
+		for end < len(rs) && joins(rs[end-1], rs[end]) {
+			w += adv(end)
+			end++
 		}
-		if cw+a > avail && (n > 0 || lb.hasContent()) {
+		if w > avail && (n > 0 || lb.hasContent()) {
 			break
 		}
-		cw += a
-		n++
+		n, cw = end, w
 	}
 	return n, cw
+}
+
+const zwj = '\u200d'
+
+// joins reports whether r continues the grapheme cluster of prev, so that
+// a line must not break between them: r is a combining mark (which
+// includes the variation selectors) or either is a zero-width joiner.
+func joins(prev, r rune) bool {
+	return prev == zwj || r == zwj || unicode.In(r, unicode.Mn, unicode.Me, unicode.Mc)
 }
 
 // pairKern returns the kerning between prev and r in face f and the
