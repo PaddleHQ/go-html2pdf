@@ -1,6 +1,10 @@
 package dom
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
+)
 
 // quirksPublicPrefixes are the starts of the public identifiers that put a
 // document in quirks mode, after the HTML standard's list; a prefix here
@@ -30,9 +34,9 @@ var quirksPublicPrefixes = []string{
 // doctypeQuirks reports whether a doctype puts the document in quirks mode.
 // d is the doctype after "<!doctype", up to its '>'.
 func doctypeQuirks(d string) bool {
-	d = strings.TrimLeft(strings.ToLower(d), " \t\n\r\f")
+	d = trimSpace(ascii.ToLower(d))
 	name, rest := d, ""
-	if i := strings.IndexAny(d, " \t\n\r\f"); i >= 0 {
+	if i := strings.IndexFunc(d, isSpaceRune); i >= 0 {
 		name, rest = d[:i], d[i:]
 	}
 	if name != "html" {
@@ -58,7 +62,7 @@ func doctypeQuirks(d string) bool {
 // doctypeIDs returns the public and system identifiers after a doctype's
 // name.
 func doctypeIDs(s string) (pub, sys string, hasSys bool) {
-	s = strings.TrimLeft(s, " \t\n\r\f")
+	s = trimSpace(s)
 	switch {
 	case strings.HasPrefix(s, "public"):
 		var ok bool
@@ -75,7 +79,7 @@ func doctypeIDs(s string) (pub, sys string, hasSys bool) {
 // space, returning it and the rest of s. An unterminated one runs to the
 // end of s.
 func quotedID(s string) (id, rest string, ok bool) {
-	s = strings.TrimLeft(s, " \t\n\r\f")
+	s = trimSpace(s)
 	if s == "" || s[0] != '"' && s[0] != '\'' {
 		return "", s, false
 	}
@@ -85,3 +89,6 @@ func quotedID(s string) (id, rest string, ok bool) {
 	}
 	return s[1 : 1+end], s[2+end:], true
 }
+
+// trimSpace removes leading ASCII white space.
+func trimSpace(s string) string { return strings.TrimLeftFunc(s, isSpaceRune) }
