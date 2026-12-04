@@ -4,6 +4,7 @@ import (
 	"math"
 	"strings"
 
+	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 	"github.com/PaddleHQ/go-html2pdf/internal/pdf"
 )
 
@@ -23,8 +24,8 @@ func finite(m pdf.Matrix) bool {
 func similarity(m pdf.Matrix) (scale float64, ok bool) {
 	sx := math.Hypot(m[0], m[1])
 	sy := math.Hypot(m[2], m[3])
-	tol := 1e-6 * math.Max(sx, sy)
-	if math.Abs(sx-sy) > tol || math.Abs(m[0]*m[2]+m[1]*m[3]) > tol*math.Max(sx, sy) {
+	tol := 1e-6 * max(sx, sy)
+	if math.Abs(sx-sy) > tol || math.Abs(m[0]*m[2]+m[1]*m[3]) > tol*max(sx, sy) {
 		return 0, false
 	}
 	return sx, true
@@ -80,7 +81,7 @@ func nextTransform(s string) (name string, args []float64, rest string, ok bool)
 	if end < 0 {
 		return "", nil, s, false
 	}
-	name = strings.ToLower(strings.TrimSpace(s[:open]))
+	name = ascii.ToLower(strings.TrimSpace(s[:open]))
 	args, ok = transformArgs(s[open+1 : open+end])
 	rest = strings.TrimLeft(s[open+end+1:], " \t\r\n\f,")
 	return name, args, rest, ok
@@ -142,7 +143,7 @@ func transformArgs(s string) ([]float64, bool) {
 			return nil, false
 		}
 		i = n
-		for i < len(s) && (s[i]|0x20 >= 'a' && s[i]|0x20 <= 'z') {
+		for i < len(s) && ascii.IsLetter(s[i]) {
 			i++
 		}
 		if v, ok = transformUnit(v, s[n:i]); !ok {
@@ -159,7 +160,7 @@ func transformArgs(s string) ([]float64, bool) {
 // transformUnit converts a transform argument with the given unit to px or
 // degrees.
 func transformUnit(v float64, unit string) (float64, bool) {
-	switch strings.ToLower(unit) {
+	switch ascii.ToLower(unit) {
 	case "", "px", "deg":
 	case "rad":
 		v *= 180 / math.Pi
@@ -191,7 +192,7 @@ func parseAspect(s string) aspect {
 	if len(f) == 0 {
 		return a
 	}
-	align := strings.ToLower(f[0])
+	align := ascii.ToLower(f[0])
 	if align == keywordNone {
 		return aspect{none: true}
 	}
@@ -247,9 +248,9 @@ func viewBoxMatrix(vb rect, a aspect, vp rect) pdf.Matrix {
 	}
 	sx, sy := vp.w/vb.w, vp.h/vb.h
 	if !a.none {
-		s := math.Min(sx, sy)
+		s := min(sx, sy)
 		if a.slice {
-			s = math.Max(sx, sy)
+			s = max(sx, sy)
 		}
 		sx, sy = s, s
 	}
