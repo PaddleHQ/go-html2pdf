@@ -6,6 +6,7 @@ import (
 	"io"
 	"regexp"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -181,4 +182,30 @@ func TestPDFAMissingGlyph(t *testing.T) {
 	_, err := d.Bytes()
 	assert.ErrorIs(t, err, ErrPDFA)
 	assert.ErrorContains(t, err, "U+10FFFD")
+}
+
+// Err reports the option combinations conversion would reject, as invalid
+// options, and the messages name the module once.
+func TestErrReportsOptionCombinations(t *testing.T) {
+	d := New(EncryptionCipher(CipherAES128), UserPassword("日本"))
+	err := d.Err()
+	require.ErrorIs(t, err, ErrInvalidOption)
+	assert.Equal(t, 1, strings.Count(err.Error(), "html2pdf: "), err.Error())
+	assert.NotContains(t, err.Error(), "pdf: AES")
+
+	for name, d := range map[string]*Document{
+		"encryption": New(PDFA(PDFA2b), UserPassword("x")),
+		"forms":      func() *Document { d := New(PDFA(PDFA2b)); d.AddHTML("<p>x</p>", EnableForms(true)); return d }(),
+	} {
+		err := d.Err()
+		assert.ErrorIs(t, err, ErrInvalidOption, name)
+		assert.ErrorIs(t, err, ErrPDFA, name)
+	}
+
+	d = New(PDFA(PDFA2b))
+	d.newFonts = font.NewEmptyCollection
+	d.AddHTML(`<p>x</p>`)
+	_, err = d.Bytes()
+	require.ErrorIs(t, err, ErrPDFA)
+	assert.NotContains(t, err.Error(), "pdf: PDF/A", "pdf's prefix repeated")
 }
