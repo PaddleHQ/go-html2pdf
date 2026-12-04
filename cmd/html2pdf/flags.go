@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -281,10 +282,13 @@ func timeoutF(v []string) (html2pdf.PageOption, error) {
 	d, err := time.ParseDuration(v[0])
 	if err != nil {
 		s, ferr := strconv.ParseFloat(v[0], 64)
-		if ferr != nil {
+		// A float outside int64's range converts to a platform-dependent
+		// Duration, so NaN, Inf and huge values are refused.
+		ns := s * float64(time.Second)
+		if ferr != nil || math.IsNaN(ns) || math.Abs(ns) >= math.MaxInt64 {
 			return nil, fmt.Errorf("%w, got %q", errExpectedDuration, v[0])
 		}
-		d = time.Duration(s * float64(time.Second))
+		d = time.Duration(ns)
 	}
 	return html2pdf.Timeout(requestTimeout(d)), nil
 }
