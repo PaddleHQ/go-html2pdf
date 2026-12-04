@@ -268,7 +268,7 @@ func (sc *styleComputer) colors() {
 func (sc *styleComputer) font() {
 	s := sc.s
 	if v, ok := sc.val("font-family"); ok {
-		s.Family = splitFamilies(v)
+		s.Family = css.SplitFamilies(v)
 	}
 	if v, ok := sc.val("font-weight"); ok {
 		sc.fontWeight(v)
@@ -398,16 +398,4 @@ func (sc *styleComputer) verticalAlign() {
 			}
 		}
 	}
-}
-
-func splitFamilies(v string) []string {
-	var out []string
-	for f := range strings.SplitSeq(v, ",") {
-		f = strings.TrimSpace(f)
-		f = strings.Trim(f, `"'`)
-		if f != "" {
-			out = append(out, f)
-		}
-	}
-	return out
 }
