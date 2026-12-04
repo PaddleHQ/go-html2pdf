@@ -236,7 +236,7 @@ func TestSRGBProfile(t *testing.T) {
 }
 
 func TestPDFA(t *testing.T) {
-	face := sansFace(false, false)
+	face := sansFace(400, false)
 	if face == nil {
 		t.Skip("no embeddable system font")
 	}
@@ -309,7 +309,7 @@ func TestPDFAProblems(t *testing.T) {
 		{"standard font", func(p *Page) { p.DrawText(font.Standard("Helvetica"), 12, 10, 20, "x", 0, 0) }, "Helvetica"},
 		{"form field", func(p *Page) { p.TextField("f", "v", 10, 10, 50, 20, 0, false) }, "form fields"},
 		{"missing glyph", func(p *Page) {
-			face := sansFace(false, false)
+			face := sansFace(400, false)
 			if face == nil {
 				t.Skip("no embeddable system font")
 			}
@@ -348,7 +348,7 @@ func TestPDFKitMetadata(t *testing.T) {
 	if err != nil {
 		t.Skip("osascript not available")
 	}
-	face := sansFace(false, false)
+	face := sansFace(400, false)
 	if face == nil {
 		t.Skip("no embeddable system font")
 	}
