@@ -1,6 +1,7 @@
 package font
 
 import (
+	"errors"
 	"sort"
 	"strings"
 	"sync"
@@ -33,7 +34,35 @@ type Source struct {
 	// Decoded, if set, is used instead of Load: it returns the font
 	// already decoded, as from a cache shared between documents.
 	Decoded func() (*Decoded, error)
+	// Failed, if set, is called with the reason this source gave no usable
+	// font, before the next source is tried. It runs while the face loads,
+	// so it must not use the collection.
+	Failed func(err error)
 }
+
+// face returns the first usable face of the source's font.
+func (s Source) face() (*Face, error) {
+	switch {
+	case s.Decoded != nil:
+		d, err := s.Decoded()
+		if err != nil {
+			return nil, err
+		}
+		if d == nil || len(d.faces) == 0 {
+			return nil, errNoGlyf
+		}
+		return d.faces[0], nil
+	case s.Load != nil:
+		data, err := s.Load()
+		if err != nil {
+			return nil, err
+		}
+		return decodeFace(data)
+	}
+	return nil, errNoSource
+}
+
+var errNoSource = errors.New("font: source has neither Load nor Decoded")
 
 // ruleFace is a face registered for a family by a FaceRule. The rule (and
 // so its unicode-range) belongs to the registration, not to the font data,
@@ -123,20 +152,13 @@ func (e *ruleFace) covers(r rune) bool {
 func (e *ruleFace) get() *Face {
 	e.once.Do(func() {
 		for _, src := range e.sources {
-			var f *Face
-			switch {
-			case src.Decoded != nil:
-				if d, err := src.Decoded(); err == nil && d != nil && len(d.faces) > 0 {
-					f = d.faces[0]
-				}
-			case src.Load != nil:
-				if data, err := src.Load(); err == nil {
-					f, _ = decodeFace(data)
-				}
-			}
+			f, err := src.face()
 			if f != nil {
 				e.face = e.adopt(f)
 				break
+			}
+			if err != nil && src.Failed != nil {
+				src.Failed(err)
 			}
 		}
 		e.sources = nil
