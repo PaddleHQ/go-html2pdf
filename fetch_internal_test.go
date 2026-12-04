@@ -96,7 +96,9 @@ func TestBlockPrivateNetworks(t *testing.T) {
 
 	// Direct connections to loopback, by address or by name, are refused.
 	load := loadErr(BlockPrivateNetworks(true))
-	assert.ErrorIs(t, load(target.URL), ErrBlockedAddress, "loopback IP")
+	err := load(target.URL)
+	assert.ErrorIs(t, err, ErrBlockedAddress, "loopback IP")
+	assert.Equal(t, 1, strings.Count(err.Error(), "html2pdf:"), "prefixed once: %v", err)
 	byName := strings.Replace(target.URL, "127.0.0.1", "localhost", 1)
 	assert.ErrorIs(t, load(byName), ErrBlockedAddress, "localhost")
 	assert.NoError(t, loadErr()(target.URL), "guard off")
@@ -115,7 +117,7 @@ func TestBlockPrivateNetworks(t *testing.T) {
 	// A sub-resource on a private address is not loaded either.
 	d = New(BlockPrivateNetworks(true), LoadMediaErrorHandling(LoadAbort))
 	d.AddHTML(`<img src="` + target.URL + `/i.png">`)
-	_, err := d.Bytes()
+	_, err = d.Bytes()
 	assert.ErrorIs(t, err, ErrBlockedAddress, "sub-resource")
 }
 
@@ -203,7 +205,9 @@ func TestMaxResourceSize(t *testing.T) {
 
 	small := loadErr(MaxResourceSize(1024))
 	for _, in := range []string{srv.URL, srv.URL + "/chunked", file} {
-		assert.ErrorIs(t, small(in), ErrResourceTooLarge, in)
+		err := small(in)
+		assert.ErrorIs(t, err, ErrResourceTooLarge, in)
+		assert.Equal(t, 1, strings.Count(err.Error(), "html2pdf:"), "prefixed once: %v", err)
 		assert.NoError(t, loadErr(MaxResourceSize(int64(len(body))))(in), "%s at the limit", in)
 		assert.NoError(t, loadErr()(in), "%s with the default limit", in)
 	}
