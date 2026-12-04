@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -300,4 +301,37 @@ func TestPrefetchSharesMaxTotalResourceSize(t *testing.T) {
 		}
 	}
 	assert.GreaterOrEqual(t, failed, defaultPrefetchWorkers-1, "loads over the limit")
+}
+
+// The @font-face fonts of an object are prefetched with its images: the
+// prefetch sees the object's own rules.
+func TestPrefetchSeesObjectFontFaces(t *testing.T) {
+	fontIn := make(chan struct{})
+	var imgInFlight, together atomic.Bool
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/img.png":
+			imgInFlight.Store(true)
+			select { // wait for the font request, which a prefetch makes meanwhile
+			case <-fontIn:
+			case <-time.After(2 * time.Second):
+			}
+			imgInFlight.Store(false)
+			http.NotFound(w, r)
+		case "/web.ttf":
+			together.Store(imgInFlight.Load())
+			close(fontIn)
+			http.NotFound(w, r)
+		default:
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = io.WriteString(w, `<style>@font-face { font-family: Web; src: url(/web.ttf) }</style>
+<p style="font-family: Web">x</p><img src="/img.png">`)
+		}
+	}))
+	defer s.Close()
+	d := New(prefetchWorkers(4))
+	d.AddPage(s.URL + "/")
+	_, err := d.Bytes()
+	require.NoError(t, err)
+	assert.True(t, together.Load(), "the font was not fetched alongside the image")
 }

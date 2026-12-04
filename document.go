@@ -1043,7 +1043,7 @@ func (r *run) prefetchImages(doc *dom.Node, base string, ld *loader, o *pageOpti
 	}
 	images, fonts := layout.Resources(doc, layout.Config{
 		Cascade:      cas,
-		Fonts:        r.fonts,
+		Fonts:        r.fontsFor(ld),
 		ResolveURL:   resolver(o, base),
 		NoImages:     o.NoImages,
 		NoBackground: o.NoBackground,
