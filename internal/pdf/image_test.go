@@ -5,6 +5,8 @@ import (
 	"encoding/binary"
 	"hash/crc32"
 	"image"
+	"image/color"
+	"image/gif"
 	"image/png"
 	"runtime"
 	"testing"
@@ -60,4 +62,42 @@ func TestImageLimits(t *testing.T) {
 	_, err = d.AddImage(small(10, 12), pdf.ImageOptions{})
 	assert.ErrorIs(t, err, pdf.ErrImageBudget)
 	assert.True(t, d.ImageBudgetExceeded())
+}
+
+// TestHugeDeclaredPNG records a runaway allocation found while fuzzing: a
+// ~70 byte PNG whose valid header declares 16384x16384 pixels made
+// image.Decode allocate about 1 GiB before it noticed that there is no
+// pixel data. Images above DefaultMaxImagePixels are now rejected from
+// their header.
+func TestHugeDeclaredPNG(t *testing.T) {
+	var b bytes.Buffer
+	require.NoError(t, png.Encode(&b, image.NewRGBA(image.Rect(0, 0, 1, 1))))
+	data := b.Bytes()
+	binary.BigEndian.PutUint32(data[16:], 16384)
+	binary.BigEndian.PutUint32(data[20:], 16384)
+	binary.BigEndian.PutUint32(data[29:], crc32.ChecksumIEEE(data[12:29]))
+	var m0, m1 runtime.MemStats
+	runtime.ReadMemStats(&m0)
+	_, err := pdf.New().AddImage(data, pdf.ImageOptions{})
+	runtime.ReadMemStats(&m1)
+	assert.Error(t, err, "16384x16384 PNG accepted")
+	mb := (m1.TotalAlloc - m0.TotalAlloc) >> 20
+	assert.LessOrEqual(t, mb, uint64(256), "a %d byte PNG allocated %d MiB", len(data), mb)
+}
+
+// TestGIFSmallerFrame is the regression test for a panic found by fuzzing: a
+// GIF whose first frame is smaller than (or empty within) its logical screen
+// made AddImage resample from the wrong dimensions.
+func TestGIFSmallerFrame(t *testing.T) {
+	var b bytes.Buffer
+	pal := color.Palette{color.Black, color.White}
+	fr := image.NewPaletted(image.Rect(0, 0, 3, 2), pal)
+	g := &gif.GIF{Image: []*image.Paletted{fr}, Delay: []int{0}, Config: image.Config{ColorModel: pal, Width: 10, Height: 10}}
+	require.NoError(t, gif.EncodeAll(&b, g))
+	w, h, err := pdf.ImageSize(b.Bytes())
+	require.NoError(t, err)
+	require.True(t, w == 10 && h == 10, "ImageSize = %d %d, want the 10x10 screen", w, h)
+	img, err := pdf.New().AddImage(b.Bytes(), pdf.ImageOptions{})
+	require.NoError(t, err)
+	assert.True(t, img.Width == 3 && img.Height == 2, "image is %dx%d, want the 3x2 frame", img.Width, img.Height)
 }
