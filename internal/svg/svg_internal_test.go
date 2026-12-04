@@ -405,7 +405,7 @@ func TestGradientResolution(t *testing.T) {
 	g := got[0].fill.grad
 	require.NotNil(t, g, "base gradient")
 	require.False(t, g.radial, "base gradient radial")
-	require.Equal(t, [6]float64{10, 0, 180, 0}, g.coords, "base gradient coords")
+	require.Equal(t, axis{10, 0, 180, 0}, g.axis, "base gradient axis")
 	require.Equal(t, pdf.Identity, g.m, "base gradient matrix")
 	wantStops := []pdf.GradientStop{{Offset: 0.1, R: 1}, {Offset: 0.1, G: 1}, {Offset: 1, B: 1}}
 	assert.Equal(t, fmt.Sprint(wantStops), fmt.Sprint(g.stops), "stops (offsets clamped and monotonic)")
@@ -414,7 +414,7 @@ func TestGradientResolution(t *testing.T) {
 
 	g = got[1].fill.grad
 	if assert.NotNil(t, g, "inherited gradient") {
-		assert.Equal(t, [6]float64{10, 0, 180, 100}, g.coords, "inherited gradient coords")
+		assert.Equal(t, axis{10, 0, 180, 100}, g.axis, "inherited gradient axis")
 		assert.Equal(t, translate(5, 0), g.m, "inherited gradient matrix")
 		assert.Len(t, g.stops, 3, "inherited gradient stops")
 	}
@@ -426,11 +426,11 @@ func TestGradientResolution(t *testing.T) {
 	require.True(t, g.radial, "radial gradient radial")
 	require.Len(t, g.stops, 3, "radial gradient stops")
 	require.Equal(t, translate(5, 0), g.m, "radial gradient matrix")
-	cx, cy, r := g.coords[3], g.coords[4], g.coords[5]
+	cx, cy, r := g.circles.cx, g.circles.cy, g.circles.r
 	assert.InDelta(t, 100, cx, 1e-9, "radial cx")
 	assert.InDelta(t, 50, cy, 1e-9, "radial cy")
 	assert.InDelta(t, 0.5*viewport{200, 100}.diag(), r, 1e-6, "radial r")
-	d := math.Hypot(g.coords[0]-cx, g.coords[1]-cy)
+	d := math.Hypot(g.circles.fx-cx, g.circles.fy-cy)
 	assert.Less(t, d, r, "focal point distance")
 	assert.GreaterOrEqual(t, d, 0.99*r, "focal point distance")
 
@@ -448,7 +448,7 @@ func TestGradientResolution(t *testing.T) {
 	require.InDelta(t, 0.5, f.c.A, 1e-9, "bounding box gradient alpha")
 	require.Nil(t, f.grad.alpha, "bounding box gradient alpha stops")
 	assert.Equal(t, pdf.Matrix{50, 0, 0, 20, 100, 0}, f.grad.m, "bounding box gradient matrix")
-	assert.Equal(t, [6]float64{0, 0, 1, 0}, f.grad.coords, "bounding box gradient coords")
+	assert.Equal(t, axis{0, 0, 1, 0}, f.grad.axis, "bounding box gradient axis")
 	stop := f.grad.stops[1]
 	assert.InDelta(t, 128.0/255, stop.G, 1e-9, "currentColor stop")
 	assert.InDelta(t, 1, stop.B, 1e-9, "currentColor stop")
