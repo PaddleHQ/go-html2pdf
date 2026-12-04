@@ -11,16 +11,12 @@ import (
 // outlines: Adobe Technical Notes #5176 (CFF) and #5177 (Type 2 charstrings).
 
 var (
-	errCFF    = errors.New("font: malformed CFF table")
-	errCFF2   = errors.New("font: CFF2 (variable PostScript-outline) fonts are not supported")
-	errNoCFF  = errors.New("font: no CFF table")
-	errCFFTop = errors.New("font: CFF table has no Top DICT")
-
-	// ErrCharstringType reports a CFF font whose charstrings are not Type 2.
-	ErrCharstringType = errors.New("font: unsupported CFF charstring type")
-	// ErrFDSelectFormat reports a CFF FDSelect in a format other than 0
-	// and 3.
-	ErrFDSelectFormat = errors.New("font: unsupported CFF FDSelect format")
+	errCFF            = errors.New("font: malformed CFF table")
+	errCFF2           = errors.New("font: CFF2 (variable PostScript-outline) fonts are not supported")
+	errNoCFF          = errors.New("font: no CFF table")
+	errCFFTop         = errors.New("font: CFF table has no Top DICT")
+	errCharstringType = errors.New("font: unsupported CFF charstring type")
+	errFDSelectFormat = errors.New("font: unsupported CFF FDSelect format")
 )
 
 // DICT operators used here; two-byte operators are 1200 + second byte.
@@ -366,7 +362,7 @@ func checkCFFVersion(b []byte) error {
 // locates them.
 func checkCFFTop(top cffDict) error {
 	if t, ok := top.ints(opCharstrType, 1); ok && t[0] != 2 {
-		return fmt.Errorf("%w %d", ErrCharstringType, t[0])
+		return fmt.Errorf("%w %d", errCharstringType, t[0])
 	}
 	if _, ok := top.ints(opCharStrings, 1); !ok {
 		return errCFF
@@ -521,7 +517,7 @@ func parseFDSelect(b []byte, off, nGlyphs, nFDs int) ([]byte, error) {
 			return nil, err
 		}
 	default:
-		return nil, fmt.Errorf("%w %d", ErrFDSelectFormat, b[off])
+		return nil, fmt.Errorf("%w %d", errFDSelectFormat, b[off])
 	}
 	for _, fd := range out {
 		if int(fd) >= nFDs {
