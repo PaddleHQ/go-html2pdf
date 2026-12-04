@@ -26,7 +26,8 @@ var (
 
 // isWOFF reports whether the data starts with a WOFF or WOFF2 signature.
 func isWOFF(magic []byte) bool {
-	return len(magic) >= 4 && (string(magic[:4]) == "wOFF" || string(magic[:4]) == "wOF2")
+	sig := u32(magic, 0)
+	return sig == sigWOFF || sig == sigWOFF2
 }
 
 // unwrapFont returns the sfnt data of a WOFF or WOFF2 font, or data itself
@@ -39,10 +40,10 @@ func unwrapFontLimit(data []byte, limit int) ([]byte, error) {
 	if len(data) < 4 {
 		return data, nil
 	}
-	switch string(data[:4]) {
-	case "wOFF":
+	switch u32(data, 0) {
+	case sigWOFF:
 		return decodeWOFF(data, limit)
-	case "wOF2":
+	case sigWOFF2:
 		return decodeWOFF2(data, limit)
 	}
 	return data, nil
@@ -126,7 +127,7 @@ func readWOFFHeader(data []byte) (flavor uint32, n int, err error) {
 		return 0, 0, errWOFF
 	}
 	flavor = u32(data, 4)
-	if flavor == 0x74746366 { // 'ttcf'
+	if flavor == sigCollection {
 		return 0, 0, fmt.Errorf("%w: font collections are not supported", errWOFF)
 	}
 	n = int(u16(data, 12))
