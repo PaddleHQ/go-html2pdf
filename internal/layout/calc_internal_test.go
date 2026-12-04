@@ -1,6 +1,7 @@
 package layout
 
 import (
+	"math"
 	"strconv"
 	"strings"
 	"testing"
@@ -99,5 +100,19 @@ func TestManyDistinctExpressions(t *testing.T) {
 		require.Equal(t, UExpr, l.U, in)
 		assert.InDelta(t, float64(i), l.px(1e9), 0, in)
 		assert.InDelta(t, 50, l.px(50), 0, in)
+	}
+}
+
+func TestOverflowingMathLengthsAreClamped(t *testing.T) {
+	for _, in := range []string{
+		"calc(1e300 * 50%)", "calc(1e300 * 50% + 10px)", "calc(1e300 * 1e300px)",
+		"calc(1e300 * min(100%, 10px))", "calc(-1e300 * max(100%, 10px) + 1e300 * min(100%, 10px))",
+	} {
+		l, ok := parseLength(in, lenCtx{})
+		require.True(t, ok, in)
+		for _, base := range []float64{0, 1000, maxLength} {
+			px := l.px(base)
+			assert.False(t, math.IsNaN(px) || math.IsInf(px, 0), "%s against %g: %g", in, base, px)
+		}
 	}
 }
