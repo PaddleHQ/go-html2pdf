@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"image"
 	"image/png"
 	"net/http"
@@ -363,4 +364,23 @@ func TestTaggedPDFFlag(t *testing.T) {
 	assert.Contains(t, s, "/MarkInfo << /Marked true >>", "--tagged-pdf did not produce a tagged PDF")
 	s = readPDF(t, "plain.pdf")
 	assert.NotContains(t, s, "/StructTreeRoot", "output is tagged without --tagged-pdf")
+}
+
+// TestCanceledLeavesNoFile checks that a conversion stopped by a signal,
+// which cancels run's context, leaves neither the output nor a temporary file.
+func TestCanceledLeavesNoFile(t *testing.T) {
+	dir := workdir(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	var out, errb bytes.Buffer
+	status := run(ctx, []string{"-q", "a.html", "out.pdf"}, strings.NewReader(""), &out, &errb)
+	assert.Equal(t, exitError, status, "stderr: %s", errb.String())
+	assert.Contains(t, errb.String(), context.Canceled.Error(), "stderr")
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	assert.ElementsMatch(t, []string{"a.html", "b.html"}, names, "files left in the directory")
 }
