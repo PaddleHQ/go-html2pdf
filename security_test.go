@@ -37,8 +37,8 @@ func TestEncryptionOptions(t *testing.T) {
 		{"user password", []html2pdf.Option{html2pdf.UserPassword("u")}, "%PDF-1.7", "/V 5 /R 6", "-4"},
 		{"owner and permissions", []html2pdf.Option{html2pdf.OwnerPassword("o"), html2pdf.Permissions(html2pdf.PermitPrint | html2pdf.PermitCopy)}, "%PDF-1.7", "/V 5 /R 6", "-3884"},
 		{"no permissions", []html2pdf.Option{html2pdf.UserPassword("u"), html2pdf.Permissions(0)}, "%PDF-1.7", "/V 5 /R 6", "-3904"},
-		{"aes-128", []html2pdf.Option{html2pdf.UserPassword("u"), html2pdf.EncryptionCipher(html2pdf.AES128)}, "%PDF-1.6", "/V 4 /R 4", "-4"},
-		{"aes-128 compact", []html2pdf.Option{html2pdf.UserPassword("u"), html2pdf.EncryptionCipher(html2pdf.AES128), html2pdf.CompactPDF(true)}, "%PDF-1.6", "/V 4 /R 4", "-4"},
+		{"aes-128", []html2pdf.Option{html2pdf.UserPassword("u"), html2pdf.EncryptionCipher(html2pdf.CipherAES128)}, "%PDF-1.6", "/V 4 /R 4", "-4"},
+		{"aes-128 compact", []html2pdf.Option{html2pdf.UserPassword("u"), html2pdf.EncryptionCipher(html2pdf.CipherAES128), html2pdf.CompactPDF(true)}, "%PDF-1.6", "/V 4 /R 4", "-4"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			b := securityPDF(t, tt.opts...)
@@ -55,7 +55,7 @@ func TestEncryptionOptions(t *testing.T) {
 		})
 	}
 	// The cipher alone does not turn encryption on.
-	b := securityPDF(t, html2pdf.EncryptionCipher(html2pdf.AES128))
+	b := securityPDF(t, html2pdf.EncryptionCipher(html2pdf.CipherAES128))
 	assert.NotContains(t, string(b), "/Encrypt", "EncryptionCipher alone encrypted the document")
 }
 
@@ -69,14 +69,15 @@ func TestEncryptionErrors(t *testing.T) {
 	d.AddHTML(securityHTML)
 	_, err = d.Bytes()
 	assert.ErrorIs(t, err, html2pdf.ErrPDFA, "PDFA with permissions")
-	d = html2pdf.New(html2pdf.UserPassword("✓"), html2pdf.EncryptionCipher(html2pdf.AES128))
+	d = html2pdf.New(html2pdf.UserPassword("✓"), html2pdf.EncryptionCipher(html2pdf.CipherAES128))
 	d.AddHTML(securityHTML)
 	_, err = d.Bytes()
 	assert.ErrorContains(t, err, "PDFDocEncoding", "unencodable AES-128 password")
 	d = html2pdf.New(html2pdf.UserPassword("u"), html2pdf.EncryptionCipher(html2pdf.Cipher(7)))
+	require.ErrorIs(t, d.Err(), html2pdf.ErrInvalidOption, "unknown cipher accepted")
 	d.AddHTML(securityHTML)
 	_, err = d.Bytes()
-	assert.Error(t, err, "unknown cipher accepted")
+	assert.ErrorIs(t, err, html2pdf.ErrInvalidOption, "unknown cipher accepted")
 }
 
 func TestCompactPDF(t *testing.T) {
