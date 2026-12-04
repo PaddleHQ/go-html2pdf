@@ -182,7 +182,7 @@ func TestStructureEncrypted(t *testing.T) {
 	for _, compact := range []bool{false, true} {
 		d := New()
 		require.NoError(t, d.SetTagged(true))
-		d.SetEncryption(&Encryption{UserPassword: "u", OwnerPassword: "o"})
+		require.NoError(t, d.SetEncryption(&Encryption{UserPassword: "u", OwnerPassword: "o"}))
 		d.SetObjectStreams(compact)
 		fig := d.AddStructElem(nil, "Figure")
 		fig.SetAlt(alt)
