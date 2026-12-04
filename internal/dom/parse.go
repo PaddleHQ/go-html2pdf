@@ -5,6 +5,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 )
 
 const (
@@ -27,45 +29,37 @@ const (
 	tagHTML     = "html"
 )
 
-func set(names string) map[string]bool {
-	m := map[string]bool{}
-	for n := range strings.FieldsSeq(names) {
-		m[n] = true
-	}
-	return m
-}
-
 var (
-	voidTags = set("area base basefont bgsound br col embed frame hr img input keygen link meta param source track wbr")
+	voidTags = ascii.Words("area base basefont bgsound br col embed frame hr img input keygen link meta param source track wbr")
 	// Raw text: content is kept verbatim up to the matching end tag.
-	rawTags = set("script style xmp iframe noembed noframes")
+	rawTags = ascii.Words("script style xmp iframe noembed noframes")
 	// Escapable raw text: no tags, but entities are decoded.
-	rcdataTags = set("textarea title")
-	headTags   = set("title meta link style base script basefont bgsound")
+	rcdataTags = ascii.Words("textarea title")
+	headTags   = ascii.Words("title meta link style base script basefont bgsound")
 	// Start tags that implicitly close an open <p>.
-	closesP = set("address article aside blockquote center details dialog dir div dl fieldset figcaption figure " +
+	closesP = ascii.Words("address article aside blockquote center details dialog dir div dl fieldset figcaption figure " +
 		"footer form header hgroup hr listing main menu nav ol p plaintext pre search section summary table ul xmp")
-	headings   = set("h1 h2 h3 h4 h5 h6")
-	formatting = set("a b big code em font i nobr s small strike strong tt u")
+	headings   = ascii.Words("h1 h2 h3 h4 h5 h6")
+	formatting = ascii.Words("a b big code em font i nobr s small strike strong tt u")
 	// "Special" elements per the HTML standard; they stop generic end-tag
 	// matching and implied list item closing.
-	special = set("address applet area article aside base basefont bgsound blockquote body br button caption center " +
+	special = ascii.Words("address applet area article aside base basefont bgsound blockquote body br button caption center " +
 		"col colgroup dd details dir div dl dt embed fieldset figcaption figure footer form frame frameset " +
 		"h1 h2 h3 h4 h5 h6 head header hgroup hr html iframe img input keygen li link listing main marquee " +
 		"menu meta nav noembed noframes noscript object ol p param plaintext pre script search section select " +
 		"source style summary table tbody td template textarea tfoot th thead title tr track ul wbr xmp")
-	scopeStop     = set("applet caption html table td th marquee object template")
-	tableParts    = set("caption col colgroup tbody td tfoot th thead tr")
-	tableSections = set("thead tbody tfoot")
+	scopeStop     = ascii.Words("applet caption html table td th marquee object template")
+	tableParts    = ascii.Words("caption col colgroup tbody td tfoot th thead tr")
+	tableSections = ascii.Words("thead tbody tfoot")
 	// Elements that may not directly contain text or arbitrary elements;
 	// such content is foster-parented in front of the table.
-	tableContainers = set("table thead tbody tfoot tr colgroup")
+	tableContainers = ascii.Words("table thead tbody tfoot tr colgroup")
 	// Elements that put a marker on the list of active formatting elements,
 	// so formatting does not leak into or out of them.
-	markerTags = set("applet caption marquee object td template th")
+	markerTags = ascii.Words("applet caption marquee object td template th")
 	// Start tags in body that do not reconstruct the active formatting
 	// elements before they are inserted.
-	noReconstruct = set("address article aside blockquote center details dialog dir div dl fieldset figcaption " +
+	noReconstruct = ascii.Words("address article aside blockquote center details dialog dir div dl fieldset figcaption " +
 		"figure footer form header hgroup hr listing main menu nav ol p plaintext pre search section summary table ul " +
 		"h1 h2 h3 h4 h5 h6 li dd dt caption col colgroup tbody td tfoot th thead tr textarea iframe noembed " +
 		"noframes noscript script style title base basefont bgsound link meta template frameset frame rb rp rt rtc")
@@ -122,8 +116,6 @@ type afeEntry struct {
 	marker bool
 }
 
-func isLetter(c byte) bool { return c|0x20 >= 'a' && c|0x20 <= 'z' }
-
 // markupAt reports whether the '<' at index i starts a tag, comment or
 // declaration (as opposed to being literal text).
 func (p *parser) markupAt(i int) bool {
@@ -131,7 +123,7 @@ func (p *parser) markupAt(i int) bool {
 		return false
 	}
 	switch c := p.src[i+1]; {
-	case isLetter(c), c == '!', c == '?':
+	case ascii.IsLetter(c), c == '!', c == '?':
 		return true
 	case c == '/':
 		return i+2 < len(p.src)
@@ -221,7 +213,7 @@ func (p *parser) markupCDATA(rest string) {
 
 // markupEndTag consumes the end tag that starts rest.
 func (p *parser) markupEndTag(rest string) {
-	if !isLetter(rest[2]) {
+	if !ascii.IsLetter(rest[2]) {
 		p.skipPast('>') // "</>" or a bogus comment
 		return
 	}
@@ -246,7 +238,7 @@ func (p *parser) parseTag() (name string, attrs map[string]string, selfClosing, 
 	s, i := p.src, p.pos
 	start := i
 	i = tagNameEnd(s, i)
-	name = strings.ToLower(s[start:i])
+	name = ascii.ToLower(s[start:i])
 	attrs = map[string]string{}
 	for {
 		i = skipSeparators(s, i)
@@ -272,7 +264,7 @@ func (p *parser) parseTag() (name string, attrs map[string]string, selfClosing, 
 
 // tagNameEnd returns the index of the end of the tag name starting at s[i].
 func tagNameEnd(s string, i int) int {
-	for i < len(s) && !isSpace(s[i]) && s[i] != '/' && s[i] != '>' {
+	for i < len(s) && !ascii.IsSpace(s[i]) && s[i] != '/' && s[i] != '>' {
 		i++
 	}
 	return i
@@ -280,7 +272,7 @@ func tagNameEnd(s string, i int) int {
 
 // skipSeparators skips the white space and slashes between attributes.
 func skipSeparators(s string, i int) int {
-	for i < len(s) && (isSpace(s[i]) || s[i] == '/') {
+	for i < len(s) && (ascii.IsSpace(s[i]) || s[i] == '/') {
 		i++
 	}
 	return i
@@ -288,7 +280,7 @@ func skipSeparators(s string, i int) int {
 
 // skipSpace skips white space.
 func skipSpace(s string, i int) int {
-	for i < len(s) && isSpace(s[i]) {
+	for i < len(s) && ascii.IsSpace(s[i]) {
 		i++
 	}
 	return i
@@ -298,7 +290,7 @@ func skipSpace(s string, i int) int {
 // s[i]. The first character is always part of the name, even '='.
 func attrNameEnd(s string, i int) int {
 	i++
-	for i < len(s) && !isSpace(s[i]) && s[i] != '/' && s[i] != '>' && s[i] != '=' {
+	for i < len(s) && !ascii.IsSpace(s[i]) && s[i] != '/' && s[i] != '>' && s[i] != '=' {
 		i++
 	}
 	return i
@@ -310,7 +302,7 @@ func attrNameEnd(s string, i int) int {
 func readAttr(s string, i int) (name, val string, next int, ok bool) {
 	ns := i
 	i = attrNameEnd(s, i)
-	name = strings.ToLower(s[ns:i])
+	name = ascii.ToLower(s[ns:i])
 	i = skipSpace(s, i)
 	if i >= len(s) || s[i] != '=' {
 		return name, "", i, true
@@ -336,7 +328,7 @@ func attrValue(s string, i int) (val string, next int, ok bool) {
 		return s[i : i+e], i + e + 1, true
 	}
 	vs := i
-	for i < len(s) && !isSpace(s[i]) && s[i] != '>' {
+	for i < len(s) && !ascii.IsSpace(s[i]) && s[i] != '>' {
 		i++
 	}
 	return s[vs:i], i, true
@@ -377,19 +369,10 @@ func unescapeAttr(s string) string {
 // reference that starts with the '&' at s[0].
 func refEnd(s string) int {
 	j := 1
-	for j < len(s) && (isLetter(s[j]) || s[j] >= '0' && s[j] <= '9' || (j == 1 && s[j] == '#')) {
+	for j < len(s) && (ascii.IsLetter(s[j]) || ascii.IsDigit(s[j]) || (j == 1 && s[j] == '#')) {
 		j++
 	}
 	return j
-}
-
-func isAllSpace(s string) bool {
-	for i := 0; i < len(s); i++ {
-		if !isSpace(s[i]) {
-			return false
-		}
-	}
-	return true
 }
 
 func (p *parser) top() *Node {
@@ -429,7 +412,7 @@ func (p *parser) addText(parent, ref *Node, s string) {
 // fosterTarget returns the table in front of which misplaced table content
 // must be inserted, or nil when the current node accepts content directly.
 func (p *parser) fosterTarget() *Node {
-	if len(p.stack) == 0 || !tableContainers[p.top().Tag] {
+	if len(p.stack) == 0 || !tableContainers.Has(p.top().Tag) {
 		return nil
 	}
 	if ti := p.tableIndex(); ti >= 0 && p.stack[ti].Parent != nil {
@@ -446,7 +429,7 @@ func (p *parser) text(s string) {
 	if s == "" {
 		return
 	}
-	space := isAllSpace(s)
+	space := ascii.IsAllSpace(s)
 	if !p.inBody {
 		if space {
 			return
@@ -478,7 +461,7 @@ func (p *parser) comment(s string) {
 // insert adds an element at the current insertion point, foster-parenting
 // it when it is not allowed directly inside table structure.
 func (p *parser) insert(n *Node) {
-	if !tableParts[n.Tag] && n.Tag != "script" && n.Tag != "style" && n.Tag != "template" &&
+	if !tableParts.Has(n.Tag) && n.Tag != "script" && n.Tag != "style" && n.Tag != "template" &&
 		(n.Tag != "input" || !strings.EqualFold(n.Attrs["type"], "hidden")) {
 		if t := p.fosterTarget(); t != nil {
 			t.Parent.InsertBefore(n, t)
@@ -514,7 +497,7 @@ func (p *parser) findInScope(tag string, extraStop ...string) int {
 		if t == tag {
 			return i
 		}
-		if scopeStop[t] {
+		if scopeStop.Has(t) {
 			return -1
 		}
 		if slices.Contains(extraStop, t) {
@@ -544,7 +527,7 @@ func (p *parser) closeListItem(a, b string) {
 			p.popTo(i)
 			return
 		}
-		if special[t] && t != "address" && t != "div" && t != "p" {
+		if special.Has(t) && t != "address" && t != "div" && t != "p" {
 			return
 		}
 	}
@@ -602,7 +585,7 @@ func (p *parser) tableStructure(name string) bool {
 			p.open(tagColgroup)
 		}
 	case "tr":
-		if tableSections[p.tagAt(ti+1)] {
+		if tableSections.Has(p.tagAt(ti + 1)) {
 			p.popTo(ti + 2)
 		} else {
 			p.popTo(ti + 1)
@@ -618,9 +601,9 @@ func (p *parser) tableStructure(name string) bool {
 // stack index ti.
 func (p *parser) tableCell(ti int) {
 	switch {
-	case tableSections[p.tagAt(ti+1)] && p.tagAt(ti+2) == "tr":
+	case tableSections.Has(p.tagAt(ti+1)) && p.tagAt(ti+2) == "tr":
 		p.popTo(ti + 3)
-	case tableSections[p.tagAt(ti+1)]:
+	case tableSections.Has(p.tagAt(ti + 1)):
 		p.popTo(ti + 2)
 		p.open("tr")
 	default:
@@ -670,7 +653,7 @@ func (p *parser) startTag(name string, attrs map[string]string, selfClosing bool
 // reconstructs the active formatting elements where the tag needs them.
 // structural and ok are as for closeImplied.
 func (p *parser) prepareStart(name string) (structural, ok bool) {
-	if structural, ok = p.closeImplied(name); ok && !noReconstruct[name] {
+	if structural, ok = p.closeImplied(name); ok && !noReconstruct.Has(name) {
 		p.reconstruct()
 	}
 	return structural, ok
@@ -681,9 +664,9 @@ func (p *parser) prepareStart(name string) (structural, ok bool) {
 func (p *parser) trackFormatting(el *Node, foreign bool) {
 	switch {
 	case foreign:
-	case formatting[el.Tag]:
+	case formatting.Has(el.Tag):
 		p.pushFormatting(el)
-	case markerTags[el.Tag]:
+	case markerTags.Has(el.Tag):
 		p.afe = append(p.afe, afeEntry{n: el, marker: true})
 	}
 }
@@ -708,9 +691,9 @@ func (p *parser) rootStartTag(name string, attrs map[string]string) {
 // whether the tag is fully handled, as opposed to starting the body.
 func (p *parser) headStartTag(name string, el *Node) bool {
 	switch {
-	case headTags[name]:
+	case headTags.Has(name):
 		p.head.AppendChild(el)
-		if rawTags[name] || rcdataTags[name] {
+		if rawTags.Has(name) || rcdataTags.Has(name) {
 			p.rawText(el)
 		}
 		return true
@@ -743,7 +726,7 @@ func (p *parser) closeImplied(name string) (structural, ok bool) {
 		p.closeOuterTable()
 		p.closeP()
 	default:
-		if closesP[name] {
+		if closesP.Has(name) {
 			p.closeP()
 		}
 	}
@@ -764,7 +747,7 @@ func (p *parser) closeListStart(name string) {
 // open p and a heading directly above.
 func (p *parser) closeHeadingStart() {
 	p.closeP()
-	if len(p.stack) > 0 && headings[p.top().Tag] {
+	if len(p.stack) > 0 && headings.Has(p.top().Tag) {
 		p.popTo(len(p.stack) - 1)
 	}
 }
@@ -812,12 +795,12 @@ func selfClosesForeign(name string, selfClosing, foreign bool) bool {
 func (p *parser) opens(el *Node, selfClosing, foreign bool) bool {
 	name := el.Tag
 	switch {
-	case voidTags[name]:
+	case voidTags.Has(name):
 		return false
 	case selfClosesForeign(name, selfClosing, foreign):
 		return false
 	case foreign:
-	case rawTags[name] || rcdataTags[name]:
+	case rawTags.Has(name) || rcdataTags.Has(name):
 		p.rawText(el)
 		return false
 	case name == "pre" || name == "listing":
@@ -834,15 +817,15 @@ func (p *parser) endTag(name string) {
 	switch {
 	case name == tagTable:
 		p.closeTable()
-	case tableParts[name]:
+	case tableParts.Has(name):
 		p.closeTablePart(name)
-	case headings[name]:
+	case headings.Has(name):
 		p.closeHeading()
-	case formatting[name]:
+	case formatting.Has(name):
 		p.adoptionAgency(name)
 	case name == "li":
 		p.closeInScope(name, "ol", "ul")
-	case special[name]:
+	case special.Has(name):
 		p.closeInScope(name)
 	default:
 		p.closeGeneric(name)
@@ -887,8 +870,8 @@ func (p *parser) closeTablePart(name string) {
 
 // closeHeading closes the nearest open heading, whatever its level.
 func (p *parser) closeHeading() {
-	for i := len(p.stack) - 1; i >= 0 && !scopeStop[p.stack[i].Tag]; i-- {
-		if headings[p.stack[i].Tag] {
+	for i := len(p.stack) - 1; i >= 0 && !scopeStop.Has(p.stack[i].Tag); i-- {
+		if headings.Has(p.stack[i].Tag) {
 			p.popTo(i)
 			return
 		}
@@ -903,7 +886,7 @@ func (p *parser) closeGeneric(name string) {
 			p.popTo(i)
 			return
 		}
-		if special[v.Tag] {
+		if special.Has(v.Tag) {
 			return
 		}
 	}
@@ -914,7 +897,7 @@ func (p *parser) closeGeneric(name string) {
 // element among them.
 func (p *parser) popTo(i int) {
 	for _, n := range slices.Backward(p.stack[i:]) {
-		if markerTags[n.Tag] {
+		if markerTags.Has(n.Tag) {
 			p.clearToMarker(n)
 		}
 	}
@@ -1041,7 +1024,7 @@ func (p *parser) closeFormattingStart(name string) {
 // inScopeAt reports whether the open element at stack index i is in scope.
 func (p *parser) inScopeAt(i int) bool {
 	for _, v := range p.stack[i+1:] {
-		if scopeStop[v.Tag] {
+		if scopeStop.Has(v.Tag) {
 			return false
 		}
 	}
@@ -1072,7 +1055,7 @@ func (p *parser) adoptionAgency(tag string) {
 		if !p.inScopeAt(si) {
 			return
 		}
-		fb := slices.IndexFunc(p.stack[si+1:], func(n *Node) bool { return special[n.Tag] })
+		fb := slices.IndexFunc(p.stack[si+1:], func(n *Node) bool { return special.Has(n.Tag) })
 		if fb < 0 {
 			p.popTo(si)
 			p.afe = slices.Delete(p.afe, fi, fi+1)
@@ -1162,7 +1145,7 @@ func (p *parser) adoptBetween(fe *Node, fb, fi int) (last *Node, bookmark int) {
 // table when common is table structure. The table is searched for only
 // before stack index si, among the open elements that n is not inside.
 func (p *parser) insertAdopted(common, n *Node, si int) {
-	if tableContainers[common.Tag] && common.Tag != tagColgroup {
+	if tableContainers.Has(common.Tag) && common.Tag != tagColgroup {
 		for _, t := range slices.Backward(p.stack[:si]) {
 			if t.Tag == tagTable {
 				if t.Parent != nil {
@@ -1182,7 +1165,7 @@ func (p *parser) rawText(el *Node) {
 	end, next := p.rawTextEnd(el.Tag)
 	content := p.src[p.pos:end]
 	p.pos = next
-	if rcdataTags[el.Tag] {
+	if rcdataTags.Has(el.Tag) {
 		content = html.UnescapeString(content)
 		if el.Tag == "textarea" {
 			content = strings.TrimPrefix(content, "\n")
@@ -1206,7 +1189,7 @@ func (p *parser) rawTextEnd(tag string) (end, next int) {
 		i += k
 		j := i + 2 + len(tag)
 		if j <= len(s) && strings.EqualFold(s[i+2:j], tag) &&
-			(j == len(s) || isSpace(s[j]) || s[j] == '/' || s[j] == '>') {
+			(j == len(s) || ascii.IsSpace(s[j]) || s[j] == '/' || s[j] == '>') {
 			end = i
 			if e := strings.IndexByte(s[j:], '>'); e >= 0 {
 				next = j + e + 1
