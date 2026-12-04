@@ -519,11 +519,7 @@ func (c *compiler) shape(n *dom.Node, tag string, st *style, vp viewport) *node 
 	if !st.visible {
 		return nil
 	}
-	bbox := func() (rect, bool) {
-		var b bounds
-		b.addPath(geom, pdf.Identity)
-		return b.rect(), b.ok
-	}
+	bbox := geom.bbox
 	var fill, stroke paint
 	if tag != tagLine {
 		fill = c.resolvePaint(st.fill, st, st.fillOpacity, bbox, vp)
@@ -591,14 +587,14 @@ func (c *compiler) clipPaths(value string, bbox func() (rect, bool), vp viewport
 	if !ok {
 		return nil, false
 	}
-	var parts []clipPart
+	w := clipWalk{c: c, vp: vp}
 	for ch := cp.FirstChild; ch != nil; ch = ch.NextSibling {
-		c.clipShapes(ch, st, vp, base, depth+1, &parts)
+		w.shapes(ch, st, base, depth+1)
 	}
-	if len(parts) == 0 {
+	if len(w.parts) == 0 {
 		return nil, false
 	}
-	clips = mergeClips(parts)
+	clips = mergeClips(w.parts)
 	more, ok := c.nestedClips(p, bbox, vp, depth)
 	if !ok {
 		return nil, false
@@ -631,9 +627,16 @@ type clipPart struct {
 	extra []clip
 }
 
-// clipShapes appends the outlines of clipPath content n, mapped through m.
-// Only geometry matters: paint, opacity and text play no part in a clip.
-func (c *compiler) clipShapes(n *dom.Node, st *style, vp viewport, m pdf.Matrix, depth int, out *[]clipPart) {
+// clipWalk collects the outlines of the content of a clipPath element.
+type clipWalk struct {
+	c     *compiler
+	vp    viewport
+	parts []clipPart
+}
+
+// shapes appends the outlines of clipPath content n, mapped through m.
+func (w *clipWalk) shapes(n *dom.Node, st *style, m pdf.Matrix, depth int) {
+	c := w.c
 	c.work++
 	if n.Type != dom.ElementNode || depth > maxDepth || c.work >= c.maxWork {
 		return
@@ -646,43 +649,40 @@ func (c *compiler) clipShapes(n *dom.Node, st *style, vp viewport, m pdf.Matrix,
 	if !ok {
 		return
 	}
-	m, st = t.Mul(m), computeStyle(st, p, vp)
-	switch tag := tagOf(n); tag {
+	m, st = t.Mul(m), computeStyle(st, p, w.vp)
+	switch tagOf(n) {
 	case "use":
-		c.clipUse(n, st, vp, m, depth, out)
+		w.use(n, st, m, depth)
 	case tagPath, tagRect, tagCircle, tagEllipse, tagLine, tagPolyline, tagPolygon:
-		c.clipShape(n, tag, p, st, vp, m, depth, out)
+		w.shape(n, p, st, m, depth)
 	}
 }
 
-// clipUse appends the outlines of the element a <use> in a clipPath points at.
-func (c *compiler) clipUse(n *dom.Node, st *style, vp viewport, m pdf.Matrix, depth int, out *[]clipPart) {
+// use appends the outlines of the element a <use> in a clipPath points at.
+func (w *clipWalk) use(n *dom.Node, st *style, m pdf.Matrix, depth int) {
+	c := w.c
 	target := c.byID(fragment(href(n)))
 	if target == nil || c.active[target] {
 		return
 	}
 	c.active[target] = true
 	defer delete(c.active, target)
-	shift := translate(coord(n, "x", vp.w, st, 0), coord(n, "y", vp.h, st, 0))
-	c.clipShapes(target, st, vp, shift.Mul(m), depth+1, out)
+	shift := translate(coord(n, "x", w.vp.w, st, 0), coord(n, "y", w.vp.h, st, 0))
+	w.shapes(target, st, shift.Mul(m), depth+1)
 }
 
-// clipShape appends the outline of one shape of a clipPath, with the clips
-// of its own clip-path property.
-func (c *compiler) clipShape(n *dom.Node, tag string, p props, st *style, vp viewport, m pdf.Matrix, depth int, out *[]clipPart) {
-	geom := c.geometry(n, tag, st, vp)
+// shape appends the outline of one shape of a clipPath, with the clips of
+// its own clip-path property.
+func (w *clipWalk) shape(n *dom.Node, p props, st *style, m pdf.Matrix, depth int) {
+	c := w.c
+	geom := c.geometry(n, tagOf(n), st, w.vp)
 	if len(geom) < 2 {
 		return
 	}
 	c.work += len(geom)
 	part := clipPart{clip: clip{p: geom.transform(m), evenOdd: st.clipEvenOdd}}
 	if v := p.get("clip-path"); v != "" && !strings.EqualFold(v, keywordNone) {
-		bbox := func() (rect, bool) {
-			var b bounds
-			b.addPath(geom, pdf.Identity)
-			return b.rect(), b.ok
-		}
-		extra, ok := c.clipPaths(v, bbox, vp, depth+1)
+		extra, ok := c.clipPaths(v, geom.bbox, w.vp, depth+1)
 		if !ok {
 			return
 		}
@@ -691,7 +691,7 @@ func (c *compiler) clipShape(n *dom.Node, tag string, p props, st *style, vp vie
 			part.extra = append(part.extra, e)
 		}
 	}
-	*out = append(*out, part)
+	w.parts = append(w.parts, part)
 }
 
 // mergeClips combines the outlines of a clipPath's children into clips. A
