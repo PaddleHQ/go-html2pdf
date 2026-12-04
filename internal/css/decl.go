@@ -66,6 +66,9 @@ func scanDecl(s string, i int) (end, colon int, bad bool) {
 	}
 }
 
+// IsCustomProp reports whether name is a custom property name (--*).
+func IsCustomProp(name string) bool { return len(name) > 2 && name[0] == '-' && name[1] == '-' }
+
 // makeRawDecl builds a declaration from the text before and after its
 // colon; ok is false if the name or value is invalid.
 func makeRawDecl(rawName, rawValue string) (d rawDecl, ok bool) {
