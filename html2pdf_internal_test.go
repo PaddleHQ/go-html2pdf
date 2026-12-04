@@ -2,10 +2,13 @@ package html2pdf
 
 import (
 	"bytes"
+	"encoding/xml"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
 	"image/png"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -124,10 +127,10 @@ func TestTOCAndOutline(t *testing.T) {
 		assert.Contains(t, tocText, want, "TOC page")
 	}
 	assert.NotContains(t, tocText, "Cover heading", "cover heading listed in TOC")
-	xml, err := os.ReadFile(outline)
+	dumped, err := os.ReadFile(outline)
 	require.NoError(t, err)
 	for _, want := range []string{`xmlns="http://wkhtmltopdf.org/outline"`, `title="Beta &amp; co" page="3"`, `title="Gamma" page="4"`} {
-		assert.Contains(t, string(xml), want, "outline XML")
+		assert.Contains(t, string(dumped), want, "outline XML")
 	}
 
 	// Outline depth limits nesting.
@@ -422,6 +425,34 @@ func TestPageOptionDefaults(t *testing.T) {
 	assert.Equal(t, "Index", toc.toc.HeaderText)
 	assert.InDelta(t, 2, toc.opts.Zoom, 1e-9)
 	assert.True(t, toc.opts.PrintMediaType)
+}
+
+// Heading titles reach the dumped outline as well-formed XML.
+func TestOutlineXMLEscapes(t *testing.T) {
+	outline := filepath.Join(t.TempDir(), "outline.xml")
+	d := New(DumpOutline(outline))
+	d.AddHTML("<title>T</title><h1>a &lt;b&gt; \"c\" 'd' &amp; \x01e</h1>")
+	_, err := d.Bytes()
+	require.NoError(t, err)
+	data, err := os.ReadFile(outline)
+	require.NoError(t, err)
+	dec := xml.NewDecoder(bytes.NewReader(data))
+	var titles []string
+	for {
+		tok, err := dec.Token()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		require.NoError(t, err, "outline XML")
+		if se, ok := tok.(xml.StartElement); ok && se.Name.Local == "item" {
+			for _, a := range se.Attr {
+				if a.Name.Local == "title" {
+					titles = append(titles, a.Value)
+				}
+			}
+		}
+	}
+	assert.Equal(t, []string{"T", "a <b> \"c\" 'd' & \uFFFDe"}, titles)
 }
 
 // Qt keeps the paper rectangle in whole points, so wkhtmltopdf writes A4 as
