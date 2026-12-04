@@ -178,7 +178,7 @@ func alphaPNG(t testing.TB, size int) []byte {
 	for y := range size {
 		for x := range size {
 			d := math.Hypot(float64(x)+0.5-c, float64(y)+0.5-c) / c
-			a := math.Max(0, math.Min(1, (1-d)*4))
+			a := max(0, min(1, (1-d)*4))
 			img.SetNRGBA(x, y, color.NRGBA{uint8(255 * x / size), 40, uint8(255 * y / size), uint8(255 * a)})
 		}
 	}
