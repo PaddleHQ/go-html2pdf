@@ -110,6 +110,7 @@ type style struct {
 	vars                       map[string]string // computed custom properties
 	rootFontSize               float64           // the root element's font size, for rem
 	outer                      viewport          // the outermost viewport, for vw and vh
+	rootNext                   bool              // the element computed next is the root
 }
 
 // lengths returns what relative lengths resolve against in an element with
@@ -132,6 +133,10 @@ func computeStyle(parent *style, p props, vp viewport) *style {
 	r := styleReader{p: p}
 
 	r.fontSize(&s.fontSize, parent)
+	if parent.rootNext {
+		s.rootFontSize, s.rootNext = s.fontSize, false
+		r.changed = true
+	}
 	r.color("color", &s.color)
 	r.paint("fill", &s.fill)
 	r.paint("stroke", &s.stroke)
