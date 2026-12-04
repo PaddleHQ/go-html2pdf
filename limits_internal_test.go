@@ -226,19 +226,17 @@ func TestHostileInputs(t *testing.T) {
 // Many SVG images, or one drawn many times, are stopped by the document's
 // SVG budget (each image is bounded by its own budget in package svg).
 func TestSVGBudget(t *testing.T) {
-	old := maxSVGWork
-	maxSVGWork = 1000000
-	t.Cleanup(func() { maxSVGWork = old })
+	budget := GlobalOption(func(g *globalOptions) { g.SVGWorkLimit = 1000000 })
 	svg := "<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'>" + strings.Repeat("<rect width='1' height='1'/>", 1000) + "</svg>"
 	img := "<img width=10 height=10 src='" + dataURI("image/svg+xml", []byte(svg)) + "'>"
-	_, err := FromHTML(t.Context(), strings.Repeat(img, 20))
+	_, err := FromHTML(t.Context(), strings.Repeat(img, 20), budget)
 	require.NoError(t, err, "within budget")
 	for name, html := range map[string]string{
 		"one image drawn often": strings.Repeat(img, 100),
 		"inline use fan-outs":   strings.Repeat(useBomb(3, 100), 20),
 	} {
 		start := time.Now()
-		_, err = FromHTML(t.Context(), html)
+		_, err = FromHTML(t.Context(), html, budget)
 		assert.ErrorIs(t, err, ErrLimitExceeded, name)
 		assert.LessOrEqual(t, time.Since(start), 30*time.Second, "%s: duration", name)
 	}
