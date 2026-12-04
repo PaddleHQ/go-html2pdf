@@ -4,7 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"strconv"
+	"strings"
+
+	"golang.org/x/text/encoding/htmlindex"
 )
 
 // Configuration uses functional options that mirror wkhtmltopdf's command
@@ -104,6 +108,25 @@ func (p *pageOptions) fail(name string, err error) {
 	}
 }
 
+// checkNotNegative checks a number whose zero value is the default.
+func checkNotNegative(v float64) error {
+	if v < 0 || math.IsNaN(v) || math.IsInf(v, 0) {
+		return fmt.Errorf("%w: %v", errOutOfRange, v)
+	}
+	return nil
+}
+
+// checkEncoding checks an Encoding label; "" is the default.
+func checkEncoding(label string) error {
+	if label == "" {
+		return nil
+	}
+	if _, err := htmlindex.Get(strings.TrimSpace(label)); err != nil {
+		return fmt.Errorf("%w %q", errUnknownEncoding, label)
+	}
+	return nil
+}
+
 func or[T comparable](v, def T) T {
 	var zero T
 	if v == zero {
@@ -127,25 +150,53 @@ func Logger(l *slog.Logger) GlobalOption {
 
 // DPI (--dpi) sets the layout resolution (default 96). As in wkhtmltopdf it
 // does not change the size of the output: CSS pixels are mapped to the page
-// as described for DisableSmartShrinking.
-func DPI(dpi int) GlobalOption { return func(g *globalOptions) { g.DPI = dpi } }
+// as described for DisableSmartShrinking. Zero restores the default.
+func DPI(dpi int) GlobalOption {
+	err := checkNotNegative(float64(dpi))
+	return func(g *globalOptions) { g.DPI = dpi; g.fail("DPI", err) }
+}
+
+// checkMargin checks a unitreal margin; "" is the default.
+func checkMargin(s string) error {
+	if s == "" {
+		return nil
+	}
+	_, err := parseUnitReal(s)
+	return err
+}
 
 // MarginTop (--margin-top) is a unitreal length such as "10mm" (default 10mm).
-func MarginTop(s string) GlobalOption { return func(g *globalOptions) { g.MarginTop = s } }
+func MarginTop(s string) GlobalOption {
+	err := checkMargin(s)
+	return func(g *globalOptions) { g.MarginTop = s; g.fail("MarginTop", err) }
+}
 
 // MarginRight (--margin-right) is a unitreal length (default 10mm).
-func MarginRight(s string) GlobalOption { return func(g *globalOptions) { g.MarginRight = s } }
+func MarginRight(s string) GlobalOption {
+	err := checkMargin(s)
+	return func(g *globalOptions) { g.MarginRight = s; g.fail("MarginRight", err) }
+}
 
 // MarginBottom (--margin-bottom) is a unitreal length (default 10mm).
-func MarginBottom(s string) GlobalOption { return func(g *globalOptions) { g.MarginBottom = s } }
+func MarginBottom(s string) GlobalOption {
+	err := checkMargin(s)
+	return func(g *globalOptions) { g.MarginBottom = s; g.fail("MarginBottom", err) }
+}
 
 // MarginLeft (--margin-left) is a unitreal length (default 10mm).
-func MarginLeft(s string) GlobalOption { return func(g *globalOptions) { g.MarginLeft = s } }
+func MarginLeft(s string) GlobalOption {
+	err := checkMargin(s)
+	return func(g *globalOptions) { g.MarginLeft = s; g.fail("MarginLeft", err) }
+}
 
 // Margins sets all four margins at once, in CSS order.
 func Margins(top, right, bottom, left string) GlobalOption {
+	errs := [4]error{checkMargin(top), checkMargin(right), checkMargin(bottom), checkMargin(left)}
 	return func(g *globalOptions) {
 		g.MarginTop, g.MarginRight, g.MarginBottom, g.MarginLeft = top, right, bottom, left
+		for i, name := range [...]string{"MarginTop", "MarginRight", "MarginBottom", "MarginLeft"} {
+			g.fail(name, errs[i])
+		}
 	}
 }
 
@@ -215,7 +266,11 @@ func CustomHeaderPropagation(v bool) PageOption {
 }
 
 // Encoding (--encoding) sets the default text encoding of the input.
-func Encoding(enc string) PageOption { return func(p *pageOptions) { p.Encoding = enc } }
+// The label is a WHATWG encoding label such as utf-8, latin1 or shift_jis.
+func Encoding(enc string) PageOption {
+	err := checkEncoding(enc)
+	return func(p *pageOptions) { p.Encoding = enc; p.fail("Encoding", err) }
+}
 
 // NoImages (--no-images) does not load or print images.
 func NoImages(v bool) PageOption { return func(p *pageOptions) { p.NoImages = v } }
@@ -280,7 +335,10 @@ func EnableLocalFileAccess(v bool) PageOption {
 }
 
 // MinimumFontSize (--minimum-font-size) sets the smallest font size used.
-func MinimumFontSize(n int) PageOption { return func(p *pageOptions) { p.MinimumFontSize = n } }
+func MinimumFontSize(n int) PageOption {
+	err := checkNotNegative(float64(n))
+	return func(p *pageOptions) { p.MinimumFontSize = n; p.fail("MinimumFontSize", err) }
+}
 
 // HTTPUsername (--username) sets the username of HTTP basic authentication.
 // The credentials are never sent unasked: they answer a 401 Basic challenge
@@ -346,8 +404,11 @@ func UserStyleSheet(path string) PageOption { return func(p *pageOptions) { p.Us
 func ViewportSize(size string) PageOption { return func(p *pageOptions) { p.ViewportSize = size } }
 
 // Zoom (--zoom) sets the zoom factor (default 1), which scales every CSS
-// length before smart shrinking.
-func Zoom(f float64) PageOption { return func(p *pageOptions) { p.Zoom = f } }
+// length before smart shrinking. Zero restores the default.
+func Zoom(f float64) PageOption {
+	err := checkNotNegative(f)
+	return func(p *pageOptions) { p.Zoom = f; p.fail("Zoom", err) }
+}
 
 // LayoutMediaQueries evaluates width, height, aspect-ratio and orientation
 // media queries, and their device- forms, against the page's content box
