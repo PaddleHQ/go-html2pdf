@@ -177,7 +177,7 @@ func prepare(src string, sh *shared) string {
 		ents = entityMap(d.subset)
 		src = src[:d.start] + src[d.end+1:]
 	}
-	strip := strings.Contains(src, "<svg:svg")
+	strip := indexFold(src, "<svg:svg") >= 0
 	if len(ents) == 0 && !strip {
 		return src
 	}
@@ -212,11 +212,11 @@ func doctypeSpan(src string) doctype {
 	if open < 0 {
 		return doctype{start: start, end: start + gt}
 	}
-	closing := strings.Index(rest, "]>")
+	closing, gt := subsetEnd(rest, open)
 	if closing < 0 {
 		return doctype{start: start, end: -1, hasSubset: true}
 	}
-	return doctype{start: start, end: start + closing + 1, subset: rest[open+1 : closing], hasSubset: true}
+	return doctype{start: start, end: start + gt, subset: rest[open+1 : closing], hasSubset: true}
 }
 
 // entityMap returns the internal general entities declared in a DOCTYPE
@@ -328,7 +328,7 @@ func (x *entityExpander) tag(src string, i int) int {
 		x.out.WriteByte('/')
 		j++
 	}
-	if x.strip && strings.HasPrefix(src[j:], "svg:") {
+	if x.strip && len(src) >= j+len("svg:") && strings.EqualFold(src[j:j+len("svg:")], "svg:") {
 		j += len("svg:")
 	}
 	for j < len(src) {
@@ -462,22 +462,23 @@ func skipDoctype(data []byte) (rest []byte, skipped, ok bool) {
 	return data[end+1:], true, true
 }
 
-// subsetEnd returns the index of the > that closes a DOCTYPE whose internal
-// subset opens at data[open]: the first ] followed by optional white space
-// and >, or -1.
-func subsetEnd(data []byte, open int) int {
+// subsetEnd finds the end of a DOCTYPE whose internal subset opens at
+// s[open]: the first ] followed by optional white space and >. It returns
+// the indexes of that ] and >, or -1 for both.
+func subsetEnd(s string, open int) (closing, gt int) {
 	for i := open; ; {
-		j := bytes.IndexByte(data[i:], ']')
+		j := strings.IndexByte(s[i:], ']')
 		if j < 0 {
-			return -1
+			return -1, -1
 		}
-		i += j + 1
+		closing = i + j
+		i = closing + 1
 		k := i
-		for k < len(data) && ascii.IsSpace(data[k]) {
+		for k < len(s) && ascii.IsSpace(s[k]) {
 			k++
 		}
-		if k < len(data) && data[k] == '>' {
-			return k
+		if k < len(s) && s[k] == '>' {
+			return closing, k
 		}
 	}
 }
