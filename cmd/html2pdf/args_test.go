@@ -260,6 +260,10 @@ func TestParseArgsErrors(t *testing.T) {
 		{"bad log level", []string{"--log-level", "loud", "a.html", "out.pdf"}, "invalid argument for --log-level"},
 		{"bad handler", []string{"a.html", "--load-error-handling", "explode", "out.pdf"}, "invalid argument for --load-error-handling"},
 		{"bad timeout", []string{"a.html", "--timeout", "soon", "out.pdf"}, "invalid argument for --timeout"},
+		{"NaN timeout", []string{"a.html", "--timeout", "NaN", "out.pdf"}, "invalid argument for --timeout"},
+		{"infinite timeout", []string{"a.html", "--timeout", "Inf", "out.pdf"}, "invalid argument for --timeout"},
+		{"huge timeout", []string{"a.html", "--timeout", "1e30", "out.pdf"}, "invalid argument for --timeout"},
+		{"huge negative timeout", []string{"a.html", "--timeout", "-1e30", "out.pdf"}, "invalid argument for --timeout"},
 		{"bad pdfa", []string{"--pdfa", "1b", "a.html", "out.pdf"}, "invalid argument for --pdfa"},
 		{"bad limit", []string{"--max-pages", "many", "a.html", "out.pdf"}, "invalid argument for --max-pages"},
 	}
