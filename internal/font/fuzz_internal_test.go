@@ -44,8 +44,8 @@ func isSmallTTF(p string, e os.DirEntry) bool {
 }
 
 // FuzzAddData feeds arbitrary bytes through Collection.AddData and then
-// exercises everything the renderer does with a face: matching, metrics,
-// glyph lookup and advances.
+// exercises everything the renderer does with a face: matching, fallback,
+// metrics, glyph lookup and advances.
 func FuzzAddData(f *testing.F) {
 	var seeds [][]byte
 	for _, format := range []int{4, 6, 12} {
@@ -89,6 +89,9 @@ func FuzzAddData(f *testing.F) {
 			return
 		}
 		c.Match([]string{"nosuchfamily"}, 700, true)
+		for _, r := range []rune{'A', ' ', 0xE9, 0x627, 0x4E2D, 0x1F600, 0xFFFF, -1} {
+			c.Fallback(r, 400, false)
+		}
 		for _, face := range c.added.faces {
 			_ = face.PostScriptName()
 			_, _, _, _, _ = face.Family(), face.Bold(), face.Italic(), face.IsStandard(), face.NumGlyphs()
