@@ -360,7 +360,7 @@ func isMathFunction(f string) bool {
 // whole of f, or "".
 func funcName(f string) string {
 	if t, whole := firstToken(f); t.kind == tkFunction && whole {
-		return lower(t.value)
+		return ascii.ToLower(t.value)
 	}
 	return ""
 }
