@@ -6,8 +6,9 @@ A pure Go library that renders HTML to PDF, modelled on
 It keeps wkhtmltopdf's document model (page, cover and table-of-contents
 objects) and its full option vocabulary, but needs no external programs: no
 wkhtmltopdf binary, no browser, no cgo. HTML parsing, CSS, layout, font
-subsetting and PDF writing are all implemented in this module. Its only
-dependency is Google's Brotli decoder (for WOFF2 fonts).
+subsetting and PDF writing are all implemented in this module. Its
+dependencies are Google's Brotli decoder (for WOFF2 fonts) and
+`golang.org/x/text` (legacy character encodings and Unicode normalization).
 
 **Requirements:** Go 1.26 or later.
 
@@ -486,10 +487,12 @@ converter fetch. These page options have no wkhtmltopdf equivalent:
 - `MaxResourceSize(n)` caps the size of each document, image or style sheet
   (default 256 MiB); larger ones fail with `ErrResourceTooLarge` instead of
   being truncated.
-- `FileSystem(fsys)` reads local files from an `fs.FS` instead of the disk, so
-  nothing else on disk is reachable. The usual rules still apply on top:
-  local documents read other files only with `EnableLocalFileAccess` or
-  `Allow` (folders of `fsys`), and remote documents never read local files.
+- `FileSystem(fsys)` reads local files from an `fs.FS` instead of the disk.
+  Use the FS of an `os.Root` (`root.FS()`) to confine documents to a
+  directory: an `os.DirFS` follows symbolic links out of its directory, so
+  it does not. The usual rules still apply on top: local documents read
+  other files only with `EnableLocalFileAccess` or `Allow` (folders of
+  `fsys`), and remote documents never read local files.
 - `HTTPTransport(rt)` sends requests through your own `http.RoundTripper`.
   An `*http.Transport` is cloned and `Proxy`, client certificates and
   `BlockPrivateNetworks` are applied to the clone; other round trippers cannot
@@ -499,11 +502,16 @@ Redirects are followed at most 10 times. Do not let users choose the paths
 given to `Allow`, `PostFile`, `UserStyleSheet`, `HeaderHTML` or `FooterHTML`.
 
 ```go
+root, err := os.OpenRoot("/srv/templates")
+if err != nil {
+	return err
+}
+defer root.Close()
 d := html2pdf.New(
 	html2pdf.BlockPrivateNetworks(true),
 	html2pdf.Timeout(10*time.Second),
 	html2pdf.MaxResourceSize(20<<20),
-	html2pdf.FileSystem(os.DirFS("/srv/templates")),
+	html2pdf.FileSystem(root.FS()),
 )
 d.AddHTML(untrusted)
 ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -520,9 +528,15 @@ hostile input as follows.
 **Panics are contained.** Every conversion entry point (`Write`,
 `WriteContext`, `Bytes`, `WriteFile`, `WriteFileContext`, `FromHTML`,
 `FromURL`) returns a panic inside the conversion as a `*PanicError` carrying
-the panic value and stack, instead of crashing the calling goroutine, and
-`WriteFile` leaves no partial file behind. A panic is a bug: please report
-it.
+the panic value and stack, instead of crashing the calling goroutine. A
+panic is a bug: please report it.
+
+**A failed conversion leaves the output file as it was.** `WriteFile` and
+`WriteFileContext` write to a temporary file in the same directory and rename
+it over the target once the PDF is complete. A device, a named pipe or a file
+in a directory where no file can be created is written in place instead,
+from a copy of the PDF in memory, once the conversion has succeeded; only an
+error during that final write can leave such a target partly written.
 
 ```go
 var pe *html2pdf.PanicError
