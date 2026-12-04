@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -27,11 +28,24 @@ const (
 	defaultTimeout = 30 * time.Second
 )
 
+// The errors of a load are not prefixed: the conversion wraps them in a
+// message naming the document or resource that failed.
 var (
-	errInternalLoad      = errors.New("html2pdf: internal error loading")
+	errInternalLoad      = errors.New("internal error loading")
 	errUnsupportedScheme = errors.New("unsupported URL scheme")
-	errHTTPStatus        = errors.New("HTTP status")
 )
+
+// HTTPError is the error of a load that received an HTTP error status (400
+// or above). It is wrapped in the conversion's error; test for it with
+// errors.As.
+type HTTPError struct {
+	StatusCode int
+	URL        string // the URL that answered, after redirects
+}
+
+func (e *HTTPError) Error() string {
+	return "HTTP status " + strconv.Itoa(e.StatusCode) + " " + http.StatusText(e.StatusCode)
+}
 
 type resource struct {
 	data        []byte
@@ -362,7 +376,7 @@ func (l *loader) fetchHTTP(u *url.URL, main bool) *resource {
 	}
 	r := &resource{data: data, contentType: resp.Header.Get("Content-Type"), url: resp.Request.URL.String()}
 	if resp.StatusCode >= 400 {
-		r.err = fmt.Errorf("%w %s", errHTTPStatus, resp.Status)
+		r.err = &HTTPError{StatusCode: resp.StatusCode, URL: r.url}
 	}
 	return r
 }
