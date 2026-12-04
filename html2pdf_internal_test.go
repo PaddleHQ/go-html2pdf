@@ -109,7 +109,7 @@ func TestHTTP(t *testing.T) {
 
 	d := New()
 	d.AddPage(srv.URL+"/page", CustomHeader("X-Test", "yes"),
-		Username("u"), Password("p"), Post("f", "v"))
+		HTTPUsername("u"), HTTPPassword("p"), Post("f", "v"))
 	r := render(t, d)
 	assert.Equal(t, "yes", got.header, "custom header")
 	assert.Equal(t, "u", got.user, "username")

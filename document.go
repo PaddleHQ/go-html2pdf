@@ -149,6 +149,8 @@ type run struct {
 	g    *globalOptions
 	logf func(level int, format string, args ...any)
 
+	transports transports // shared by every loader of the conversion
+
 	pw, ph         float64 // page size, points
 	mt, mr, mb, ml float64 // margins, points
 	fonts          *font.Collection
@@ -167,6 +169,7 @@ func (d *Document) render(ctx context.Context) (*run, error) {
 		return nil, err
 	}
 	r.logf = d.logger(level)
+	defer r.transports.close()
 	if err := r.convert(); err != nil {
 		return nil, err
 	}
@@ -258,7 +261,7 @@ func (r *run) setMargins() error {
 // out those skipped.
 func (r *run) loadObjects() error {
 	for _, o := range r.d.objects {
-		ld, err := newLoader(r.ctx, &o.opts, r.logf)
+		ld, err := newLoader(r.ctx, &o.opts, &r.transports)
 		if err != nil {
 			return err
 		}
@@ -693,46 +696,19 @@ func (r *run) layoutObject(st *objState) error {
 // slice distributes the display list over pages and collects the
 // anchors.
 func (r *run) slice(st *objState) {
-	ph := st.pageH
-	pages := math.Ceil((st.res.Height - 0.5) / ph)
-	st.pages = 1
-	if pages > 1 { // false for NaN
-		st.pages = int(pages)
-	}
-	pager := layout.NewPager(st.pages)
+	st.pages = int(layout.PageCount(st.res.Height, st.pageH))
+	pager := layout.NewPager(st.pages, st.pageH)
 	st.anchors = map[string]float64{}
 	for i := range st.res.Items {
-		st.place(pager, &st.res.Items[i])
+		it := &st.res.Items[i]
+		if it.Kind == layout.IAnchor {
+			if _, dup := st.anchors[it.Anchor]; !dup {
+				st.anchors[it.Anchor] = it.Y
+			}
+			continue
+		}
+		pager.Place(*it)
 	}
 	pager.Close()
 	st.buckets = pager.Pages
-}
-
-// place puts a display list item on the pages it reaches, or records the
-// anchor it is.
-func (st *objState) place(pager *layout.Pager, it *layout.Item) {
-	if pager.Clip(*it) {
-		return
-	}
-	switch it.Kind {
-	case layout.INone:
-	case layout.IAnchor:
-		if _, dup := st.anchors[it.URL]; !dup {
-			st.anchors[it.URL] = it.Y
-		}
-	case layout.IText:
-		pager.Add(st.pageOf(it.Base-0.02), *it)
-	default: // drawn on every page it reaches
-		p0, p1 := st.pageOf(it.Y), st.pageOf(it.Y+math.Max(it.H, 0.02)-0.02)
-		for p := p0; p <= p1; p++ {
-			pager.Add(p, *it)
-		}
-	}
-}
-
-// pageOf returns the page of the object that document y position y (in
-// px) falls on.
-func (st *objState) pageOf(y float64) int {
-	p := int(math.Floor((y + 0.01) / st.pageH))
-	return min(max(p, 0), st.pages-1)
 }
