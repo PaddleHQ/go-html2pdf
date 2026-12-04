@@ -234,7 +234,7 @@ func (sc *styleComputer) val(name string) (string, bool) {
 	}
 	// Invalid at computed-value time leaves ok false: the property is unset.
 	v, ok := sc.decl.Resolve(name, sc.env.lookup)
-	if !ok || v == kwInherit || v == kwInitial || v == "unset" || v == "revert" {
+	if !ok || v == kwInherit || v == kwInitial || v == kwUnset || v == kwRevert {
 		return "", false
 	}
 	return v, true

@@ -126,7 +126,7 @@ func (r *varResolver) substitute(name, raw string) (string, bool) {
 	switch raw {
 	case kwInitial: // invalid: the property becomes unset
 		return "", false
-	case kwInherit, "unset", "revert":
+	case kwInherit, kwUnset, kwRevert:
 		return r.parent.lookup(name)
 	default:
 		return css.Substitute(raw, r.resolve)
