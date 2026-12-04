@@ -85,9 +85,17 @@ var displayNames = [...]string{
 
 func (d Display) String() string { return displayNames[d] }
 
-// Table columns generate no boxes here.
+// The other display values lay out like one the layout implements: the
+// vendor flexbox values (including the 2009 box, see Style.Legacy) as flex,
+// grid and the like as block, and table columns, which generate no boxes
+// here, as none.
 var displayKeywords = newKeywordTable(displayNames[:], map[string]Display{
-	"table-column": displayNone, "table-column-group": displayNone,
+	"-webkit-box": displayFlex, "-moz-box": displayFlex, "box": displayFlex,
+	"-ms-flexbox": displayFlex, "-webkit-flex": displayFlex,
+	"-webkit-inline-box": displayInlineFlex, "-moz-inline-box": displayInlineFlex,
+	"-ms-inline-flexbox": displayInlineFlex, "-webkit-inline-flex": displayInlineFlex,
+	"grid": displayBlock, "flow-root": displayBlock, "run-in": displayBlock,
+	"inline-grid": displayInlineBlock, "table-column": displayNone, "table-column-group": displayNone,
 })
 
 // Position is a computed position value; the zero value is static.
@@ -264,6 +272,8 @@ var borderStyleNames = [...]string{
 }
 
 func (b BorderStyle) String() string { return borderStyleNames[b] }
+
+var borderStyleKeywords = newKeywordTable[BorderStyle](borderStyleNames[:], nil)
 
 // ListStyle is a computed list-style-type; the zero value is disc.
 type ListStyle uint8
