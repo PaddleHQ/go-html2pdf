@@ -3,6 +3,7 @@ package svg
 import (
 	"strings"
 
+	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 	"github.com/PaddleHQ/go-html2pdf/internal/bidi"
 	"github.com/PaddleHQ/go-html2pdf/internal/dom"
 	"github.com/PaddleHQ/go-html2pdf/internal/font"
@@ -37,7 +38,7 @@ type textSpan struct {
 // firstLength resolves the first entry of a length list attribute.
 func firstLength(n *dom.Node, name string, ref float64, st *style) (float64, bool) {
 	v := strings.TrimSpace(n.Attr(name))
-	if i := strings.IndexAny(v, ", \t\n\r"); i >= 0 {
+	if i := strings.IndexAny(v, ", \t\n\f\r"); i >= 0 {
 		v = v[:i]
 	}
 	l, ok := parseLength(v)
@@ -118,7 +119,7 @@ func collapseSpan(s string, preserve, lastSpace bool) (string, bool) {
 	var b strings.Builder
 	for _, r := range s {
 		switch {
-		case !isTextSpace(r):
+		case !ascii.IsSpaceRune(r):
 			b.WriteRune(r)
 			lastSpace = false
 		case preserve:
@@ -132,10 +133,6 @@ func collapseSpan(s string, preserve, lastSpace bool) (string, bool) {
 	return b.String(), lastSpace
 }
 
-func isTextSpace(r rune) bool {
-	return r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == '\f'
-}
-
 func textWidth(f *font.Face, size float64, s string, spacing float64) float64 {
 	w := 0.0
 	for _, r := range s {
@@ -146,8 +143,8 @@ func textWidth(f *font.Face, size float64, s string, spacing float64) float64 {
 
 // baselineShift returns how far below the requested y the alphabetic
 // baseline lies for a dominant-baseline value.
-func baselineShift(f *font.Face, size float64, baseline int) float64 {
-	switch baseline {
+func baselineShift(f *font.Face, size float64, b baseline) float64 {
+	switch b {
 	case baselineMiddle:
 		return f.XHeight() / 2 * size / 1000
 	case baselineCentral:
@@ -158,6 +155,7 @@ func baselineShift(f *font.Face, size float64, baseline int) float64 {
 		return f.Ascent() * size / 1000
 	case baselineBottom:
 		return -f.Descent() * size / 1000
+	case baselineAlphabetic:
 	}
 	return 0
 }
@@ -192,7 +190,7 @@ type textRun struct {
 type textChunk struct {
 	first, end int // runs[first:end]
 	x0, x1     float64
-	anchor     int
+	anchor     textAnchor
 	rtl        bool // the chunk's paragraph runs right to left
 }
 
@@ -345,10 +343,12 @@ func (l *textLayout) align() {
 				anchor = anchorEnd
 			case anchorEnd:
 				anchor = anchorStart
+			case anchorMiddle:
 			}
 		}
 		shift := 0.0
 		switch anchor {
+		case anchorStart:
 		case anchorMiddle:
 			shift = -(ck.x1 - ck.x0) / 2
 		case anchorEnd:
