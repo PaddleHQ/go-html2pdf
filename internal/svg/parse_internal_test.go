@@ -249,7 +249,7 @@ func TestArcs(t *testing.T) {
 	assert.InDelta(t, 30, last.x, 1e-9, "ellipse arc end x")
 	assert.InDelta(t, 30, last.y, 1e-9, "ellipse arc end y")
 	var b bounds
-	b.addPath(p, identity)
+	b.addPath(p, pdf.Identity)
 	assert.GreaterOrEqual(t, b.x1-b.x0, 40.0, "ellipse arc width")
 	assert.LessOrEqual(t, b.x1-b.x0, 80.0, "ellipse arc width")
 	assert.GreaterOrEqual(t, b.y1-b.y0, 20.0, "ellipse arc height")
@@ -263,7 +263,7 @@ func TestArcHugeRadiusIsChord(t *testing.T) {
 		"M0 0 A1e160 1e160 30 0 0 10 0",
 	} {
 		var b bounds
-		b.addPath(parsePath(d), identity)
+		b.addPath(parsePath(d), pdf.Identity)
 		r := b.rect()
 		assert.InDelta(t, 0, r.x, 1e-6, "%s: x", d)
 		assert.InDelta(t, 10, r.w, 1e-6, "%s: width", d)

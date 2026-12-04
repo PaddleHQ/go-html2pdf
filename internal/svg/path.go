@@ -3,6 +3,7 @@ package svg
 import (
 	"math"
 
+	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 	"github.com/PaddleHQ/go-html2pdf/internal/pdf"
 )
 
@@ -44,7 +45,7 @@ func (p *path) ClosePath() { *p = append(*p, seg{kind: segClose}) }
 
 // quadTo appends a quadratic Bézier from (x0, y0), raised to a cubic.
 func (p *path) quadTo(x0, y0, qx, qy, x, y float64) {
-	p.cubicTo(x0+2.0/3*(qx-x0), y0+2.0/3*(qy-y0), x+2.0/3*(qx-x), y+2.0/3*(qy-y), x, y)
+	p.CurveTo(x0+2.0/3*(qx-x0), y0+2.0/3*(qy-y0), x+2.0/3*(qx-x), y+2.0/3*(qy-y), x, y)
 }
 
 // arcTo appends an SVG elliptical arc from (x0, y0) to (x, y) as cubic
@@ -55,16 +56,16 @@ func (p *path) arcTo(x0, y0, rx, ry, rotation float64, large, sweep bool, x, y f
 	}
 	rx, ry = math.Abs(rx), math.Abs(ry)
 	if rx == 0 || ry == 0 {
-		p.lineTo(x, y)
+		p.LineTo(x, y)
 		return
 	}
 	if !large && arcIsChord(x0, y0, rx, ry, rotation, x, y) {
-		p.lineTo(x, y)
+		p.LineTo(x, y)
 		return
 	}
 	a := centerArc(x0, y0, rx, ry, rotation, large, sweep, x, y)
 	if math.IsNaN(a.delta) || math.IsNaN(a.cx) || math.IsNaN(a.cy) {
-		p.lineTo(x, y)
+		p.LineTo(x, y)
 		return
 	}
 	p.arcCubics(a, x, y)
@@ -149,7 +150,7 @@ func (p *path) arcCubics(a centeredArc, x, y float64) {
 		if i == n-1 {
 			ex, ey = x, y // land exactly on the requested end point
 		}
-		p.cubicTo(ax, ay, bx, by, ex, ey)
+		p.CurveTo(ax, ay, bx, by, ex, ey)
 	}
 }
 
@@ -174,7 +175,7 @@ type pathParser struct {
 // ends the path but everything before it is kept.
 func parsePath(d string) path {
 	pp := pathParser{d: d}
-	for pp.i < len(d) && isSpace(d[pp.i]) {
+	for pp.i < len(d) && ascii.IsSpace(d[pp.i]) {
 		pp.i++
 	}
 	for len(pp.p) < maxPathSegs {
@@ -295,7 +296,7 @@ func (pp *pathParser) nums(n int) bool {
 // reopen starts a new subpath where the previous one was closed.
 func (pp *pathParser) reopen() {
 	if pp.closed {
-		pp.p.moveTo(pp.cx, pp.cy)
+		pp.p.MoveTo(pp.cx, pp.cy)
 		pp.closed = false
 	}
 }
@@ -306,14 +307,14 @@ func (pp *pathParser) move(ox, oy float64) bool {
 	}
 	pp.cx, pp.cy = pp.v[0]+ox, pp.v[1]+oy
 	pp.sx, pp.sy = pp.cx, pp.cy
-	pp.p.moveTo(pp.cx, pp.cy)
+	pp.p.MoveTo(pp.cx, pp.cy)
 	pp.closed = false
 	return true
 }
 
 func (pp *pathParser) closePath() bool {
 	if !pp.closed {
-		pp.p.close()
+		pp.p.ClosePath()
 	}
 	pp.cx, pp.cy = pp.sx, pp.sy
 	pp.closed = true
@@ -326,7 +327,7 @@ func (pp *pathParser) line(ox, oy float64) bool {
 	}
 	pp.reopen()
 	pp.cx, pp.cy = pp.v[0]+ox, pp.v[1]+oy
-	pp.p.lineTo(pp.cx, pp.cy)
+	pp.p.LineTo(pp.cx, pp.cy)
 	return true
 }
 
@@ -336,7 +337,7 @@ func (pp *pathParser) horizontal(ox float64) bool {
 	}
 	pp.reopen()
 	pp.cx = pp.v[0] + ox
-	pp.p.lineTo(pp.cx, pp.cy)
+	pp.p.LineTo(pp.cx, pp.cy)
 	return true
 }
 
@@ -346,7 +347,7 @@ func (pp *pathParser) vertical(oy float64) bool {
 	}
 	pp.reopen()
 	pp.cy = pp.v[0] + oy
-	pp.p.lineTo(pp.cx, pp.cy)
+	pp.p.LineTo(pp.cx, pp.cy)
 	return true
 }
 
@@ -357,7 +358,7 @@ func (pp *pathParser) cubic(ox, oy float64) bool {
 	pp.reopen()
 	v := &pp.v
 	pp.px, pp.py = v[2]+ox, v[3]+oy
-	pp.p.cubicTo(v[0]+ox, v[1]+oy, pp.px, pp.py, v[4]+ox, v[5]+oy)
+	pp.p.CurveTo(v[0]+ox, v[1]+oy, pp.px, pp.py, v[4]+ox, v[5]+oy)
 	pp.cx, pp.cy = v[4]+ox, v[5]+oy
 	return true
 }
@@ -373,7 +374,7 @@ func (pp *pathParser) smoothCubic(ox, oy float64) bool {
 		x1, y1 = 2*pp.cx-pp.px, 2*pp.cy-pp.py
 	}
 	pp.px, pp.py = v[0]+ox, v[1]+oy
-	pp.p.cubicTo(x1, y1, pp.px, pp.py, v[2]+ox, v[3]+oy)
+	pp.p.CurveTo(x1, y1, pp.px, pp.py, v[2]+ox, v[3]+oy)
 	pp.cx, pp.cy = v[2]+ox, v[3]+oy
 	return true
 }
