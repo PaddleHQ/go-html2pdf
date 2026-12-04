@@ -56,19 +56,44 @@ func readDocMeta(doc *dom.Node) docMeta {
 }
 
 // checkMetadataOptions rejects option combinations that cannot produce
-// PDF/A before any document is loaded.
-func (r *run) checkMetadataOptions() error {
-	if r.g.meta.PDFA == PDFANone {
+// PDF/A, for Err.
+func (d *Document) checkMetadataOptions() error {
+	if d.opts.meta.PDFA == PDFANone {
 		return nil
 	}
-	for _, o := range r.d.objects {
+	for _, o := range d.objects {
 		if o.opts.EnableForms {
-			return fmt.Errorf("%w: EnableForms cannot be combined with PDFA "+
-				"(form fields would need unembedded fonts and viewer-generated appearances)", ErrPDFA)
+			return &pdfaOptionError{"EnableForms cannot be combined with PDFA " +
+				"(form fields would need unembedded fonts and viewer-generated appearances)"}
 		}
 	}
 	return nil
 }
+
+// pdfaOptionError is the error of an option combination that PDF/A
+// forbids: an invalid option, and ErrPDFA.
+type pdfaOptionError struct{ msg string }
+
+func (e *pdfaOptionError) Error() string { return ErrPDFA.Error() + ": " + e.msg }
+
+// Is matches ErrPDFA and ErrInvalidOption.
+func (e *pdfaOptionError) Is(target error) bool {
+	return target == ErrPDFA || target == ErrInvalidOption
+}
+
+// innerError presents an error of an internal package without the package's
+// prefix, so that the message names the module once; errors.Is and errors.As
+// still see the error.
+type innerError struct {
+	err    error
+	prefix string
+}
+
+func (e innerError) Error() string { return strings.TrimPrefix(e.err.Error(), e.prefix) }
+func (e innerError) Unwrap() error { return e.err }
+
+// pdfError is err, from internal/pdf, without its "pdf: " prefix.
+func pdfError(err error) error { return innerError{err, "pdf: "} }
 
 // setMetadata fills in the PDF metadata from the options, falling back to
 // what the documents declare: for each field, the first non-TOC object that
@@ -105,7 +130,7 @@ func (r *run) setMetadata() {
 // checkPDFA reports content drawn so far that cannot be written as PDF/A.
 func (r *run) checkPDFA() error {
 	if err := r.pdf.PDFAProblem(); err != nil {
-		return fmt.Errorf("%w: %w; add a font that covers the text with AddFont or @font-face", ErrPDFA, err)
+		return fmt.Errorf("%w: %w; add a font that covers the text with AddFont or @font-face", ErrPDFA, pdfError(err))
 	}
 	return nil
 }

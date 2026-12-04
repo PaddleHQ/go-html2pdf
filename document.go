@@ -144,10 +144,13 @@ func (d *Document) add(kind objectKind, input, html string, hasHTML bool, opts [
 }
 
 // Err reports the invalid options given to New and to the Add methods, each
-// wrapping ErrInvalidOption, and the font files AddFont could not load, or
-// nil. Converting the document fails with the same error before doing any
-// work.
-func (d *Document) Err() error { return errors.Join(d.opts.Err, d.err) }
+// wrapping ErrInvalidOption, including combinations that no content can make
+// valid (PDFA with encryption or EnableForms, a password the cipher cannot
+// encode), and the font files AddFont could not load, or nil. Converting the
+// document fails with the same error before doing any work.
+func (d *Document) Err() error {
+	return errors.Join(d.opts.Err, d.err, d.checkMetadataOptions(), d.checkSecurityOptions())
+}
 
 func objectOpts(opts []PageOption) []TOCObjectOption {
 	out := make([]TOCObjectOption, len(opts))
@@ -547,12 +550,6 @@ func (r *run) setup() error {
 	g := r.g
 	var err error
 	if r.pw, r.ph, err = pageGeometry(g); err != nil {
-		return err
-	}
-	if err := r.checkMetadataOptions(); err != nil {
-		return err
-	}
-	if err := r.checkSecurityOptions(); err != nil {
 		return err
 	}
 	if err := r.setMargins(); err != nil {
