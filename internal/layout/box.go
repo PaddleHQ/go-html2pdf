@@ -161,7 +161,7 @@ func (c *ctx) buildKids(b *Box, env buildEnv) {
 	}
 }
 
-// fixup normalises a box's children: inline boxes containing blocks become
+// fixup normalizes a box's children: inline boxes containing blocks become
 // blocks, stray table parts get an anonymous table, and inline runs next to
 // block-level siblings are wrapped in anonymous blocks.
 func (c *ctx) fixup(b *Box) {
