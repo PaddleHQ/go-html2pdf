@@ -581,8 +581,7 @@ func (c *ctx) placeColumnItem(it *flexItem, px, cy, w, fw float64) float64 {
 	s := c.snap()
 	it.start = len(c.items)
 	it.h = c.layoutBlock(k, px, cy, w, fw)
-	unbreakable := ks.AvoidInside || k.Kind == KImage || k.Kind == KCheck
-	if unbreakable && c.straddles(cy, it.h) {
+	if unbreakable(k) && c.straddles(cy, it.h) {
 		c.restore(s)
 		cy = c.nextPage(cy)
 		it.start = len(c.items)
