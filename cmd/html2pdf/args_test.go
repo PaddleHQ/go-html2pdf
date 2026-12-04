@@ -1,6 +1,7 @@
 package main
 
 import (
+	"log/slog"
 	"strings"
 	"testing"
 
@@ -171,7 +172,7 @@ func TestParseArgsObjects(t *testing.T) {
 		{"toc only", "toc out.pdf", []objSummary{{"toc", "", 0, 0}}, "out.pdf", 0, 0},
 		{"stdin and stdout", "- -", []objSummary{{"page", "-", 0, 0}}, "-", 0, 0},
 		{"cover from stdin", "cover - a.html out.pdf", []objSummary{{"cover", "-", 0, 0}, {"page", "a.html", 0, 0}}, "out.pdf", 0, 0},
-		{"global options", "-s A5 -O Landscape -q a.html out.pdf", []objSummary{{"page", "a.html", 0, 0}}, "out.pdf", 3, 0},
+		{"global options", "-s A5 -O Landscape -q a.html out.pdf", []objSummary{{"page", "a.html", 0, 0}}, "out.pdf", 2, 0},
 		{"short margins", "-T 1 -B 2 -L 3 -R 4 -g -l -d 5 a.html out.pdf", []objSummary{{"page", "a.html", 0, 0}}, "out.pdf", 7, 0},
 		{"page defaults", "--zoom 2 --no-background a.html out.pdf", []objSummary{{"page", "a.html", 0, 0}}, "out.pdf", 0, 2},
 		{
@@ -206,9 +207,9 @@ func TestParseArgsObjects(t *testing.T) {
 		{
 			"extensions", "--timeout 5s --block-private-networks --max-resource-size 1000 --base-url . --font f.ttf a.html out.pdf",
 			[]objSummary{{"page", "a.html", 0, 0}},
-			"out.pdf", 0, 4,
+			"out.pdf", 2, 2,
 		},
-		{"log level", "--log-level warn --title T a.html out.pdf", []objSummary{{"page", "a.html", 0, 0}}, "out.pdf", 2, 0},
+		{"log level", "--log-level warn --title T a.html out.pdf", []objSummary{{"page", "a.html", 0, 0}}, "out.pdf", 1, 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -303,7 +304,7 @@ func TestQuietAndLogLevel(t *testing.T) {
 	} {
 		j, err := parseArgs(strings.Fields(args))
 		require.NoError(t, err)
-		assert.Equal(t, quiet, j.quietWarnings(), "%s: quietWarnings", args)
+		assert.Equal(t, quiet, j.logLevel > slog.LevelWarn, "%s: warnings hidden", args)
 	}
 }
 

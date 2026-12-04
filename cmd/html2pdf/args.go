@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	html2pdf "github.com/PaddleHQ/go-html2pdf"
@@ -43,8 +44,7 @@ type job struct {
 	// version, license, readme, manpage, htmldoc, dump-toc-xsl, stdin-args.
 	action string
 
-	quiet    bool
-	logLevel string
+	logLevel slog.Level // the least severe message printed (--log-level, --quiet)
 	warnings []string
 }
 
@@ -74,7 +74,7 @@ var errNoInput = "you need to specify at least one input file and exactly one ou
 // file, so a file named "toc" can be the output, and an input named "toc"
 // is written "./toc" or "page toc".
 func parseArgs(args []string) (*job, error) {
-	p := &parser{j: &job{}, args: args, last: len(args) - 1}
+	p := &parser{j: &job{logLevel: slog.LevelInfo}, args: args, last: len(args) - 1}
 	for i := 0; i < len(args); i++ {
 		var skip int
 		var stop bool

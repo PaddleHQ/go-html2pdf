@@ -11,6 +11,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"runtime/debug"
 	"strings"
@@ -137,19 +138,13 @@ func (e *env) runStdinArgs(ctx context.Context, args []string) int {
 	return status
 }
 
-// quietWarnings reports whether warnings about ignored flags are hidden.
-func (j *job) quietWarnings() bool {
-	return j.quiet || j.logLevel == logLevelNone || j.logLevel == logLevelError
-}
-
 // convert builds the document and writes the PDF.
 func (e *env) convert(ctx context.Context, j *job) int {
-	if !j.quietWarnings() {
-		for _, w := range j.warnings {
-			emit(e.stderr, "html2pdf: warning: %s\n", w)
-		}
+	log := newLogHandler(e.stderr, j.logLevel)
+	for _, w := range j.warnings {
+		log.print(ctx, slog.LevelWarn, w)
 	}
-	d, err := e.document(j)
+	d, err := e.document(j, log)
 	if err != nil {
 		emit(e.stderr, "html2pdf: %v\n", err)
 		return exitError
@@ -166,9 +161,9 @@ func (e *env) convert(ctx context.Context, j *job) int {
 	return exitOK
 }
 
-// document turns a job into a library document.
-func (e *env) document(j *job) (*html2pdf.Document, error) {
-	d := html2pdf.New(e.options(j)...)
+// document turns a job into a library document that logs through log.
+func (e *env) document(j *job, log *logHandler) (*html2pdf.Document, error) {
+	d := html2pdf.New(e.options(j, log)...)
 	for _, f := range j.fonts {
 		d.AddFont(f)
 	}
@@ -182,9 +177,9 @@ func (e *env) document(j *job) (*html2pdf.Document, error) {
 
 // options lists the library options of a job: the logger, the shared
 // resource cache, then the global and the default page options.
-func (e *env) options(j *job) []html2pdf.Option {
+func (e *env) options(j *job, log *logHandler) []html2pdf.Option {
 	opts := make([]html2pdf.Option, 0, len(j.global)+len(j.defaults)+2)
-	opts = append(opts, html2pdf.Logger(e.stderr))
+	opts = append(opts, html2pdf.Logger(slog.New(log)))
 	if n := j.cacheSize; n > 0 {
 		opts = append(opts, html2pdf.ResourceCache(e.cache(n)))
 	}
@@ -211,7 +206,7 @@ func (e *env) cache(n int64) *html2pdf.Cache {
 // addObject adds a page, cover or toc object to the document.
 func (e *env) addObject(d *html2pdf.Document, o *object) error {
 	if o.kind == kindTOC {
-		oo := make([]html2pdf.ObjectOption, 0, len(o.page)+len(o.toc))
+		oo := make([]html2pdf.TOCObjectOption, 0, len(o.page)+len(o.toc))
 		for _, p := range o.page {
 			oo = append(oo, p)
 		}

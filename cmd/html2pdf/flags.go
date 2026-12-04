@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
@@ -40,11 +41,10 @@ const (
 	helpIgnoredJS      = "Accepted and ignored: JavaScript is not run"
 )
 
-// Values of --log-level that the command itself acts on.
-const (
-	logLevelNone  = "none"
-	logLevelError = "error"
-)
+// logLevels are the values of --log-level.
+var logLevels = map[string]slog.Level{
+	"none": logOff, "error": slog.LevelError, "warn": slog.LevelWarn, "info": slog.LevelInfo,
+}
 
 // scope says where on the command line a flag may appear.
 type scope uint8
@@ -155,31 +155,26 @@ func action(a string) flagSpec {
 	}}
 }
 
-func logLevelF(v []string) (html2pdf.GlobalOption, error) {
-	switch strings.ToLower(v[0]) {
-	case logLevelNone, "error", "warn", "info":
-		return html2pdf.LogLevel(v[0]), nil
-	}
-	return nil, fmt.Errorf("%w none, error, warn, info, got %q", ErrExpectedOneOf, v[0])
-}
-
 func allowOption(s string) html2pdf.PageOption { return html2pdf.Allow(s) }
 
 func bypassProxyOption(s string) html2pdf.PageOption { return html2pdf.BypassProxyFor(s) }
 
-// logLevelFlag is --log-level: a library option that is also remembered by
-// the command, to decide whether warnings are shown.
+// logLevelFlag is --log-level: the least severe message printed on stderr.
 func logLevelFlag() flagSpec {
-	return flagSpec{arity: 1, scope: scopeGlobal, g: logLevelF, fn: func(j *job, _ string, v []string) error {
-		j.logLevel = strings.ToLower(v[0])
+	return flagSpec{arity: 1, scope: scopeGlobal, fn: func(j *job, _ string, v []string) error {
+		l, ok := logLevels[strings.ToLower(v[0])]
+		if !ok {
+			return fmt.Errorf("%w none, error, warn, info, got %q", ErrExpectedOneOf, v[0])
+		}
+		j.logLevel = l
 		return nil
 	}}
 }
 
-// quietFlag is --quiet: a library option that also hides warnings.
+// quietFlag is --quiet, the same as --log-level none.
 func quietFlag() flagSpec {
-	return flagSpec{scope: scopeGlobal, g: G(boolF(html2pdf.Quiet, true)).g, fn: func(j *job, _ string, _ []string) error {
-		j.quiet = true
+	return flagSpec{scope: scopeGlobal, fn: func(j *job, _ string, _ []string) error {
+		j.logLevel = logOff
 		return nil
 	}}
 }
@@ -204,14 +199,29 @@ func cacheSizeFlag() flagSpec {
 	}}
 }
 
-// maxResourceSizeF converts the argument of --max-resource-size.
-func maxResourceSizeF() conv[html2pdf.PageOption] {
-	return conv[html2pdf.PageOption]{1, func(v []string) (html2pdf.PageOption, error) {
+func int64F[O any](f func(int64) O) conv[O] {
+	return conv[O]{1, func(v []string) (O, error) {
 		n, err := strconv.ParseInt(v[0], 10, 64)
 		if err != nil {
-			return nil, fmt.Errorf("%w, got %q", ErrExpectedInteger, v[0])
+			return *new(O), fmt.Errorf("%w, got %q", ErrExpectedInteger, v[0])
 		}
-		return html2pdf.MaxResourceSize(n), nil
+		return f(n), nil
+	}}
+}
+
+// handlingNames are the values of --load-error-handling and
+// --load-media-error-handling.
+var handlingNames = map[string]html2pdf.ErrorHandling{
+	"abort": html2pdf.LoadAbort, "ignore": html2pdf.LoadIgnore, "skip": html2pdf.LoadSkip,
+}
+
+func handlingF(f func(html2pdf.ErrorHandling) html2pdf.PageOption) conv[html2pdf.PageOption] {
+	return conv[html2pdf.PageOption]{1, func(v []string) (html2pdf.PageOption, error) {
+		h, ok := handlingNames[strings.ToLower(v[0])]
+		if !ok {
+			return nil, fmt.Errorf("%w abort, ignore, skip, got %q", ErrExpectedOneOf, v[0])
+		}
+		return f(h), nil
 	}}
 }
 
@@ -239,9 +249,9 @@ func permissionsF(v []string) (html2pdf.GlobalOption, error) {
 func cipherF(v []string) (html2pdf.GlobalOption, error) {
 	switch strings.ToLower(v[0]) {
 	case "aes-256", "aes256":
-		return html2pdf.EncryptionCipher(html2pdf.AES256), nil
+		return html2pdf.EncryptionCipher(html2pdf.CipherAES256), nil
 	case "aes-128", "aes128":
-		return html2pdf.EncryptionCipher(html2pdf.AES128), nil
+		return html2pdf.EncryptionCipher(html2pdf.CipherAES128), nil
 	}
 	return nil, fmt.Errorf("%w, got %q", ErrExpectedCipher, v[0])
 }
@@ -394,12 +404,12 @@ var sections = []section{
 		{
 			"--load-error-handling", "", "<handler>",
 			"How to handle pages that fail to load: abort, ignore or skip (default abort)",
-			P(oneOf(html2pdf.LoadErrorHandling, "abort", "ignore", "skip")),
+			P(handlingF(html2pdf.LoadErrorHandling)),
 		},
 		{
 			"--load-media-error-handling", "", "<handler>",
 			"How to handle media files that fail to load: abort, ignore or skip (default ignore)",
-			P(oneOf(html2pdf.LoadMediaErrorHandling, "abort", "ignore", "skip")),
+			P(handlingF(html2pdf.LoadMediaErrorHandling)),
 		},
 		{
 			"--disable-local-file-access", "", "",
@@ -423,7 +433,7 @@ var sections = []section{
 			P(boolF(html2pdf.ExcludeFromOutline, false)),
 		},
 		{"--page-offset", "", "<offset>", "Set the starting page number (default 0)", P(intF(html2pdf.PageOffset))},
-		{"--password", "", argPassword, "HTTP authentication password", P(strF(html2pdf.Password))},
+		{"--password", "", argPassword, "HTTP authentication password", P(strF(html2pdf.HTTPPassword))},
 		{"--disable-plugins", "", "", "Accepted and ignored: there are no plugins", ignoredP(0)},
 		{"--enable-plugins", "", "", "Accepted and ignored: there are no plugins", ignoredP(0)},
 		{"--post", "", argNameValue, "Add an additional post field (repeatable)", P(pairF(html2pdf.Post))},
@@ -478,7 +488,7 @@ var sections = []section{
 			"Specify a user style sheet to load with every page",
 			P(strF(html2pdf.UserStyleSheet)),
 		},
-		{"--username", "", "<username>", "HTTP authentication username", P(strF(html2pdf.Username))},
+		{"--username", "", "<username>", "HTTP authentication username", P(strF(html2pdf.HTTPUsername))},
 		{"--viewport-size", "", "<WxH>", "Set the viewport size, for pages that depend on it", P(strF(html2pdf.ViewportSize))},
 		{"--window-status", "", "<windowStatus>", helpIgnoredJS, ignoredP(1)},
 		{"--zoom", "", "<float>", "Use this zoom factor (default 1)", P(floatF(html2pdf.Zoom))},
@@ -545,12 +555,12 @@ var sections = []section{
 		{
 			"--block-private-networks", "", "",
 			"Refuse HTTP connections to loopback, private and link-local addresses",
-			P(boolF(html2pdf.BlockPrivateNetworks, true)),
+			G(boolF(html2pdf.BlockPrivateNetworks, true)),
 		},
 		{
 			"--max-resource-size", "", "<bytes>",
 			"Largest document or resource that is read (default 268435456)",
-			P(maxResourceSizeF()),
+			G(int64F(html2pdf.MaxResourceSize)),
 		},
 		{
 			"--cache-size", "", "<bytes>",
