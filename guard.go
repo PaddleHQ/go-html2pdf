@@ -14,17 +14,85 @@ import (
 	"time"
 )
 
+// blockedPrefixes are the address blocks BlockPrivateNetworks refuses: those
+// of the IANA IPv4 and IPv6 special-purpose address registries that are not
+// globally reachable (conservatively, the whole of 192.0.0.0/24 and
+// 2001::/23), multicast, and the reserved 240.0.0.0/4 with the broadcast
+// address. IPv6 blocks that embed an IPv4 address are judged by that address
+// instead (embeddedIPv4).
+var blockedPrefixes = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),       // "this network"
+	netip.MustParsePrefix("10.0.0.0/8"),      // private
+	netip.MustParsePrefix("100.64.0.0/10"),   // shared address space (carrier-grade NAT)
+	netip.MustParsePrefix("127.0.0.0/8"),     // loopback
+	netip.MustParsePrefix("169.254.0.0/16"),  // link-local, cloud metadata services
+	netip.MustParsePrefix("172.16.0.0/12"),   // private
+	netip.MustParsePrefix("192.0.0.0/24"),    // IETF protocol assignments
+	netip.MustParsePrefix("192.0.2.0/24"),    // documentation
+	netip.MustParsePrefix("192.88.99.0/24"),  // deprecated 6to4 relay anycast
+	netip.MustParsePrefix("192.168.0.0/16"),  // private
+	netip.MustParsePrefix("198.18.0.0/15"),   // benchmarking
+	netip.MustParsePrefix("198.51.100.0/24"), // documentation
+	netip.MustParsePrefix("203.0.113.0/24"),  // documentation
+	netip.MustParsePrefix("224.0.0.0/4"),     // multicast
+	netip.MustParsePrefix("240.0.0.0/4"),     // reserved, and 255.255.255.255
+	netip.MustParsePrefix("64:ff9b:1::/48"),  // local-use IPv4/IPv6 translation
+	netip.MustParsePrefix("100::/64"),        // discard-only
+	netip.MustParsePrefix("2001::/23"),       // IETF protocol assignments, Teredo included
+	netip.MustParsePrefix("2001:db8::/32"),   // documentation
+	netip.MustParsePrefix("3fff::/20"),       // documentation
+	netip.MustParsePrefix("5f00::/16"),       // segment routing
+	netip.MustParsePrefix("fc00::/7"),        // unique local
+	netip.MustParsePrefix("fe80::/10"),       // link-local
+	netip.MustParsePrefix("fec0::/10"),       // deprecated site-local
+	netip.MustParsePrefix("ff00::/8"),        // multicast
+}
+
+// The IPv6 blocks that embed an IPv4 address: in their last 32 bits, or in
+// the 32 bits after the first 16 for 6to4.
 var (
-	thisNetwork = netip.MustParsePrefix("0.0.0.0/8")
-	sharedSpace = netip.MustParsePrefix("100.64.0.0/10") // carrier-grade NAT
+	embedsLast32 = []netip.Prefix{
+		netip.MustParsePrefix("::/96"),           // IPv4-compatible, :: and ::1 included
+		netip.MustParsePrefix("::ffff:0:0/96"),   // IPv4-mapped
+		netip.MustParsePrefix("::ffff:0:0:0/96"), // IPv4-translated
+		netip.MustParsePrefix("64:ff9b::/96"),    // NAT64
+	}
+	sixToFour = netip.MustParsePrefix("2002::/16")
 )
 
 // isPrivateAddr reports whether a is an address BlockPrivateNetworks refuses.
 func isPrivateAddr(a netip.Addr) bool {
-	a = a.Unmap()
-	return !a.IsValid() || a.IsLoopback() || a.IsPrivate() || a.IsUnspecified() ||
-		a.IsLinkLocalUnicast() || a.IsLinkLocalMulticast() || a.IsInterfaceLocalMulticast() ||
-		thisNetwork.Contains(a) || sharedSpace.Contains(a)
+	a = a.WithZone("") // a Prefix contains no zoned address
+	if v4, ok := embeddedIPv4(a); ok {
+		a = v4
+	}
+	if !a.IsValid() {
+		return true
+	}
+	for _, p := range blockedPrefixes {
+		if p.Contains(a) {
+			return true
+		}
+	}
+	return false
+}
+
+// embeddedIPv4 returns the IPv4 address that an IPv6 address of a block
+// embedding one carries, which is where a connection to it ends up.
+func embeddedIPv4(a netip.Addr) (netip.Addr, bool) {
+	if !a.Is6() {
+		return a, false
+	}
+	b := a.As16()
+	for _, p := range embedsLast32 {
+		if p.Contains(a) {
+			return netip.AddrFrom4([4]byte(b[12:])), true
+		}
+	}
+	if sixToFour.Contains(a) {
+		return netip.AddrFrom4([4]byte(b[2:6])), true
+	}
+	return a, false
 }
 
 func blockedError(ip netip.Addr, host string) error {
