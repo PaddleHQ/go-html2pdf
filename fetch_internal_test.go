@@ -243,8 +243,10 @@ func TestMaxResourceSize(t *testing.T) {
 		assert.NoError(t, loadErr(MaxResourceSize(int64(len(body))))(in), "%s at the limit", in)
 		assert.NoError(t, loadErr()(in), "%s with the default limit", in)
 	}
-	_, err := readLimited(strings.NewReader("abcd"), 3)
-	assert.ErrorIs(t, err, ErrResourceTooLarge, "readLimited")
+	l, err := newLoader(t.Context(), &globalOptions{MaxResourceSize: 3}, &pageOptions{}, nil)
+	require.NoError(t, err)
+	_, err = l.read(strings.NewReader("abcd"))
+	assert.ErrorIs(t, err, ErrResourceTooLarge, "read")
 }
 
 func pngData(t *testing.T) []byte {
@@ -357,4 +359,38 @@ func TestBlockPrivateNetworksProxyCalledOnce(t *testing.T) {
 		require.NoError(t, err)
 	}
 	assert.Equal(t, int32(4), calls.Load(), "Proxy calls")
+}
+
+// The bytes fetched for a whole conversion, across its objects and their
+// resources, are bounded by MaxTotalResourceSize.
+func TestMaxTotalResourceSize(t *testing.T) {
+	css := "/*" + strings.Repeat("x", 996) + "*/" // 1000 bytes
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, ".css") {
+			_, _ = fmt.Fprint(w, css)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = fmt.Fprint(w, `<link rel="stylesheet" href="a.css"><link rel="stylesheet" href="b.css"><p>x</p>`)
+	}))
+	defer srv.Close()
+	page := len(`<link rel="stylesheet" href="a.css"><link rel="stylesheet" href="b.css"><p>x</p>`)
+	one := int64(page + 2*len(css))
+
+	convert := func(limit int64, pages int) error {
+		d := New(MaxTotalResourceSize(limit))
+		for i := range pages {
+			d.AddPage(fmt.Sprintf("%s/p%d.html", srv.URL, i))
+		}
+		_, err := d.Bytes()
+		return err
+	}
+	require.NoError(t, convert(one, 1), "at the limit")
+	err := convert(one-1, 1)
+	require.ErrorIs(t, err, ErrLimitExceeded, "one byte over, in a style sheet")
+	assert.Equal(t, 1, strings.Count(err.Error(), "html2pdf:"), "prefixed once: %v", err)
+	require.NoError(t, convert(2*one, 2), "two pages at the limit")
+	assert.ErrorIs(t, convert(2*one-1, 2), ErrLimitExceeded, "two pages, one byte over")
+	assert.ErrorIs(t, convert(int64(page)-1, 1), ErrLimitExceeded, "the page itself over")
+	assert.NoError(t, convert(0, 3), "default limit")
 }

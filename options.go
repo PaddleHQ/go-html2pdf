@@ -114,10 +114,11 @@ type globalOptions struct {
 	PanicHook func(stage string)
 
 	// Resource limits; zero means the default.
-	MaxPages            int64
-	MaxBoxes            int64
-	MaxImagePixels      int64
-	MaxTotalImagePixels int64
+	MaxPages             int64
+	MaxBoxes             int64
+	MaxImagePixels       int64
+	MaxTotalImagePixels  int64
+	MaxTotalResourceSize int64
 
 	Err error // the invalid options given, joined
 }
@@ -846,10 +847,11 @@ func XSLStyleSheet(path string) TOCOption { return func(t *tocOptions) { t.XSLSt
 
 // Default resource limits.
 const (
-	DefaultMaxPages            = 10_000
-	DefaultMaxBoxes            = 2_000_000
-	DefaultMaxImagePixels      = pdf.DefaultMaxImagePixels
-	DefaultMaxTotalImagePixels = 1_000_000_000
+	DefaultMaxPages             = 10_000
+	DefaultMaxBoxes             = 2_000_000
+	DefaultMaxImagePixels       = pdf.DefaultMaxImagePixels
+	DefaultMaxTotalImagePixels  = 1_000_000_000
+	DefaultMaxTotalResourceSize = 1 << 30
 )
 
 // limitOptions are the limits in force in a conversion.
@@ -897,4 +899,12 @@ func MaxImagePixels(n int64) GlobalOption {
 func MaxTotalImagePixels(n int64) GlobalOption {
 	err := checkNotNegative(float64(n))
 	return func(g *globalOptions) { g.MaxTotalImagePixels = n; g.fail("MaxTotalImagePixels", err) }
+}
+
+// MaxTotalResourceSize limits the bytes read for all the documents and
+// resources of the conversion, from the network and from files (default
+// DefaultMaxTotalResourceSize, 1 GiB), on top of MaxResourceSize for each.
+func MaxTotalResourceSize(n int64) GlobalOption {
+	err := checkNotNegative(float64(n))
+	return func(g *globalOptions) { g.MaxTotalResourceSize = n; g.fail("MaxTotalResourceSize", err) }
 }
