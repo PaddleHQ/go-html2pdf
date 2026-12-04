@@ -93,3 +93,21 @@ func TestAbsoluteUnitPx(t *testing.T) {
 		assert.False(t, ok, unit)
 	}
 }
+
+func TestScanString(t *testing.T) {
+	for _, tc := range []struct {
+		in, want string
+		next     int
+	}{
+		{`"abc" x`, "abc", 5},
+		{`'a\'b'`, "a'b", 6},
+		{`"\2022  x"`, "\u2022 x", 10},
+		{`"\0"`, "\ufffd", 4},
+		{"\"line\ncut\"", "line", 5},
+		{`"open`, "open", 5},
+	} {
+		got, next := css.ScanString(tc.in, 0)
+		assert.Equal(t, tc.want, got, "ScanString(%q)", tc.in)
+		assert.Equal(t, tc.next, next, "ScanString(%q) next", tc.in)
+	}
+}
