@@ -350,7 +350,7 @@ func TestBlockNesting(t *testing.T) {
 		got = append(got, fmtDecls(r.decls))
 	}
 	assert.Equal(t, []string{"color:red; x:(})", "color:blue", "color:green"}, got)
-	assert.Equal(t, "color:red; x:(})", fmtDecls(ParseInline("x:(}); color:red", "")))
+	assert.Equal(t, "color:red; x:(})", fmtDecls(ParseDeclarations("x:(}); color:red", "")))
 }
 
 func TestImports(t *testing.T) {
