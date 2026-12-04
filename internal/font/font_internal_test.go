@@ -737,3 +737,12 @@ func boldWeight(bold bool) int {
 	}
 	return 400
 }
+
+// buildSFNT serializes tables into a TrueType sfnt.
+func buildSFNT(tables map[string][]byte) []byte {
+	list := make([]sfntTable, 0, len(tables))
+	for tag, data := range tables {
+		list = append(list, sfntTable{tag, data})
+	}
+	return assembleSFNT(0x00010000, list)
+}
