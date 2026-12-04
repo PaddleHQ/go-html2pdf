@@ -186,6 +186,7 @@ func (c *ctx) computeStyleEnv(decl *css.Computed, p *Style, pv *varEnv) (*Style,
 	sc.table()
 	sc.paging()
 	sc.misc()
+	sc.wideKeywords()
 	blockify(s)
 	if s.Display == displayTableCell {
 		s.Margin = [4]Length{}
@@ -244,34 +245,86 @@ type wideProp struct {
 }
 
 // wideProps lists the properties that inherit and initial copy.
-var wideProps = map[string]wideProp{
-	"font-size":        {true, func(d, s *Style) { d.FontSize = s.FontSize }},
-	"display":          {false, func(d, s *Style) { d.Display = s.Display }},
-	"position":         {false, func(d, s *Style) { d.Position = s.Position }},
-	"float":            {false, func(d, s *Style) { d.Float = s.Float }},
-	"clear":            {false, func(d, s *Style) { d.Clear = s.Clear }},
-	"visibility":       {true, func(d, s *Style) { d.Visibility = s.Visibility }},
-	"text-align":       {true, func(d, s *Style) { d.TextAlign, d.WebkitAlign = s.TextAlign, s.WebkitAlign }},
-	"white-space":      {true, func(d, s *Style) { d.WhiteSpace = s.WhiteSpace }},
-	"text-transform":   {true, func(d, s *Style) { d.TextTransform = s.TextTransform }},
-	"list-style-type":  {true, func(d, s *Style) { d.ListType = s.ListType }},
-	"direction":        {true, func(d, s *Style) { d.RTL = s.RTL }},
-	"color":            {true, func(d, s *Style) { d.Color = s.Color }},
-	"opacity":          {false, func(d, s *Style) { d.Opacity = s.Opacity }},
-	"background-color": {false, func(d, s *Style) { d.BgColor = s.BgColor }},
-	"font-family":      {true, func(d, s *Style) { d.Family = s.Family }},
-	"font-weight":      {true, func(d, s *Style) { d.Weight = s.Weight }},
-	"font-style":       {true, func(d, s *Style) { d.Italic = s.Italic }},
-	"line-height":      {true, func(d, s *Style) { d.LH = s.LH }},
-	"letter-spacing":   {true, func(d, s *Style) { d.LetterSp = s.LetterSp }},
-	"word-spacing":     {true, func(d, s *Style) { d.WordSp = s.WordSp }},
-	"text-indent":      {true, func(d, s *Style) { d.TextIndent = s.TextIndent }},
-	"word-wrap":        {true, func(d, s *Style) { d.BreakWord = s.BreakWord }},
-	"overflow-wrap":    {true, func(d, s *Style) { d.BreakWord = s.BreakWord }},
-	"word-break":       {true, func(d, s *Style) { d.BreakWord = s.BreakWord }},
-	"text-rendering":   {true, func(d, s *Style) { d.TextRendering = s.TextRendering }},
-	"font-kerning":     {true, func(d, s *Style) { d.FontKerning = s.FontKerning }},
-	"vertical-align":   {false, func(d, s *Style) { d.VAlign, d.VAlignLen = s.VAlign, s.VAlignLen }},
+var wideProps = boxWideProps(map[string]wideProp{
+	"font-size":           {true, func(d, s *Style) { d.FontSize = s.FontSize }},
+	"display":             {false, func(d, s *Style) { d.Display = s.Display }},
+	"position":            {false, func(d, s *Style) { d.Position = s.Position }},
+	"float":               {false, func(d, s *Style) { d.Float = s.Float }},
+	"clear":               {false, func(d, s *Style) { d.Clear = s.Clear }},
+	"visibility":          {true, func(d, s *Style) { d.Visibility = s.Visibility }},
+	"text-align":          {true, func(d, s *Style) { d.TextAlign, d.WebkitAlign = s.TextAlign, s.WebkitAlign }},
+	"white-space":         {true, func(d, s *Style) { d.WhiteSpace = s.WhiteSpace }},
+	"text-transform":      {true, func(d, s *Style) { d.TextTransform = s.TextTransform }},
+	"list-style-type":     {true, func(d, s *Style) { d.ListType = s.ListType }},
+	"direction":           {true, func(d, s *Style) { d.RTL = s.RTL }},
+	"color":               {true, func(d, s *Style) { d.Color = s.Color }},
+	"background-color":    {false, func(d, s *Style) { d.BgColor = s.BgColor }},
+	"font-family":         {true, func(d, s *Style) { d.Family = s.Family }},
+	"font-weight":         {true, func(d, s *Style) { d.Weight = s.Weight }},
+	"font-style":          {true, func(d, s *Style) { d.Italic = s.Italic }},
+	"line-height":         {true, func(d, s *Style) { d.LH = s.LH }},
+	"letter-spacing":      {true, func(d, s *Style) { d.LetterSp = s.LetterSp }},
+	"word-spacing":        {true, func(d, s *Style) { d.WordSp = s.WordSp }},
+	"text-indent":         {true, func(d, s *Style) { d.TextIndent = s.TextIndent }},
+	"word-wrap":           {true, func(d, s *Style) { d.BreakWord = s.BreakWord }},
+	"overflow-wrap":       {true, func(d, s *Style) { d.BreakWord = s.BreakWord }},
+	"word-break":          {true, func(d, s *Style) { d.BreakWord = s.BreakWord }},
+	"text-rendering":      {true, func(d, s *Style) { d.TextRendering = s.TextRendering }},
+	"font-kerning":        {true, func(d, s *Style) { d.FontKerning = s.FontKerning }},
+	"vertical-align":      {false, func(d, s *Style) { d.VAlign, d.VAlignLen = s.VAlign, s.VAlignLen }},
+	"background-image":    {false, func(d, s *Style) { d.BgImage = s.BgImage }},
+	"background-repeat":   {false, func(d, s *Style) { d.BgRepeat = s.BgRepeat }},
+	"background-position": {false, func(d, s *Style) { d.BgPos = s.BgPos }},
+	"background-size":     {false, func(d, s *Style) { d.BgSize = s.BgSize }},
+	"width":               {false, func(d, s *Style) { d.W = s.W }},
+	"height":              {false, func(d, s *Style) { d.H = s.H }},
+	"min-width":           {false, func(d, s *Style) { d.MinW = s.MinW }},
+	"min-height":          {false, func(d, s *Style) { d.MinH = s.MinH }},
+	"max-width":           {false, func(d, s *Style) { d.MaxW = s.MaxW }},
+	"max-height":          {false, func(d, s *Style) { d.MaxH = s.MaxH }},
+	"top":                 {false, func(d, s *Style) { d.Top = s.Top }},
+	"right":               {false, func(d, s *Style) { d.Right = s.Right }},
+	"bottom":              {false, func(d, s *Style) { d.Bottom = s.Bottom }},
+	"left":                {false, func(d, s *Style) { d.Left = s.Left }},
+	"box-sizing":          {false, func(d, s *Style) { d.BorderBox = s.BorderBox }},
+	"border-collapse":     {true, func(d, s *Style) { d.Collapse = s.Collapse }},
+	"border-spacing":      {true, func(d, s *Style) { d.Spacing = s.Spacing }},
+	"page-break-before":   {false, func(d, s *Style) { d.BreakBefore = s.BreakBefore }},
+	"page-break-after":    {false, func(d, s *Style) { d.BreakAfter = s.BreakAfter }},
+	"page-break-inside":   {false, func(d, s *Style) { d.AvoidInside = s.AvoidInside }},
+	"overflow-x":          {false, func(d, s *Style) { d.Clip = s.Clip }},
+	"overflow-y":          {false, func(d, s *Style) { d.Clip = s.Clip }},
+	"content":             {false, func(d, s *Style) { d.Content = s.Content }},
+	"z-index":             {false, func(d, s *Style) { d.Z, d.ZSet = s.Z, s.ZSet }},
+	"text-overflow":       {false, func(d, s *Style) { d.Ellipsis = s.Ellipsis }},
+	"flex-direction":      {false, func(d, s *Style) { d.FlexDir = s.FlexDir }},
+	"flex-wrap":           {false, func(d, s *Style) { d.FlexWrap = s.FlexWrap }},
+	"justify-content":     {false, func(d, s *Style) { d.Justify = s.Justify }},
+	"align-items":         {false, func(d, s *Style) { d.AlignItems = s.AlignItems }},
+	"align-self":          {false, func(d, s *Style) { d.AlignSelf = s.AlignSelf }},
+	"flex-grow":           {false, func(d, s *Style) { d.Grow = s.Grow }},
+	"flex-shrink":         {false, func(d, s *Style) { d.Shrink = s.Shrink }},
+	"flex-basis":          {false, func(d, s *Style) { d.Basis = s.Basis }},
+	"order":               {false, func(d, s *Style) { d.Order = s.Order }},
+	"row-gap":             {false, func(d, s *Style) { d.Gap[0] = s.Gap[0] }},
+	"column-gap":          {false, func(d, s *Style) { d.Gap[1] = s.Gap[1] }},
+})
+
+// boxWideProps adds the per-side and per-corner properties to m.
+func boxWideProps(m map[string]wideProp) map[string]wideProp {
+	for i, side := range css.Sides {
+		m["margin-"+side] = wideProp{false, func(d, s *Style) { d.Margin[i] = s.Margin[i] }}
+		m["padding-"+side] = wideProp{false, func(d, s *Style) { d.Padding[i] = s.Padding[i] }}
+		m["border-"+side+"-width"] = wideProp{false, func(d, s *Style) { d.BorderW[i] = s.BorderW[i] }}
+		m["border-"+side+"-style"] = wideProp{false, func(d, s *Style) { d.BorderS[i] = s.BorderS[i] }}
+		m["border-"+side+"-color"] = wideProp{false, func(d, s *Style) {
+			d.BorderC[i], d.borderCSet[i] = s.BorderC[i], s.borderCSet[i]
+		}}
+	}
+	for i, name := range css.RadiusLonghands {
+		m[name] = wideProp{false, func(d, s *Style) { d.Radius[i] = s.Radius[i] }}
+	}
+	return m
 }
 
 // initialValues holds the initial value of every property.
@@ -281,7 +334,10 @@ var initialValues = initialStyle(rootStyle())
 // as undeclared. initialStyle already gives an inherited property the
 // parent's value and any other its initial value, so only inherit on a
 // property that is not inherited and initial on one that is copy fields.
-// revert is taken as unset: author styles cannot see the UA's.
+// revert is taken as unset: author styles cannot see the UA's. It runs
+// before the declarations are read, for the values they depend on (em,
+// currentColor), and again after, over defaults derived from other
+// properties (a border's width from its style, its color from color).
 func (sc *styleComputer) wideKeywords() {
 	if sc.decl == nil {
 		return
