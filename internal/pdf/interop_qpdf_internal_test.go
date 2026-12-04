@@ -19,9 +19,7 @@ func qpdfTool(t *testing.T) string {
 	t.Helper()
 	path, err := exec.LookPath("qpdf")
 	if err != nil {
-		if os.Getenv(requireInteropEnv) == "1" {
-			t.Fatalf("qpdf is not installed but %s=1", requireInteropEnv)
-		}
+		require.NotEqual(t, "1", os.Getenv(requireInteropEnv), "qpdf is not installed but %s=1", requireInteropEnv)
 		t.Skip("qpdf not installed")
 	}
 	return path
