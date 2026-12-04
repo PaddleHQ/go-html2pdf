@@ -107,7 +107,7 @@ func TestUnloadedFace(t *testing.T) {
 	assert.InDelta(t, unloaded.descent, f.Descent(), 1e-9)
 	assert.InDelta(t, unloadedAdvance, f.GlyphAdvance(1), 1e-9)
 	assert.Equal(t, unloaded.bbox, f.BBox())
-	require.ErrorIs(t, f.src.err, ErrNoTrueTypeData)
+	require.ErrorIs(t, f.src.err, errNoTrueTypeData)
 }
 
 func TestWinAnsi(t *testing.T) {
