@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"log/slog"
 	"net/http"
 	"os"
@@ -33,12 +34,39 @@ const (
 )
 
 func main() {
-	// Ctrl-C or a kill cancels the conversion, so WriteFileContext removes
-	// its temporary file instead of leaving it behind.
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, caught := interruptContext()
 	status := run(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
-	stop()
+	if sig := caught(); sig != nil {
+		reraise(sig)
+	}
 	os.Exit(status)
+}
+
+// signalError is the cause of a context canceled by a signal.
+type signalError struct{ sig os.Signal }
+
+func (c signalError) Error() string { return "interrupted by " + c.sig.String() }
+
+// interruptContext returns a context that Ctrl-C or SIGTERM cancels, so that
+// the conversion stops and WriteFileContext removes its temporary file, and
+// a function that reports the signal, or nil. After the first signal the
+// signals have their default effect again, so a second one kills the
+// process at once.
+func interruptContext() (ctx context.Context, caught func() os.Signal) {
+	ctx, cancel := context.WithCancelCause(context.Background())
+	sigs := make(chan os.Signal, 1)
+	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM)
+	go func() { // lives as long as the process, waiting for a signal
+		sig := <-sigs
+		signal.Stop(sigs)
+		cancel(signalError{sig})
+	}()
+	return ctx, func() os.Signal {
+		if c, ok := errors.AsType[signalError](context.Cause(ctx)); ok {
+			return c.sig
+		}
+		return nil
+	}
 }
 
 // env is what a command line is run against.
@@ -115,38 +143,93 @@ func (e *env) runStdinArgs(ctx context.Context, args []string) int {
 		}
 	}
 	status := exitOK
-	sc := bufio.NewScanner(e.stdin)
-	sc.Buffer(nil, 16<<20)
-	// Lines are read before any conversion so that an input of "-" cannot
-	// race the scanner; stdin is consumed for arguments only.
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		if line == "" {
-			continue
-		}
-		words, err := splitLine(line)
-		if err != nil {
-			emit(e.stderr, "html2pdf: %v: %s\n", err, line)
-			status = max(status, exitUsageError)
-			continue
-		}
-		jargs := append(append([]string(nil), base...), words...)
-		j, err := parseArgs(jargs)
-		if err == nil && j.action != "" {
-			err = usagef("%s cannot be used in arguments read from stdin", jargs[len(base)])
-		}
-		if err != nil {
-			emit(e.stderr, "html2pdf: %v\n", err)
-			status = max(status, exitUsageError)
-			continue
-		}
-		status = max(status, e.convert(ctx, j))
+	lines, readErr := scanLines(ctx, e.stdin)
+	for line := range lines {
+		status = max(status, e.runLine(ctx, base, line))
 	}
-	if err := sc.Err(); err != nil {
+	if err := readErr(); err != nil {
 		emit(e.stderr, "html2pdf: reading arguments: %v\n", err)
 		status = max(status, exitError)
 	}
 	return status
+}
+
+// runLine converts the command line base followed by the words of line, a
+// line of --read-args-from-stdin, and returns its exit status.
+func (e *env) runLine(ctx context.Context, base []string, line string) int {
+	line = strings.TrimSpace(line)
+	if line == "" {
+		return exitOK
+	}
+	words, err := splitLine(line)
+	if err != nil {
+		emit(e.stderr, "html2pdf: %v: %s\n", err, line)
+		return exitUsageError
+	}
+	jargs := append(append([]string(nil), base...), words...)
+	j, err := parseArgs(jargs)
+	if err == nil && j.action != "" {
+		err = usagef("%s cannot be used in arguments read from stdin", jargs[len(base)])
+	}
+	if err == nil && readsStdin(j) {
+		err = usagef("- cannot be used as an input with --read-args-from-stdin: stdin holds the arguments")
+	}
+	if err != nil {
+		emit(e.stderr, "html2pdf: %v\n", err)
+		return exitUsageError
+	}
+	return e.convert(ctx, j)
+}
+
+// readsStdin reports whether a job has an input of "-".
+func readsStdin(j *job) bool {
+	for _, o := range j.objects {
+		if o.input == "-" {
+			return true
+		}
+	}
+	return false
+}
+
+// scanLines yields the lines of r until it ends or ctx is done, and returns
+// a function that reports, once the lines are consumed, why they ended
+// early: a read error or ctx's error. The reading goroutine blocks on r and
+// cannot be stopped; it ends with r, or with the process.
+func scanLines(ctx context.Context, r io.Reader) (lines iter.Seq[string], stopped func() error) {
+	ch := make(chan string)
+	var readErr error
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		sc := bufio.NewScanner(r)
+		sc.Buffer(nil, 16<<20)
+		for sc.Scan() {
+			select {
+			case ch <- sc.Text():
+			case <-ctx.Done():
+				return
+			}
+		}
+		readErr = sc.Err()
+	}()
+	var err error
+	lines = func(yield func(string) bool) {
+		for {
+			select {
+			case <-ctx.Done():
+				err = ctx.Err()
+				return
+			case <-done:
+				err = readErr
+				return
+			case line := <-ch:
+				if !yield(line) {
+					return
+				}
+			}
+		}
+	}
+	return lines, func() error { return err }
 }
 
 // convert builds the document and writes the PDF.
@@ -155,7 +238,7 @@ func (e *env) convert(ctx context.Context, j *job) int {
 	for _, w := range j.warnings {
 		log.print(ctx, slog.LevelWarn, w)
 	}
-	d, err := e.document(j, log)
+	d, err := e.document(ctx, j, log)
 	if err != nil {
 		return e.failure(err)
 	}
@@ -211,13 +294,13 @@ func (e *env) failure(err error) int {
 func errorText(err error) string { return strings.TrimPrefix(err.Error(), "html2pdf: ") }
 
 // document turns a job into a library document that logs through log.
-func (e *env) document(j *job, log *logHandler) (*html2pdf.Document, error) {
+func (e *env) document(ctx context.Context, j *job, log *logHandler) (*html2pdf.Document, error) {
 	d := html2pdf.New(e.options(j, log)...)
 	for _, f := range j.fonts {
 		d.AddFont(f)
 	}
 	for _, o := range j.objects {
-		if err := e.addObject(d, o); err != nil {
+		if err := e.addObject(ctx, d, o); err != nil {
 			return nil, err
 		}
 	}
@@ -253,7 +336,7 @@ func (e *env) cache(n int64) *html2pdf.Cache {
 }
 
 // addObject adds a page, cover or toc object to the document.
-func (e *env) addObject(d *html2pdf.Document, o *object) error {
+func (e *env) addObject(ctx context.Context, d *html2pdf.Document, o *object) error {
 	if o.kind == kindTOC {
 		oo := make([]html2pdf.TOCObjectOption, 0, len(o.page)+len(o.toc))
 		for _, p := range o.page {
@@ -274,7 +357,7 @@ func (e *env) addObject(d *html2pdf.Document, o *object) error {
 		}
 		return nil
 	}
-	html, err := e.readStdin()
+	html, err := e.readStdin(ctx)
 	if err != nil {
 		return err
 	}
@@ -286,11 +369,11 @@ func (e *env) addObject(d *html2pdf.Document, o *object) error {
 	return nil
 }
 
-// readStdin reads the HTML given as input "-". Using it more than once
-// reuses what was read the first time.
-func (e *env) readStdin() (string, error) {
+// readStdin reads the HTML given as input "-", until stdin ends or ctx is
+// done. Using it more than once reuses what was read the first time.
+func (e *env) readStdin(ctx context.Context) (string, error) {
 	if e.stdinHTML == nil {
-		b, err := io.ReadAll(e.stdin)
+		b, err := readAll(ctx, e.stdin)
 		if err != nil {
 			return "", fmt.Errorf("reading stdin: %w", err)
 		}
@@ -298,6 +381,26 @@ func (e *env) readStdin() (string, error) {
 		e.stdinHTML = &s
 	}
 	return *e.stdinHTML, nil
+}
+
+// readAll reads r to the end, or until ctx is done. The reading goroutine
+// blocks on r and cannot be stopped; it ends with r, or with the process.
+func readAll(ctx context.Context, r io.Reader) ([]byte, error) {
+	type result struct {
+		b   []byte
+		err error
+	}
+	ch := make(chan result, 1)
+	go func() {
+		b, err := io.ReadAll(r)
+		ch <- result{b, err}
+	}()
+	select {
+	case res := <-ch:
+		return res.b, res.err
+	case <-ctx.Done():
+		return nil, ctx.Err() //nolint:wrapcheck // readStdin adds the context
+	}
 }
 
 const readmeURL = "https://github.com/PaddleHQ/go-html2pdf#as-a-command"
