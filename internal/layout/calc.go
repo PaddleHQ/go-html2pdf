@@ -332,16 +332,17 @@ func nodeLength(n *mathNode) (Length, bool) {
 	if !n.leaf() {
 		return Length{U: UExpr, expr: n}, true
 	}
-	if math.IsNaN(n.px) || math.IsInf(n.px, 0) || math.IsNaN(n.pct) || math.IsInf(n.pct, 0) {
+	if math.IsNaN(n.px) || math.IsNaN(n.pct) {
 		return Length{}, false
 	}
+	px, pct := clampLength(n.px), clampLength(n.pct)
 	switch {
-	case n.pct == 0:
-		return Length{V: n.px}, true
-	case n.px == 0:
-		return Length{V: n.pct, U: UPct}, true
+	case pct == 0:
+		return Length{V: px}, true
+	case px == 0:
+		return Length{V: pct, U: UPct}, true
 	}
-	return Length{V: n.px, P: float32(n.pct), U: UCalc}, true
+	return Length{V: px, P: float32(pct), U: UCalc}, true
 }
 
 // mathNumber parses a math function as a plain number.
