@@ -374,24 +374,66 @@ func TestTaggedPDFFlag(t *testing.T) {
 	assert.NotContains(t, s, "/StructTreeRoot", "output is tagged without --tagged-pdf")
 }
 
-// TestCanceledLeavesNoFile checks that a conversion stopped by a signal,
-// which cancels run's context, leaves neither the output nor a temporary file.
+// TestCanceledLeavesNoFile checks that a conversion stopped by a signal
+// while the PDF is being written, which cancels run's context, leaves
+// neither the output nor its temporary file.
 func TestCanceledLeavesNoFile(t *testing.T) {
 	dir := workdir(t)
+	big := "<p>" + strings.Repeat("Lorem ipsum dolor sit amet. ", 40) + "</p>"
+	require.NoError(t, os.WriteFile("big.html", []byte(strings.Repeat(big, 300)), 0o644))
 	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	var out, errb bytes.Buffer
-	status := run(ctx, []string{"-q", "a.html", "out.pdf"}, strings.NewReader(""), &out, &errb)
-	assert.Equal(t, exitError, status, "stderr: %s", errb.String())
-	assert.Contains(t, errb.String(), context.Canceled.Error(), "stderr")
+	defer cancel()
+	sawTmp := make(chan bool, 1)
+	stderr := &hookWriter{on: "Printing pages (3/3)", hook: func() {
+		go func() {
+			// Cancel as soon as the temporary file exists.
+			deadline := time.Now().Add(5 * time.Second)
+			for time.Now().Before(deadline) {
+				if m, _ := filepath.Glob(filepath.Join(dir, ".out.pdf.*.tmp")); len(m) > 0 {
+					cancel()
+					sawTmp <- true
+					return
+				}
+			}
+			sawTmp <- false
+		}()
+	}}
+	status := run(ctx, []string{"--no-pdf-compression", "big.html", "out.pdf"}, strings.NewReader(""), io.Discard, stderr)
+	select {
+	case saw := <-sawTmp:
+		require.True(t, saw, "no temporary file was seen")
+	case <-time.After(10 * time.Second):
+		t.Fatalf("no %q on stderr: %s", stderr.on, stderr.String())
+	}
+	assert.Equal(t, exitError, status, "stderr: %s", stderr.String())
+	assert.Contains(t, stderr.String(), "conversion stopped: context canceled", "stderr")
 	entries, err := os.ReadDir(dir)
 	require.NoError(t, err)
 	names := make([]string, 0, len(entries))
 	for _, e := range entries {
 		names = append(names, e.Name())
 	}
-	assert.ElementsMatch(t, []string{"a.html", "b.html"}, names, "files left in the directory")
+	assert.ElementsMatch(t, []string{"a.html", "b.html", "big.html"}, names, "files left in the directory")
 }
+
+// hookWriter collects what is written to it and calls hook, once, when on
+// is written.
+type hookWriter struct {
+	buf  bytes.Buffer
+	on   string
+	hook func()
+	done bool
+}
+
+func (w *hookWriter) Write(p []byte) (int, error) {
+	if !w.done && bytes.Contains(p, []byte(w.on)) {
+		w.done = true
+		w.hook()
+	}
+	return w.buf.Write(p) //nolint:wrapcheck // a bytes.Buffer fails only by panicking
+}
+
+func (w *hookWriter) String() string { return w.buf.String() }
 
 // TestLibraryOnlyOptions checks that the flags of options wkhtmltopdf does
 // not have reach the PDF.
