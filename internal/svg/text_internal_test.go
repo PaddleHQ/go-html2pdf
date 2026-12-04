@@ -77,3 +77,11 @@ func TestFontWeightIsRelative(t *testing.T) {
 	}
 	assert.Equal(t, want, got)
 }
+
+func TestTextWithOverflowingGeometryIsDropped(t *testing.T) {
+	im := mustParse(t, `<svg width="200" height="50">`+
+		`<text x="1e308" font-size="1e308" letter-spacing="1e308">ab</text><text y="10">ok</text></svg>`)
+	got := textLeaves(im)
+	require.Len(t, got, 1, "only the finite run")
+	assert.Equal(t, "ok", got[0].text)
+}
