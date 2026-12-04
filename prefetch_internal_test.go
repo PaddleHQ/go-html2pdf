@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -116,8 +116,6 @@ func (s *recordingServer) take() map[string]int {
 	return h
 }
 
-var volatilePDF = regexp.MustCompile(`/CreationDate \([^)]*\)|/ID \[[^\]]*\]`)
-
 type convResult struct {
 	pdf, log string
 	hits     map[string]int
@@ -129,14 +127,13 @@ func convertWith(t *testing.T, s *recordingServer, page string, workers int, opt
 	defer func(old int) { prefetchWorkers = old }(prefetchWorkers)
 	prefetchWorkers = workers
 	var log bytes.Buffer
-	d := New(Logger(&log))
-	d.now = func() time.Time { return time.Date(2024, 3, 9, 15, 4, 0, 0, time.UTC) }
+	d := New(Logger(textLogger(&log, slog.LevelInfo)), Now(time.Date(2024, 3, 9, 15, 4, 0, 0, time.UTC)))
 	d.AddPage(s.URL+page, opts...)
 	start := time.Now()
 	data, err := d.Bytes()
 	el := time.Since(start)
 	require.NoError(t, err)
-	return convResult{volatilePDF.ReplaceAllString(string(data), ""), log.String(), s.take(), el}
+	return convResult{string(data), log.String(), s.take(), el}
 }
 
 func TestPrefetchMatchesSequential(t *testing.T) {
@@ -246,8 +243,8 @@ func TestPrefetchContainsPanics(t *testing.T) {
 		return http.DefaultTransport.RoundTrip(r)
 	})
 	var log bytes.Buffer
-	d := New(Logger(&log))
-	d.AddPage(s.URL+"/", HTTPTransport(rt))
+	d := New(Logger(textLogger(&log, slog.LevelWarn)), HTTPTransport(rt))
+	d.AddPage(s.URL + "/")
 	_, err := d.Bytes()
 	require.NoError(t, err)
 	assert.Contains(t, log.String(), "transport exploded", "panic not reported as a load error")
@@ -256,7 +253,7 @@ func TestPrefetchContainsPanics(t *testing.T) {
 func TestPrefetchCancel(t *testing.T) {
 	s := newRecordingServer(t, 10*time.Second)
 	ctx, cancel := context.WithCancel(t.Context())
-	l, err := newLoader(ctx, &pageOptions{}, nil)
+	l, err := newLoader(ctx, &globalOptions{}, &pageOptions{}, nil)
 	require.NoError(t, err)
 	urls := make([]string, 0, 20)
 	for i := range 20 {
