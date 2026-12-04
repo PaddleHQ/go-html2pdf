@@ -96,16 +96,16 @@ func TestLoadErrorHandling(t *testing.T) {
 	_, err := d.Bytes()
 	assert.Error(t, err, "abort: missing file")
 	d = New()
-	d.AddPage(missing, LoadErrorHandling("skip"))
+	d.AddPage(missing, LoadErrorHandling(LoadSkip))
 	d.AddHTML("ok")
 	assert.Len(t, render(t, d).objs, 1, "skip")
 	d = New()
-	d.AddPage(missing, LoadErrorHandling("ignore"))
+	d.AddPage(missing, LoadErrorHandling(LoadIgnore))
 	assert.Len(t, render(t, d).objs, 1, "ignore")
 	d = New()
-	d.AddPage(missing, LoadErrorHandling("bogus"))
+	d.AddPage(missing, LoadErrorHandling(LoadSkip+1))
 	_, err = d.Bytes()
-	assert.Error(t, err, "unknown handler")
+	assert.ErrorIs(t, err, ErrInvalidOption, "unknown handling")
 }
 
 func writePNG(t *testing.T, path string, w, h int) {
@@ -147,7 +147,7 @@ func TestLocalFileAccess(t *testing.T) {
 	_, err := d.Bytes()
 	require.NoError(t, err)
 	o.opts.Allow = nil
-	o.opts.LoadMediaErrorHandling = "abort"
+	o.opts.LoadMediaErrorHandling = LoadAbort
 	_, err = d.Bytes()
 	assert.Error(t, err, "media abort")
 	// data: URLs need no file access
