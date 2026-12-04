@@ -119,7 +119,7 @@ func (d *Document) stopSegments(stops []GradientStop) []stopSegment {
 		col = d.stopColor(stops[0])
 	}
 	for _, s := range stops {
-		off := math.Max(clamp01(s.Offset), pos)
+		off := math.Max(Clamp01(s.Offset), pos)
 		c := d.stopColor(s)
 		if off-pos >= minStopGap {
 			segs = append(segs, stopSegment{pos, off, col, c})
@@ -138,7 +138,7 @@ func (d *Document) stopSegments(stops []GradientStop) []stopSegment {
 // stopColor is the color of a stop, clamped and, in grayscale documents,
 // converted to its luminance.
 func (d *Document) stopColor(s GradientStop) rgb {
-	c := rgb{clamp01(s.R), clamp01(s.G), clamp01(s.B)}
+	c := rgb{Clamp01(s.R), Clamp01(s.G), Clamp01(s.B)}
 	if d.gray {
 		l := math.Round((0.299*c.r+0.587*c.g+0.114*c.b)*1000) / 1000
 		c = rgb{l, l, l}
@@ -151,7 +151,7 @@ func (d *Document) stopColor(s GradientStop) rgb {
 func (p *Page) patternFor(s *Shading, m [6]float64) *pattern {
 	// A pattern's matrix is relative to the page's default space, not to the
 	// CTM in force when it is used, so fold in the CTM and the y flip.
-	full := matrix(m).mul(p.gs.ctm).mul(matrix{1, 0, 0, -1, 0, p.height})
+	full := Matrix(m).Mul(p.gs.ctm).Mul(Matrix{1, 0, 0, -1, 0, p.height})
 	d := p.doc
 	key := patternKey{s, nums6(full[:]...)}
 	pt := d.patterns.get(key)
