@@ -129,3 +129,15 @@ func TestWideKeywords(t *testing.T) {
 	assert.Equal(t, red, unset.Color, "color: unset inherits")
 	assert.Equal(t, Color{}, unset.BgColor, "background-color: unset is initial")
 }
+
+func TestLineHeightNumbersAreBounded(t *testing.T) {
+	c := &ctx{cfg: Config{Width: 800}, remSize: 16}
+	root := c.computeStyle(nil, nil)
+	for v, want := range map[string]LineHeight{
+		"1.5": {lhNumber, 1.5}, "1e308": {lhNumber, maxLength}, "calc(1e300 * 1e8)": {lhNumber, maxLength},
+		"-1": {}, "-1e308": {}, "calc(-2)": {},
+	} {
+		got := c.computeStyle(cascaded(map[string]string{"line-height": v}), root).LH
+		assert.Equal(t, want, got, "line-height: %s", v)
+	}
+}
