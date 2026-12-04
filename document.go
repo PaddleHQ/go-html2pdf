@@ -158,6 +158,9 @@ type run struct {
 
 // render runs the conversion up to, but not including, PDF serialization.
 func (d *Document) render(ctx context.Context) (*run, error) {
+	if err := d.Err(); err != nil {
+		return nil, err
+	}
 	if len(d.objects) == 0 {
 		return nil, errNoObjects
 	}
@@ -211,16 +214,21 @@ func (r *run) setup() error {
 func (r *run) setMargins() error {
 	g := r.g
 	for _, m := range []struct {
-		s   string
-		dst *float64
-	}{{g.MarginTop, &r.mt}, {g.MarginRight, &r.mr}, {g.MarginBottom, &r.mb}, {g.MarginLeft, &r.ml}} {
+		name, s string
+		dst     *float64
+	}{
+		{"MarginTop", g.MarginTop, &r.mt},
+		{"MarginRight", g.MarginRight, &r.mr},
+		{"MarginBottom", g.MarginBottom, &r.mb},
+		{"MarginLeft", g.MarginLeft, &r.ml},
+	} {
 		*m.dst = 10 * mm
 		if m.s == "" {
 			continue
 		}
 		v, err := parseUnitReal(m.s)
 		if err != nil {
-			return err
+			return optionError(m.name, err)
 		}
 		*m.dst = v
 	}
