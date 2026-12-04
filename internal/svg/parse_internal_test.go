@@ -187,6 +187,9 @@ func TestParseTransform(t *testing.T) {
 		{"scale(1 2 3)", 1, 2, false},
 		{"rotate(1 2)", 1, 2, false},
 		{"matrix(1 2 3)", 1, 2, false},
+		{"translateX(1 2)", 1, 2, false},
+		{"skewY()", 1, 2, false},
+		{"matrix(1 2 3 4 5 6 7)", 1, 2, false},
 		{"garbage", 1, 2, false},
 		{"translate(1e999)", 1, 2, false},
 	} {
