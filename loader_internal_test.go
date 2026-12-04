@@ -21,7 +21,7 @@ import (
 // data: URLs decode as internal/datauri does for SVG images: a malformed
 // percent escape is kept as written instead of failing the load.
 func TestDataURL(t *testing.T) {
-	l, err := newLoader(t.Context(), &pageOptions{}, nil)
+	l, err := newLoader(t.Context(), &globalOptions{}, &pageOptions{}, nil)
 	require.NoError(t, err)
 	for _, c := range []struct{ url, ctype, data string }{
 		{"data:text/plain,a%20b", "text/plain", "a b"},
@@ -48,7 +48,7 @@ func TestHTTPError(t *testing.T) {
 		http.Error(w, "no", http.StatusNotFound)
 	}))
 	defer srv.Close()
-	l, err := newLoader(t.Context(), &pageOptions{}, nil)
+	l, err := newLoader(t.Context(), &globalOptions{}, &pageOptions{}, nil)
 	require.NoError(t, err)
 	r := l.fetch(srv.URL+"/moved", true)
 	var he *HTTPError
@@ -71,7 +71,7 @@ func TestAllowFollowsNoLinkOut(t *testing.T) {
 	require.NoError(t, os.Symlink(filepath.Join("img", "a.txt"), filepath.Join(allowed, "in.txt")))
 	require.NoError(t, os.Symlink(root, filepath.Join(allowed, "up")))
 
-	l, err := newLoader(t.Context(), &pageOptions{Allow: []string{allowed}}, nil)
+	l, err := newLoader(t.Context(), &globalOptions{}, &pageOptions{Allow: []string{allowed}}, nil)
 	require.NoError(t, err)
 	l.local = true
 	for name, want := range map[string]string{"in.txt": "a", filepath.Join("img", "a.txt"): "a"} {
@@ -114,11 +114,11 @@ func TestTransportsAreShared(t *testing.T) {
 	defer srv.Close()
 
 	var tr transports
-	a, err := newLoader(t.Context(), &pageOptions{}, &tr)
+	a, err := newLoader(t.Context(), &globalOptions{}, &pageOptions{}, &tr)
 	require.NoError(t, err)
-	b, err := newLoader(t.Context(), &pageOptions{CustomHeaders: []nameValue{{"X", "y"}}}, &tr)
+	b, err := newLoader(t.Context(), &globalOptions{}, &pageOptions{CustomHeaders: []nameValue{{"X", "y"}}}, &tr)
 	require.NoError(t, err)
-	c, err := newLoader(t.Context(), &pageOptions{Proxy: "none"}, &tr)
+	c, err := newLoader(t.Context(), &globalOptions{}, &pageOptions{Proxy: "none"}, &tr)
 	require.NoError(t, err)
 	assert.Same(t, a.client.Transport, b.client.Transport, "same transport options")
 	assert.NotSame(t, a.client.Transport, c.client.Transport, "different proxy")
@@ -145,7 +145,7 @@ func TestHTTPBasicAuth(t *testing.T) {
 	defer srv.Close()
 	d := New()
 	d.AddPage(srv.URL, HTTPUsername("me"), HTTPPassword("secret"))
-	l, err := newLoader(t.Context(), &d.objects[0].opts, nil)
+	l, err := newLoader(t.Context(), &globalOptions{}, &d.objects[0].opts, nil)
 	require.NoError(t, err)
 	assert.NoError(t, l.fetch(srv.URL, true).err)
 }
