@@ -283,7 +283,7 @@ func within(r io.ReaderAt, off, n int64) bool {
 	return true
 }
 
-// tableCache memoises the tables read from one font file, so that the faces
+// tableCache memoizes the tables read from one font file, so that the faces
 // of a collection that share tables read them once, and caps the bytes read
 // at a multiple of the file size. Cached slices must not be modified.
 type tableCache struct {
