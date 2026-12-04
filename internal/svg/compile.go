@@ -930,7 +930,7 @@ func (c *compiler) imageSource(data []byte, ref string) (natural rect, sub *Imag
 		if datauri.Is(ref) {
 			base = c.imageBase
 		}
-		parsed, err := parseBytes(data, c.opts, c.imageDepth+1, base, c.shared)
+		parsed, err := parseBytes(data, c.imageOptions(), c.imageDepth+1, base, c.shared)
 		if err != nil || parsed.root == nil {
 			return rect{}, nil, false
 		}
@@ -941,6 +941,13 @@ func (c *compiler) imageSource(data []byte, ref string) (natural rect, sub *Imag
 		return rect{}, nil, false
 	}
 	return rect{w: float64(w), h: float64(h)}, nil, true
+}
+
+// imageOptions are the options of an SVG image document, which is a
+// document of its own: nothing of the including document's cascade, ids or
+// inherited style applies to it.
+func (c *compiler) imageOptions() Options {
+	return Options{Fonts: c.opts.Fonts, LoadImage: c.opts.LoadImage, Warn: c.opts.Warn}
 }
 
 // imageBox is the rectangle an <image> is drawn into. A missing dimension
