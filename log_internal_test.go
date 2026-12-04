@@ -3,6 +3,9 @@ package html2pdf
 import (
 	"context"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sync"
@@ -66,4 +69,31 @@ func TestLogger(t *testing.T) {
 	level, _, ok = h.find("Loading pages (1/3)")
 	require.True(t, ok, "no progress")
 	assert.Equal(t, slog.LevelInfo, level)
+}
+
+// Logged URLs leave out the user name and password; the query stays.
+func TestLoggedURLsHideCredentials(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/doc" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte(`<link rel="stylesheet" href="missing.css"><p>x</p>`))
+	}))
+	defer srv.Close()
+	u, err := url.Parse(srv.URL + "/doc?token=abc")
+	require.NoError(t, err)
+	u.User = url.UserPassword("alice", "s3cr3t")
+	var h recorder
+	d := New(Logger(slog.New(&h)))
+	d.AddPage(u.String())
+	render(t, d)
+
+	_, attrs, ok := h.find("loading document")
+	require.True(t, ok, "no progress")
+	assert.Equal(t, srv.URL+"/doc?token=abc", attrs[logURL])
+	_, attrs, ok = h.find("failed to load style sheet")
+	require.True(t, ok, "no warning")
+	assert.Equal(t, srv.URL+"/missing.css", attrs[logURL])
 }
