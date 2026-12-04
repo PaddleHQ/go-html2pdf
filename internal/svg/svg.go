@@ -11,6 +11,7 @@ import (
 	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 	"github.com/PaddleHQ/go-html2pdf/internal/css"
 	"github.com/PaddleHQ/go-html2pdf/internal/dom"
+	"github.com/PaddleHQ/go-html2pdf/internal/pdf"
 )
 
 var (
@@ -175,7 +176,8 @@ func Parse(root *dom.Node, o Options) (*Image, error) {
 	}
 	im.clip = !overflowVisible(p)
 	vp := viewport{vb.w, vb.h}
-	st := computeStyle(c.initial, p)
+	c.initial.outer = viewport{w, h}
+	st := rootStyle(computeStyle(c.initial, p))
 	g := c.group(root, st, vp, 0)
 	if len(g.kids) == 0 {
 		return im, nil
@@ -187,18 +189,29 @@ func Parse(root *dom.Node, o Options) (*Image, error) {
 	return im, nil
 }
 
+// initialFontSize is the font size of the root element's parent: medium.
+const initialFontSize = 16
+
+// rootStyle returns the root element's style st with rem set to its font
+// size.
+func rootStyle(st *style) *style {
+	rs := *st
+	rs.rootFontSize = rs.fontSize
+	return &rs
+}
+
 // newCompiler prepares a compiler with the initial style.
 func newCompiler(o Options) *compiler {
 	c := &compiler{
 		paths: map[*dom.Node]path{},
 	}
 	c.initial = &style{
-		color:       css.Color{R: clamp01(o.CurrentColor[0]), G: clamp01(o.CurrentColor[1]), B: clamp01(o.CurrentColor[2]), A: 1},
+		color:       css.Color{R: pdf.Clamp01(o.CurrentColor[0]), G: pdf.Clamp01(o.CurrentColor[1]), B: pdf.Clamp01(o.CurrentColor[2]), A: 1},
 		fill:        paintSpec{kind: paintColor, c: css.Color{A: 1}},
 		fillOpacity: 1, strokeOpacity: 1,
 		strokeWidth: 1,
 		visible:     true,
-		fontSize:    16,
+		fontSize:    initialFontSize, rootFontSize: initialFontSize,
 	}
 	return c
 }
@@ -220,7 +233,7 @@ func attrSize(root *dom.Node, name string) (float64, bool) {
 	if !ok || l.u == unitPercent {
 		return 0, false
 	}
-	v := l.resolve(0, 16)
+	v := l.resolve(0, lengthBase{em: initialFontSize, rem: initialFontSize})
 	return v, v > 0 && !math.IsInf(v, 0)
 }
 
