@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
+	"github.com/PaddleHQ/go-html2pdf/internal/css"
 	"github.com/PaddleHQ/go-html2pdf/internal/dom"
 	"github.com/PaddleHQ/go-html2pdf/internal/layout"
 	"github.com/PaddleHQ/go-html2pdf/internal/pdf"
@@ -22,6 +23,11 @@ type hfState struct {
 	slots []hfSlot
 	base  string
 	ld    *loader
+	// the cascade, built once per viewport width: only the slot texts change
+	// from page to page
+	cascade *css.Cascade
+	cbase   string // base after the document's <base>
+	vw      float64
 }
 
 // hfSlot is the text of an element of an HTML header or footer that shows
@@ -270,10 +276,12 @@ func (r *run) layoutHF(st *objState, hs *hfState, vars map[string]string) (res *
 	// wkhtmltopdf prints HTML headers and footers like pages, with the same
 	// smart shrinking (measured: the same 0.8 inner scale as the body).
 	scale, vw := pageScale(&st.o.opts, r.pw-r.ml-r.mr, 0)
-	tmp := &objState{o: st.o, ld: hs.ld, scale: scale}
-	base := hs.base
-	tmp.cascade = r.styles(doc, &base, hs.ld, &st.o.opts, vw)
-	cfg := r.layoutConfig(tmp, base, vw, 0)
+	if hs.cascade == nil || hs.vw != vw {
+		hs.cbase, hs.vw = hs.base, vw
+		hs.cascade = r.styles(doc, &hs.cbase, hs.ld, &st.o.opts, vw)
+	}
+	tmp := &objState{o: st.o, ld: hs.ld, scale: scale, cascade: hs.cascade}
+	cfg := r.layoutConfig(tmp, hs.cbase, vw, 0)
 	cfg.Forms = false
 	res = layout.Layout(doc, cfg)
 	if res.Err != nil {
