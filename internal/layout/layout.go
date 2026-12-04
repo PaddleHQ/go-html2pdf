@@ -1041,8 +1041,8 @@ func (c *ctx) boxItem(st *Style, x, y, w, h float64) Item {
 		it.Color.A *= st.Alpha
 	}
 	img := c.backgroundImage(st)
-	if st.hasBorder() || st.Radius != [4]float64{} || img != "" {
-		it.Deco = c.boxDeco(st, img)
+	if st.hasBorder() || st.rounded() || img != "" {
+		it.Deco = c.boxDeco(st, img, w, h)
 	}
 	return it
 }
@@ -1064,9 +1064,10 @@ func (c *ctx) resolveURL(u string) string {
 	return u
 }
 
-// boxDeco returns the borders, radii and background image img of a box.
-func (c *ctx) boxDeco(st *Style, img string) *Deco {
-	d := &Deco{BW: st.BorderW, BS: st.BorderS, BC: st.BorderC, Radius: st.Radius, Alpha: st.Alpha}
+// boxDeco returns the borders, radii and background image img of a w × h
+// border box.
+func (c *ctx) boxDeco(st *Style, img string, w, h float64) *Deco {
+	d := &Deco{BW: st.BorderW, BS: st.BorderS, BC: st.BorderC, Radius: st.radii(w, h), Alpha: st.Alpha}
 	if img == "" {
 		return d
 	}
