@@ -115,7 +115,7 @@ func assembleWOFF2(flavor uint32, entries []woff2Entry, limit int) ([]byte, erro
 // returning the sfnt flavor, the number of tables and the size of the
 // compressed stream.
 func readWOFF2Header(r *reader, size int) (flavor uint32, numTables int, compressedSize uint32, err error) {
-	if r.u32() != 0x774F4632 { // 'wOF2'
+	if r.u32() != sigWOFF2 {
 		return 0, 0, 0, errWOFF2
 	}
 	flavor = r.u32()
@@ -128,7 +128,7 @@ func readWOFF2Header(r *reader, size int) (flavor uint32, numTables int, compres
 	if r.bad || int64(length) != int64(size) || numTables == 0 {
 		return 0, 0, 0, errWOFF2
 	}
-	if flavor == 0x74746366 { // 'ttcf'
+	if flavor == sigCollection {
 		return 0, 0, 0, fmt.Errorf("%w: font collections are not supported", errWOFF2)
 	}
 	return flavor, numTables, compressedSize, nil

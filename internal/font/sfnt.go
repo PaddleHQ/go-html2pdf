@@ -202,6 +202,16 @@ type tableDir map[string]tableRec
 
 const maxTableSize = 512 << 20
 
+// File signatures: the first four bytes of a font file.
+const (
+	sigTrueType   = 0x00010000
+	sigAppleTrue  = 0x74727565 // 'true'
+	sigOpenType   = 0x4F54544F // 'OTTO'
+	sigCollection = 0x74746366 // 'ttcf'
+	sigWOFF       = 0x774F4646 // 'wOFF'
+	sigWOFF2      = 0x774F4632 // 'wOF2'
+)
+
 // Table tags.
 const (
 	tagCFF  = "CFF "
@@ -243,10 +253,10 @@ func faceOffsets(r io.ReaderAt) ([]uint32, error) {
 	if _, err := r.ReadAt(h[:], 0); err != nil {
 		return nil, errNotSFNT
 	}
-	switch string(h[:4]) {
-	case "\x00\x01\x00\x00", "true", "OTTO":
+	switch u32(h[:], 0) {
+	case sigTrueType, sigAppleTrue, sigOpenType:
 		return []uint32{0}, nil
-	case "ttcf":
+	case sigCollection:
 		n := int(u32(h[:], 8))
 		if n <= 0 || n > 4096 || !within(r, 12, 4*int64(n)) {
 			return nil, errNotSFNT
@@ -934,7 +944,7 @@ type sfntTable struct {
 }
 
 // assembleSFNT serializes tables into an sfnt with the given flavor
-// (0x00010000, 'true' or 'OTTO'), sorted by tag, 4-byte aligned, with
+// (sigTrueType, sigAppleTrue or sigOpenType), sorted by tag, 4-byte aligned, with
 // correct table checksums and head.checkSumAdjustment.
 func assembleSFNT(flavor uint32, tables []sfntTable) []byte {
 	sort.Slice(tables, func(i, j int) bool { return tables[i].tag < tables[j].tag })
