@@ -1,7 +1,10 @@
 package css
 
 import (
+	"strings"
 	"testing"
+
+	"github.com/PaddleHQ/go-html2pdf/internal/dom"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -24,4 +27,41 @@ func TestAttributeMatchingCase(t *testing.T) {
 			assert.Equal(t, tt.want, prop(computeT(t, tt.html, tt.css), tt.prop))
 		})
 	}
+}
+
+// In a quirks-mode document QtWebKit lower-cases class and id selectors and
+// the element's own names, so they match ASCII case-insensitively.
+func TestQuirksClassAndIDCase(t *testing.T) {
+	const author = `.Total{color:red} #Main{width:1px} .Outer p{height:2px} DIV.Sum{margin-top:3px}` +
+		` p:not(.Skip){padding-top:4px}`
+	tests := []struct {
+		name, html, prop, quirks, standards string
+	}{
+		{"class", `<p id=t class="total">`, "color", "red", ""},
+		{"class in element", `<p id=t class="TOTAL">`, "color", "red", ""},
+		{"ancestor class", `<div class=outer><p id=t>`, "height", "2px", ""},
+		{"tag and class", `<div id=t class=sum>`, "margin-top", "3px", ""},
+		{"not class", `<p id=t class=skip>`, "padding-top", "", "4px"},
+		{"non-ASCII stays exact", "<p id=t class=\"İ\">", "color", "", ""},
+	}
+	run := func(t *testing.T, html, prop string, quirks bool) string {
+		t.Helper()
+		c := NewCascade()
+		c.SetQuirks(quirks)
+		c.Add(Parse(author, Options{}), OriginAuthor)
+		return c.Compute(findID(t, dom.Parse(html), "t")).Decls[prop]
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.quirks, run(t, tt.html, tt.prop, true), "quirks")
+			assert.Equal(t, tt.standards, run(t, tt.html, tt.prop, false), "standards")
+		})
+	}
+	c := NewCascade()
+	c.SetQuirks(true)
+	c.Add(Parse(author, Options{}), OriginAuthor)
+	assert.Equal(t, "1px", c.Compute(findID(t, dom.Parse(`<p id=MAIN>`), "MAIN")).Decls["width"], "id")
+
+	long := `<p id=t class="` + strings.Repeat("x ", manyClassBytes) + `TOTAL">`
+	assert.Equal(t, "red", run(t, long, "color", true), "long class list")
 }

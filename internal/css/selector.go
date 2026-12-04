@@ -516,8 +516,9 @@ func nthMatches(a, b, pos int) bool {
 // sets, when not nil, holds the class names of elements with long class
 // lists (see manyClassBytes).
 type matchCtx struct {
-	sets *classSets
-	sibs *siblingScans // nil disables the memo
+	sets   *classSets
+	sibs   *siblingScans // nil disables the memo
+	quirks bool          // class and id names compare ASCII case-insensitively
 }
 
 // match reports whether n matches the selector from parts[i] leftwards.
@@ -647,7 +648,7 @@ func (c *compound) match(m *matchCtx, n *dom.Node) bool {
 	if c.never || c.tag != "" && c.tag != n.Tag {
 		return false
 	}
-	if c.id != "" && n.Attr("id") != c.id {
+	if c.id != "" && !m.sameName(n.Attr("id"), c.id) {
 		return false
 	}
 	return c.matchClasses(m, n) && c.matchAttrs(n) && c.matchPseudos(m, n)
@@ -737,10 +738,35 @@ func (a *attrSel) matchValue(v string) bool {
 // hasClass reports whether n has the class cl.
 func (m *matchCtx) hasClass(n *dom.Node, cl string) bool {
 	if m != nil && m.sets != nil && len(n.Attr("class")) > manyClassBytes {
-		_, ok := m.sets.of(n)[cl]
+		_, ok := m.sets.of(n)[foldName(cl, m.quirks)]
 		return ok
 	}
-	return n.HasClass(cl)
+	if m == nil || !m.quirks {
+		return n.HasClass(cl)
+	}
+	for name := range ascii.Fields(n.Attr("class")) {
+		if m.sameName(name, cl) {
+			return true
+		}
+	}
+	return false
+}
+
+// sameName reports whether the class or id names a and b are equal, ASCII
+// case-insensitively in quirks mode.
+func (m *matchCtx) sameName(a, b string) bool {
+	if m == nil || !m.quirks {
+		return a == b
+	}
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range len(a) {
+		if ascii.LowerByte(a[i]) != ascii.LowerByte(b[i]) {
+			return false
+		}
+	}
+	return true
 }
 
 // sibPos returns the cached sibling positions of n. Nodes without a parent
