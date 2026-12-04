@@ -122,12 +122,19 @@ type convResult struct {
 	elapsed  time.Duration
 }
 
+// prefetchWorkers sets the test seam that bounds concurrent prefetches; -1
+// loads sequentially.
+func prefetchWorkers(n int) GlobalOption {
+	return func(g *globalOptions) { g.PrefetchWorkers = n }
+}
+
+// sequential is the number of prefetch workers that disables prefetching.
+const sequential = -1
+
 func convertWith(t *testing.T, s *recordingServer, page string, workers int, opts ...PageOption) convResult {
 	t.Helper()
-	defer func(old int) { prefetchWorkers = old }(prefetchWorkers)
-	prefetchWorkers = workers
 	var log bytes.Buffer
-	d := New(Logger(textLogger(&log, slog.LevelInfo)), Now(time.Date(2024, 3, 9, 15, 4, 0, 0, time.UTC)))
+	d := New(Logger(textLogger(&log, slog.LevelInfo)), Now(time.Date(2024, 3, 9, 15, 4, 0, 0, time.UTC)), prefetchWorkers(workers))
 	d.AddPage(s.URL+page, opts...)
 	start := time.Now()
 	data, err := d.Bytes()
@@ -149,8 +156,8 @@ func TestPrefetchMatchesSequential(t *testing.T) {
 		{"PrintMediaType", []PageOption{PrintMediaType(true)}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			seq := convertWith(t, s, "/", 0, c.opts...)
-			con := convertWith(t, s, "/", prefetchWorkers, c.opts...)
+			seq := convertWith(t, s, "/", sequential, c.opts...)
+			con := convertWith(t, s, "/", defaultPrefetchWorkers, c.opts...)
 			t.Logf("%d requests: sequential %v, prefetching %v", len(seq.hits), seq.elapsed.Round(time.Millisecond), con.elapsed.Round(time.Millisecond))
 
 			for p, n := range con.hits {
@@ -184,9 +191,9 @@ func TestPrefetchMatchesSequential(t *testing.T) {
 func TestPrefetchWallTime(t *testing.T) {
 	const delay = 100 * time.Millisecond
 	s := newRecordingServer(t, delay)
-	convertWith(t, s, "/images", prefetchWorkers) // warm up fonts and the like
-	seq := convertWith(t, s, "/images", 0)
-	con := convertWith(t, s, "/images", prefetchWorkers)
+	convertWith(t, s, "/images", defaultPrefetchWorkers) // warm up fonts and the like
+	seq := convertWith(t, s, "/images", sequential)
+	con := convertWith(t, s, "/images", defaultPrefetchWorkers)
 	t.Logf("%d images at %v each: sequential %v, prefetching %v", numImages, delay,
 		seq.elapsed.Round(time.Millisecond), con.elapsed.Round(time.Millisecond))
 	want := numImages * delay
@@ -263,7 +270,7 @@ func TestPrefetchCancel(t *testing.T) {
 	start := time.Now()
 	l.prefetch(ofKind(0, urls))
 	require.LessOrEqual(t, time.Since(start), 5*time.Second, "prefetch duration after cancellation")
-	assert.LessOrEqual(t, len(s.take()), prefetchWorkers, "requests started")
+	assert.LessOrEqual(t, len(s.take()), defaultPrefetchWorkers, "requests started")
 	r := l.fetch(urls[len(urls)-1], false)
 	assert.ErrorIs(t, r.err, context.Canceled)
 }
