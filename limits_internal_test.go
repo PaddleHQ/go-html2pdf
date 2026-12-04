@@ -16,11 +16,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// setPanicHook installs testPanicHook for one test.
-func setPanicHook(t *testing.T, f func(stage string)) {
-	t.Helper()
-	testPanicHook = f
-	t.Cleanup(func() { testPanicHook = nil })
+// panicHook sets globalOptions.PanicHook.
+func panicHook(f func(stage string)) GlobalOption {
+	return func(g *globalOptions) { g.PanicHook = f }
 }
 
 // Every public conversion entry point turns a panic into a *PanicError.
@@ -28,24 +26,25 @@ func TestPanicContained(t *testing.T) {
 	dir := t.TempDir()
 	page := filepath.Join(dir, "in.html")
 	require.NoError(t, os.WriteFile(page, []byte("<p>x</p>"), 0o644))
-	doc := func() *Document {
-		d := New()
-		d.AddHTML("<p>x</p>")
-		return d
-	}
-	entries := map[string]func() error{
-		"Write":        func() error { return doc().Write(io.Discard) },
-		"WriteContext": func() error { return doc().WriteContext(t.Context(), io.Discard) },
-		"Bytes":        func() error { _, err := doc().Bytes(); return err },
-		"FromHTML":     func() error { _, err := FromHTML("<p>x</p>"); return err },
-		"FromURL":      func() error { _, err := FromURL(page); return err },
-	}
 	for _, stage := range []string{"render", "paint", "write"} {
-		setPanicHook(t, func(s string) {
+		hook := panicHook(func(s string) {
 			if s == stage {
 				panic(fmt.Errorf("injected in %s: %w", s, io.ErrUnexpectedEOF))
 			}
 		})
+		doc := func() *Document {
+			d := New(hook)
+			d.AddHTML("<p>x</p>")
+			return d
+		}
+		entries := map[string]func() error{
+			"Write":        func() error { return doc().Write(io.Discard) },
+			"WriteContext": func() error { return doc().WriteContext(t.Context(), io.Discard) },
+			"Bytes":        func() error { _, err := doc().Bytes(); return err },
+			"BytesContext": func() error { _, err := doc().BytesContext(t.Context()); return err },
+			"FromHTML":     func() error { _, err := FromHTML(t.Context(), "<p>x</p>", hook); return err },
+			"FromURL":      func() error { _, err := FromURL(t.Context(), page, hook); return err },
+		}
 		for name, f := range entries {
 			err := f()
 			var pe *PanicError
@@ -59,20 +58,20 @@ func TestPanicContained(t *testing.T) {
 	}
 
 	// a runtime error from a real fault is contained too
-	setPanicHook(t, func(string) {
+	fault := panicHook(func(string) {
 		var m map[string]int
 		m["x"]++ //nolint:staticcheck // SA5000: a deliberate runtime error, to test that it is contained
 	})
-	_, err := FromHTML("<p>x")
+	_, err := FromHTML(t.Context(), "<p>x", fault)
 	assert.ErrorAs(t, err, new(*PanicError), "runtime error")
 
 	// runtime.Goexit is not a panic and must not be turned into an error
-	setPanicHook(t, func(string) { runtime.Goexit() })
+	exit := panicHook(func(string) { runtime.Goexit() })
 	returned := make(chan bool, 1)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_, _ = FromHTML("<p>x")
+		_, _ = FromHTML(t.Context(), "<p>x", exit)
 		returned <- true
 	}()
 	<-done

@@ -25,7 +25,7 @@ func TestLargeDocument(t *testing.T) {
 		sb.WriteString("<p>Paragraph with <b>bold</b> and <i>italic</i> text that is long enough to wrap over a couple of lines on an A4 page when rendered.</p>")
 	}
 	start := time.Now()
-	data, err := html2pdf.FromHTML(sb.String())
+	data, err := html2pdf.FromHTML(t.Context(), sb.String())
 	require.NoError(t, err)
 	t.Logf("%d pages, %d KB in %v", len(pageObjRE.FindAll(data, -1)), len(data)/1024, time.Since(start))
 	if os.Getenv("HTML2PDF_KEEP") != "" {

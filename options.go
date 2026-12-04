@@ -66,6 +66,11 @@ type globalOptions struct {
 
 	Logger *slog.Logger
 
+	// PanicHook is a test seam: when set it runs at the start of every
+	// conversion, before each page is painted and after each write of the
+	// PDF, to inject panics.
+	PanicHook func(stage string)
+
 	Err error // the invalid options given, joined
 }
 
