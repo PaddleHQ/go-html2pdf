@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/PaddleHQ/go-html2pdf"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
