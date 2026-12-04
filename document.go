@@ -14,6 +14,8 @@
 //	err := doc.WriteFile("report.pdf")
 package html2pdf
 
+import "errors"
+
 type objectKind uint8
 
 const (
@@ -35,6 +37,7 @@ type object struct {
 type Document struct {
 	opts     globalOptions
 	defaults []PageOption
+	err      error // invalid page options, joined
 
 	objects []*object
 }
@@ -55,11 +58,18 @@ func (d *Document) add(kind objectKind, input, html string, hasHTML bool, opts [
 	for _, f := range d.defaults {
 		f(&o.opts)
 	}
+	o.opts.Err = nil // the defaults' errors were reported when they were given
 	for _, f := range opts {
 		f(&o.opts)
 	}
+	d.err = errors.Join(d.err, o.opts.Err)
 	d.objects = append(d.objects, o)
 }
+
+// Err reports the invalid options given to New and to the Add methods, each
+// wrapping ErrInvalidOption, or nil. Converting the document fails with the
+// same error before doing any work.
+func (d *Document) Err() error { return errors.Join(d.opts.Err, d.err) }
 
 // AddPage appends a page object loaded from a URL or a local file name.
 func (d *Document) AddPage(input string, opts ...PageOption) {
