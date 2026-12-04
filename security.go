@@ -33,21 +33,19 @@ func (s *securityOptions) encryption() *pdf.Encryption {
 
 var errUnknownCipher = errors.New("unknown encryption cipher")
 
-// checkSecurityOptions rejects invalid encryption settings before any
-// document is loaded.
-func (r *run) checkSecurityOptions() error {
-	s := &r.g.security
-	e := s.encryption()
+// checkSecurityOptions rejects invalid encryption settings, for Err.
+func (d *Document) checkSecurityOptions() error {
+	e := d.opts.security.encryption()
 	if e == nil {
 		return nil
 	}
-	if r.g.meta.PDFA != PDFANone {
-		return fmt.Errorf("%w: PDF/A forbids encryption (UserPassword, OwnerPassword, Permissions)", ErrPDFA)
+	if d.opts.meta.PDFA != PDFANone {
+		return &pdfaOptionError{"PDF/A forbids encryption (UserPassword, OwnerPassword, Permissions)"}
 	}
-	// SetEncryption checks the passwords; try them on a scratch document so
-	// that a bad one fails before anything is loaded. Its error says which.
+	// SetEncryption checks the passwords; try them on a scratch document. Its
+	// error says which.
 	if err := pdf.New().SetEncryption(e); err != nil {
-		return optionError("UserPassword or OwnerPassword", err)
+		return optionError("UserPassword or OwnerPassword", pdfError(err))
 	}
 	return nil
 }
