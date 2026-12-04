@@ -120,6 +120,14 @@ func TestHTMLHeaderGrowsMargin(t *testing.T) {
 		all.WriteString(it.Text)
 	}
 	assert.Equal(t, "Page 7 of 9", strings.Join(strings.Fields(all.String()), " "), "header text")
+	doc := r.objs[0].header.doc
+	res, _ = r.layoutHF(r.objs[0], r.objs[0].header, map[string]string{"page": "8", "topage": "9"})
+	all.Reset()
+	for _, it := range res.Items {
+		all.WriteString(it.Text)
+	}
+	assert.Equal(t, "Page 8 of 9", strings.Join(strings.Fields(all.String()), " "), "header text, next page")
+	assert.Same(t, doc, r.objs[0].header.doc, "the header is parsed once")
 	// an explicit margin is kept
 	d.opts.MarginTop = "5mm"
 	assert.LessOrEqual(t, render(t, d).mt, 5*mm+0.01, "explicit top margin changed")
