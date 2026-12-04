@@ -33,7 +33,7 @@ func TestStructureTree(t *testing.T) {
 	tbl := d.AddStructElem(nil, "Table")
 	tr := d.AddStructElem(tbl, "TR")
 	th := d.AddStructElem(tr, "TH")
-	th.SetTableAttrs("Column", 1, 2)
+	th.SetTableAttrs(ScopeColumn, 1, 2)
 	d.AddStructElem(tr, "TD") // empty, but kept: it is part of the table
 	fig := d.AddStructElem(nil, "Figure")
 	fig.SetAlt("A chart")
@@ -45,9 +45,9 @@ func TestStructureTree(t *testing.T) {
 		p.DrawText(helv, 10, 10, y, s, 0, 0)
 		p.EndMarked()
 	}
-	text(p1, h1, "Heading", 20)  // MCID 0
-	text(p1, after, "after", 40) // MCID 1: painted before "before"
-	p1.BeginArtifact("Header")   // no MCID
+	text(p1, h1, "Heading", 20)      // MCID 0
+	text(p1, after, "after", 40)     // MCID 1: painted before "before"
+	p1.BeginArtifact(ArtifactHeader) // no MCID
 	p1.DrawText(helv, 8, 10, 8, "running header", 0, 0)
 	p1.EndMarked()
 	text(p1, link, "link", 40) // MCID 2
@@ -244,7 +244,7 @@ func TestUntaggedUnchanged(t *testing.T) {
 		p := d.AddPage(100, 100)
 		if calls {
 			p.BeginTagged(e, "x")
-			p.BeginArtifact("Header")
+			p.BeginArtifact(ArtifactHeader)
 			p.SetAnnotTag(e, "x")
 			p.TagBBox(e, 0, 0, 1, 1)
 		}
