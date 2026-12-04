@@ -49,6 +49,8 @@ func TestCSSPageRules(t *testing.T) {
 		{"invalid size ignored", `<style>@page { size: A5 A4; margin: 1cm }</style>`, []Option{CSSPageRules(true)}, a4w, a4h, 10 * mm, 10 * mm, 10 * mm, 10 * mm},
 		{"print media only with PrintMediaType", `<style>@media print { @page { size: A5 } }</style>`, []Option{CSSPageRules(true)}, a4w, a4h, 10 * mm, 10 * mm, 10 * mm, 10 * mm},
 		{"print media", `<style>@media print { @page { size: A5 } }</style>`, []Option{CSSPageRules(true), PrintMediaType(true)}, 148 * mm, 210 * mm, 10 * mm, 10 * mm, 10 * mm, 10 * mm},
+		{"margins leaving no room ignored", `<style>@page { margin: 150mm }</style>`, []Option{CSSPageRules(true)}, a4w, a4h, 10 * mm, 10 * mm, 10 * mm, 10 * mm},
+		{"size leaving no room ignored", `<style>@page { size: 10mm 10mm }</style>`, []Option{CSSPageRules(true)}, a4w, a4h, 10 * mm, 10 * mm, 10 * mm, 10 * mm},
 	}
 	for _, tc := range cases {
 		d := New(append([]Option{NoPDFCompression(true)}, tc.opts...)...)
