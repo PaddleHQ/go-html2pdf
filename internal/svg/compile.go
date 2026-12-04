@@ -88,12 +88,12 @@ func (c *compiler) props(n *dom.Node, parent *style) props {
 	p := props{n: n, vars: parent.vars}
 	// Compute also parses the style attribute, so it is needed even when
 	// there are no style sheets.
-	if c.cascade != nil || n.Attrs["style"] != "" {
+	if c.cascade != nil || n.Attr("style") != "" {
 		if c.cascade == nil {
 			c.cascade = css.NewCascade()
 		}
 		p.css = c.cascade.Compute(n)
-		p.vars, p.ownVars = inheritVars(p.css, parent.vars)
+		p.vars, p.ownVars = inheritVars(p.css.Decls, parent.vars)
 	}
 	return p
 }
