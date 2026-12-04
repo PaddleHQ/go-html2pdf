@@ -148,10 +148,10 @@ func (d *Document) stopColor(s GradientStop) rgb {
 
 // patternFor returns the shading pattern that places s with matrix m, which
 // maps shading space to the current (top-left, y-down) user space.
-func (p *Page) patternFor(s *Shading, m [6]float64) *pattern {
+func (p *Page) patternFor(s *Shading, m Matrix) *pattern {
 	// A pattern's matrix is relative to the page's default space, not to the
 	// CTM in force when it is used, so fold in the CTM and the y flip.
-	full := Matrix(m).Mul(p.gs.ctm).Mul(Matrix{1, 0, 0, -1, 0, p.height})
+	full := m.Mul(p.gs.ctm).Mul(Matrix{1, 0, 0, -1, 0, p.height})
 	d := p.doc
 	key := patternKey{s, nums6(full[:]...)}
 	pt := d.patterns.get(key)
@@ -166,7 +166,7 @@ func (p *Page) patternFor(s *Shading, m [6]float64) *pattern {
 
 // SetFillShading makes s the fill paint, with m mapping shading space to the
 // current coordinate system. A later SetFillColor replaces it.
-func (p *Page) SetFillShading(s *Shading, m [6]float64) {
+func (p *Page) SetFillShading(s *Shading, m Matrix) {
 	if s == nil {
 		return
 	}
@@ -175,7 +175,7 @@ func (p *Page) SetFillShading(s *Shading, m [6]float64) {
 }
 
 // SetStrokeShading makes s the stroke paint; see SetFillShading.
-func (p *Page) SetStrokeShading(s *Shading, m [6]float64) {
+func (p *Page) SetStrokeShading(s *Shading, m Matrix) {
 	if s == nil {
 		return
 	}
@@ -186,7 +186,7 @@ func (p *Page) SetStrokeShading(s *Shading, m [6]float64) {
 // SetShadingMask makes the luminosity of s the soft mask until the enclosing
 // Restore, with m as in SetFillShading. Nothing is painted outside the
 // rectangle, and the mask multiplies with SetOpacity.
-func (p *Page) SetShadingMask(s *Shading, m [6]float64, x, y, w, h float64) {
+func (p *Page) SetShadingMask(s *Shading, m Matrix, x, y, w, h float64) {
 	if s == nil {
 		return
 	}
