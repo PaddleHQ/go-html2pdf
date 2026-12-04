@@ -157,7 +157,7 @@ func writeQuoted(b *strings.Builder, s string) {
 	b.WriteByte('"')
 }
 
-// normValue canonicalises a declaration value: comments are dropped, white
+// normValue canonicalizes a declaration value: comments are dropped, white
 // space is trimmed and collapsed, every other token is lower-cased except
 // custom property names (var(--Name) is case-sensitive), strings are
 // re-quoted with double quotes (escapes decoded), and url() tokens are
@@ -194,7 +194,7 @@ func normValue(v, base string) string {
 	}
 }
 
-// normWriter accumulates a normalised value, collapsing white space
+// normWriter accumulates a normalized value, collapsing white space
 // between tokens to one space.
 type normWriter struct {
 	b     strings.Builder
