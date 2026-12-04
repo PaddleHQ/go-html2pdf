@@ -258,6 +258,7 @@ func (p *Painter) bgImage(it *Item, d *Deco, rounded bool) {
 	if (x1-x0)/iw*((y1-y0)/ih) > 4000 {
 		return
 	}
+	alpha := p.alpha // Restore brings back the opacity set before clipTo
 	p.clipTo(it, rounded)
 	p.opacity(d.Alpha)
 	for y := y0; y < y1-eps; y += ih {
@@ -266,6 +267,7 @@ func (p *Painter) bgImage(it *Item, d *Deco, rounded bool) {
 		}
 	}
 	pg.Restore()
+	p.alpha = alpha
 }
 
 // clipTo saves the graphics state and clips to the item's rectangle.
