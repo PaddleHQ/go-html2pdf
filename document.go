@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -175,9 +176,19 @@ func (d *Document) render(ctx context.Context) (*run, error) {
 	return r, nil
 }
 
-// failure returns the log attributes of a load of url that failed with err.
-func failure(url string, err error) []any {
-	return []any{slog.String(logURL, url), slog.Any(logError, err)}
+// failure returns the log attributes of a load of u that failed with err.
+func failure(u string, err error) []any {
+	return []any{urlAttr(u), slog.Any(logError, err)}
+}
+
+// urlAttr is the url.full log attribute of s, without the user name and
+// password a URL may carry (OpenTelemetry's url.full must not hold them).
+func urlAttr(s string) slog.Attr {
+	if u, err := url.Parse(s); err == nil && u.User != nil {
+		u.User = nil
+		s = u.String()
+	}
+	return slog.String(logURL, s)
 }
 
 func (r *run) convert() error {
@@ -320,7 +331,7 @@ func (r *run) fetchDocument(st *objState, handling ErrorHandling) (src string, o
 	o := st.o
 	st.url = inputURL(o.input)
 	st.ld.local = strings.HasPrefix(st.url, "file:")
-	r.log.InfoContext(r.ctx, "loading document", slog.String(logURL, o.input))
+	r.log.InfoContext(r.ctx, "loading document", urlAttr(o.input))
 	res := st.ld.fetch(st.url, true)
 	if res.err != nil {
 		switch handling {
