@@ -1,11 +1,13 @@
 package layout
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 	"unsafe"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestMathLengths(t *testing.T) {
@@ -84,12 +86,18 @@ func TestMathNumbers(t *testing.T) {
 
 func TestLengthStaysSmall(t *testing.T) {
 	// Every Style holds about twenty Lengths; growing it costs every box.
-	assert.Equal(t, uintptr(16), unsafe.Sizeof(Length{}), "Length size in bytes")
+	assert.Equal(t, uintptr(24), unsafe.Sizeof(Length{}), "Length size in bytes")
 }
 
-func TestExprInterning(t *testing.T) {
-	a, _ := parseLength("min(100%, 123.5px)", lenCtx{})
-	b, _ := parseLength("min( 100% ,123.5px )", lenCtx{})
-	assert.Equal(t, a, b, "equal expressions interned twice")
-	assert.Equal(t, UExpr, a.U)
+func TestManyDistinctExpressions(t *testing.T) {
+	// Each length carries its own expression, so there is no process-wide
+	// table to fill up: the 10,000th distinct expression is as valid as the first.
+	for i := 100; i < 10_100; i++ {
+		in := "min(100%, " + strconv.Itoa(i) + "px)"
+		l, ok := parseLength(in, lenCtx{})
+		require.True(t, ok, "parseLength(%q)", in)
+		require.Equal(t, UExpr, l.U, in)
+		assert.InDelta(t, float64(i), l.px(1e9), 0, in)
+		assert.InDelta(t, 50, l.px(50), 0, in)
+	}
 }
