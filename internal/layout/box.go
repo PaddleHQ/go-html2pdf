@@ -893,7 +893,7 @@ func (c *ctx) flexItems(b *Box) {
 			continue
 		}
 		run = nil
-		if k.St.Position != kwAbsolute {
+		if k.St.Position != posAbsolute {
 			c.blockifyFlexItem(k)
 		}
 		kids = append(kids, k)
@@ -904,7 +904,7 @@ func (c *ctx) flexItems(b *Box) {
 // flexText adds the text or break k of flex container b to the anonymous
 // item run, starting one at non-blank text, and returns kids and run.
 func (c *ctx) flexText(b, k *Box, kids []*Box, run *Box) (newKids []*Box, newRun *Box) {
-	if k.Kind == KText && !isSpace(k.Text) {
+	if k.Kind == KText && !ascii.IsAllSpace(k.Text) {
 		if run == nil {
 			run = c.anon(b.St, displayBlock)
 			run.InlineKids, run.flexItem = true, true
@@ -920,7 +920,7 @@ func (c *ctx) flexText(b, k *Box, kids []*Box, run *Box) (newKids []*Box, newRun
 // blockifyFlexItem makes the in-flow child k of a flex container a
 // block-level flex item.
 func (c *ctx) blockifyFlexItem(k *Box) {
-	k.St.Float = kwNone
+	k.St.Float = floatNone
 	k.flexItem = true
 	switch k.St.Display {
 	case displayInlineTable:

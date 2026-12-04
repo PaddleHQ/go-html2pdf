@@ -3,7 +3,6 @@ package layout
 import (
 	"math"
 	"sort"
-	"strings"
 )
 
 type flexItem struct {
@@ -27,7 +26,7 @@ type flexItem struct {
 func (c *ctx) flexKids(b *Box, x, y float64, register bool) []*Box {
 	var kids []*Box
 	for _, k := range b.Kids {
-		if k.St.Position == kwAbsolute {
+		if k.St.Position == posAbsolute {
 			if register {
 				c.addAbs(k, x, y)
 			}
@@ -39,7 +38,9 @@ func (c *ctx) flexKids(b *Box, x, y float64, register bool) []*Box {
 	return kids
 }
 
-func (b *Box) flexColumn() bool { return strings.HasPrefix(b.St.FlexDir, "column") }
+func (b *Box) flexColumn() bool { return b.St.FlexDir == flexColumn || b.St.FlexDir == flexColumnReverse }
+
+func (d FlexDirection) reverse() bool { return d == flexRowReverse || d == flexColumnReverse }
 
 // flexMinMax returns the intrinsic content widths of a flex container.
 func (c *ctx) flexMinMax(b *Box) (mn, mx float64) {
@@ -57,12 +58,12 @@ func (c *ctx) flexMinMax(b *Box) (mn, mx float64) {
 		if row {
 			mx += kx
 			if b.St.FlexWrap {
-				mn = math.Max(mn, kn)
+				mn = max(mn, kn)
 			} else {
 				mn += kn
 			}
 		} else {
-			mn, mx = math.Max(mn, kn), math.Max(mx, kx)
+			mn, mx = max(mn, kn), max(mx, kx)
 		}
 	}
 	if row && len(kids) > 1 {
@@ -75,8 +76,8 @@ func (c *ctx) flexMinMax(b *Box) (mn, mx float64) {
 	return mn, mx
 }
 
-func (c *ctx) alignOf(container, item *Style) string {
-	if item.AlignSelf != kwAuto {
+func (c *ctx) alignOf(container, item *Style) FlexAlign {
+	if item.AlignSelf != flexAuto {
 		return item.AlignSelf
 	}
 	return container.AlignItems
@@ -108,8 +109,8 @@ func (c *ctx) flexRowLayout(b *Box, kids []*Box, x, y, w, defH float64) float64 
 		items[i] = c.rowItem(st, k, w)
 	}
 	lines := flexLines(items, st.FlexWrap, gap, w)
-	f := flexRow{c: c, st: st, x: x, w: w, gap: gap, defH: defH, nlines: len(lines)}
-	f.reverse = strings.HasSuffix(st.FlexDir, "-reverse") != st.RTL
+	f := rowLayout{c: c, st: st, x: x, w: w, gap: gap, defH: defH, nlines: len(lines)}
+	f.reverse = st.FlexDir.reverse() != st.RTL
 	cur := y
 	for li, line := range lines {
 		top, lineH := f.line(li, line, cur)
@@ -143,9 +144,9 @@ func (c *ctx) rowItem(st *Style, k *Box, w float64) *flexItem {
 		it.shrink, it.shrinkW = ks.Grow, ks.Grow
 	}
 	if ks.MaxW.set() {
-		it.maxW = math.Max(contentSize(ks, ks.MaxW.px(w), hx), it.minW)
+		it.maxW = max(contentSize(ks, ks.MaxW.px(w), hx), it.minW)
 	}
-	it.hyp = clamp(it.base, it.minW, it.maxW)
+	it.hyp = max(it.minW, min(it.base, it.maxW))
 	return it
 }
 
@@ -155,7 +156,7 @@ func contentSize(st *Style, v, hx float64) float64 {
 	if st.BorderBox {
 		v -= hx
 	}
-	return math.Max(v, 0)
+	return max(v, 0)
 }
 
 // flexBase sets the flex base size of a row item and reports whether it is
@@ -173,7 +174,7 @@ func (c *ctx) flexBase(it *flexItem, st *Style, w, hx, mn, mx float64) bool {
 	case st.Legacy:
 		// a 2009 box sizes its children shrink-to-fit against its
 		// own width, never wider (WebKit's RenderDeprecatedFlexibleBox)
-		it.base = math.Min(mx, math.Max(mn, w-it.extra))
+		it.base = min(mx, max(mn, w-it.extra))
 	default:
 		// flex-basis: auto with an auto width: the max-content size
 		it.base = mx
@@ -196,7 +197,7 @@ func (it *flexItem) flexMinW(st *Style, w, hx, mn float64, definite bool) {
 	case definite:
 		// automatic minimum size: the min-content size, but no more
 		// than a definite size (CSS Flexbox §4.5)
-		it.minW = math.Min(mn, it.base)
+		it.minW = min(mn, it.base)
 	default:
 		it.minW = mn
 	}
@@ -225,8 +226,8 @@ func flexLines(items []*flexItem, wrap bool, gap, w float64) [][]*flexItem {
 	return append(lines, line)
 }
 
-// flexRow is the state of flexRowLayout.
-type flexRow struct {
+// rowLayout is the state of flexRowLayout.
+type rowLayout struct {
 	c       *ctx
 	st      *Style
 	x, w    float64 // content box left edge and width
@@ -245,7 +246,7 @@ type lineSpace struct {
 
 // line lays out line li of the container at cur and returns its top,
 // moved to the next page if it straddled one, and its height.
-func (f *flexRow) line(li int, line []*flexItem, cur float64) (top, lineH float64) {
+func (f *rowLayout) line(li int, line []*flexItem, cur float64) (top, lineH float64) {
 	c := f.c
 	resolveFlex(line, f.w-f.gap*float64(len(line)-1))
 	free, autoShare := f.freeSpace(line)
@@ -274,7 +275,7 @@ func (f *flexRow) line(li int, line []*flexItem, cur float64) (top, lineH float6
 
 // freeSpace returns the free space left on a line, and the share of each
 // auto margin, which takes all of it.
-func (f *flexRow) freeSpace(line []*flexItem) (free, autoShare float64) {
+func (f *rowLayout) freeSpace(line []*flexItem) (free, autoShare float64) {
 	used := f.gap * float64(len(line)-1)
 	autos := 0
 	for _, it := range line {
@@ -295,14 +296,15 @@ func (f *flexRow) freeSpace(line []*flexItem) (free, autoShare float64) {
 
 // distribute shares the free space of a line of n items by
 // justify-content.
-func (f *flexRow) distribute(free float64, n int) lineSpace {
+func (f *rowLayout) distribute(free float64, n int) lineSpace {
 	justify := f.st.Justify
 	if f.reverse {
 		switch justify {
-		case kwFlexStart:
-			justify = kwFlexEnd
-		case kwFlexEnd:
-			justify = kwFlexStart
+		case flexStart:
+			justify = flexEnd
+		case flexEnd:
+			justify = flexStart
+		default:
 		}
 	}
 	var sp lineSpace
@@ -311,9 +313,9 @@ func (f *flexRow) distribute(free float64, n int) lineSpace {
 		sp.lead, sp.between = justifyFree(justify, free, float64(n))
 	case f.st.Legacy:
 		// a 2009 box packs only positive free space
-	case free < 0 && justify == kwFlexEnd:
+	case free < 0 && justify == flexEnd:
 		sp.lead = free
-	case free < 0 && justify == kwCenter:
+	case free < 0 && justify == flexCenter:
 		sp.lead = free / 2
 	}
 	return sp
@@ -321,29 +323,30 @@ func (f *flexRow) distribute(free float64, n int) lineSpace {
 
 // justifyFree shares positive free space among n items by
 // justify-content.
-func justifyFree(justify string, free, n float64) (lead, between float64) {
+func justifyFree(justify FlexAlign, free, n float64) (lead, between float64) {
 	switch justify {
-	case kwFlexEnd:
+	case flexEnd:
 		lead = free
-	case kwCenter:
+	case flexCenter:
 		lead = free / 2
-	case kwSpaceBetween:
+	case flexSpaceBetween:
 		if n > 1 {
 			between = free / (n - 1)
 		}
-	case kwSpaceAround:
+	case flexSpaceAround:
 		between = free / n
 		lead = between / 2
-	case kwSpaceEvenly:
+	case flexSpaceEvenly:
 		between = free / (n + 1)
 		lead = between
+	default: // flex-start and the align-only values pack at the start
 	}
 	return lead, between
 }
 
 // place lays out the items of a line in visual order with their tops at
 // top and returns the line height.
-func (f *flexRow) place(visual []*flexItem, top float64, sp lineSpace) float64 {
+func (f *rowLayout) place(visual []*flexItem, top float64, sp lineSpace) float64 {
 	c := f.c
 	px := f.x + sp.lead
 	lineH := 0.0
@@ -354,7 +357,7 @@ func (f *flexRow) place(visual []*flexItem, top float64, sp lineSpace) float64 {
 		it.start = len(c.items)
 		it.h = c.layoutBlock(it.b, px, top+it.mt, f.w, it.w)
 		it.end = len(c.items)
-		lineH = math.Max(lineH, it.h+it.mt+it.mb)
+		lineH = max(lineH, it.h+it.mt+it.mb)
 		px += it.w + it.extra + f.gap + sp.between
 		if it.autoR {
 			px += sp.autoShare
@@ -365,7 +368,7 @@ func (f *flexRow) place(visual []*flexItem, top float64, sp lineSpace) float64 {
 
 // alignItems aligns the items of a line of height lineH by align-items and
 // align-self.
-func (f *flexRow) alignItems(line []*flexItem, lineH float64) {
+func (f *rowLayout) alignItems(line []*flexItem, lineH float64) {
 	c := f.c
 	for _, it := range line {
 		ks := it.b.St
@@ -375,14 +378,15 @@ func (f *flexRow) alignItems(line []*flexItem, lineH float64) {
 			continue
 		}
 		switch c.alignOf(f.st, ks) {
-		case kwStretch:
+		case flexStretch:
 			if ks.H.auto() && it.b.Kind == KBlock && it.b.bgIdx >= 0 && it.b.bgIdx < len(c.items) {
 				c.items[it.b.bgIdx].H += d
 			}
-		case kwCenter:
+		case flexCenter:
 			c.shift(it.start, it.end, 0, d/2)
-		case kwFlexEnd:
+		case flexEnd:
 			c.shift(it.start, it.end, 0, d)
+		default: // the rest align at the top
 		}
 	}
 }
@@ -461,7 +465,7 @@ func flexTargets(line []*flexItem, remaining, sumFactor, sumScaled float64, grow
 		default:
 			it.w = it.base
 		}
-		clamped := clamp(it.w, it.minW, it.maxW)
+		clamped := max(it.minW, min(it.w, it.maxW))
 		violation += clamped - it.w
 	}
 	return violation
@@ -474,7 +478,7 @@ func freezeViolations(line []*flexItem, violation float64) {
 		if it.frozen {
 			continue
 		}
-		clamped := clamp(it.w, it.minW, it.maxW)
+		clamped := max(it.minW, min(it.w, it.maxW))
 		if violation == 0 || (violation > 0 && clamped > it.w) || (violation < 0 && clamped < it.w) {
 			it.frozen = true
 		}
