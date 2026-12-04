@@ -94,6 +94,8 @@ type loader struct {
 	mu    sync.Mutex
 	cache map[string]*cacheEntry
 
+	fetched *atomic.Int64 // bytes fetched by the conversion, against MaxTotalResourceSize
+
 	// authHost is the host and port of the first main document fetched, the
 	// only one that may receive the basic-auth credentials; authSet says it
 	// is known. challenged records that the host has asked for them once, so
@@ -110,12 +112,22 @@ type cacheEntry struct {
 	res  *resource
 }
 
-// newLoader returns the loader of one object. Its HTTP transport comes from
-// tr, shared with the other objects of the conversion; a nil tr builds one
-// for this loader alone.
-func newLoader(ctx context.Context, g *globalOptions, opts *pageOptions, tr *transports) (*loader, error) {
-	l := &loader{ctx: ctx, g: g, opts: opts, cache: map[string]*cacheEntry{}}
-	rt, err := tr.get(g, opts)
+// netShared is what the loaders of one conversion share: their HTTP
+// transports, and the count of bytes they fetched.
+type netShared struct {
+	transports transports
+	fetched    atomic.Int64
+}
+
+// newLoader returns the loader of one object. Its HTTP transport and byte
+// count come from sh, shared with the other objects of the conversion; a nil
+// sh gives the loader its own.
+func newLoader(ctx context.Context, g *globalOptions, opts *pageOptions, sh *netShared) (*loader, error) {
+	if sh == nil {
+		sh = &netShared{}
+	}
+	l := &loader{ctx: ctx, g: g, opts: opts, cache: map[string]*cacheEntry{}, fetched: &sh.fetched}
+	rt, err := sh.transports.get(g, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -445,9 +457,16 @@ func fsName(p string) string {
 	return name
 }
 
-// readLimited reads r to the end, failing if it holds more than max bytes.
-func readLimited(r io.Reader, limit int64) ([]byte, error) {
-	data, err := io.ReadAll(io.LimitReader(r, limit+1))
+// read reads a document or resource to the end. It fails if it holds more
+// than MaxResourceSize bytes, or than is left of MaxTotalResourceSize for
+// the conversion, which every byte read counts against.
+func (l *loader) read(r io.Reader) ([]byte, error) {
+	limit, total := l.maxSize(), or(l.g.MaxTotalResourceSize, DefaultMaxTotalResourceSize)
+	left := max(total-l.fetched.Load(), 0)
+	data, err := io.ReadAll(io.LimitReader(r, min(limit, left)+1))
+	if l.fetched.Add(int64(len(data))) > total {
+		return nil, fmt.Errorf("%w: bytes fetched (limit %d)", ErrLimitExceeded, total)
+	}
 	if err != nil {
 		return nil, err //nolint:wrapcheck // the read error is reported unchanged as the resource's error
 	}
@@ -722,7 +741,7 @@ func (l *loader) fetchFile(u *url.URL, rawURL string, main bool) *resource {
 		return &resource{err: err}
 	}
 	defer closeQuietly(f)
-	data, err := readLimited(f, l.maxSize())
+	data, err := l.read(f)
 	return &resource{data: data, err: err, contentType: mime.TypeByExtension(filepath.Ext(name))}
 }
 
@@ -743,7 +762,7 @@ func (l *loader) fetchHTTP(u *url.URL, main bool) *resource {
 	if limit := l.maxSize(); resp.ContentLength > limit {
 		return &resource{err: fmt.Errorf("%w of %d bytes (Content-Length %d)", ErrResourceTooLarge, limit, resp.ContentLength)}
 	}
-	data, err := readLimited(resp.Body, l.maxSize())
+	data, err := l.read(resp.Body)
 	if err != nil {
 		return &resource{err: err}
 	}
