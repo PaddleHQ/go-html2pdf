@@ -222,8 +222,8 @@ func (c *ctx) buildKids(b *Box, env buildEnv) {
 		b.Kids = append(b.Kids, pb)
 	}
 	ord := 1
-	if s := n.Attr("start"); s != "" { // skip the error allocation when absent
-		if v, err := strconv.Atoi(s); err == nil {
+	if n.Tag == "ol" {
+		if v, err := strconv.Atoi(n.Attr("start")); err == nil {
 			ord = v
 		}
 	}
