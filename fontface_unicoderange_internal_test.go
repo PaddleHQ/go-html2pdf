@@ -225,7 +225,7 @@ func TestFontFaceUnicodeRangePDFA(t *testing.T) {
 		text string
 		ok   bool
 	}{{issueText, true}, {issueText + " ƀ", false}} {
-		d := New(PDFA("2b"), TaggedPDF(true))
+		d := New(PDFA(PDFA2b), TaggedPDF(true))
 		d.newFonts = font.NewEmptyCollection
 		d.AddHTML(`<style>` + subsetRules(t, "") + `p { font-family: 'Lato' }</style><p>` + tc.text + `</p>`)
 		_, err := d.Bytes()

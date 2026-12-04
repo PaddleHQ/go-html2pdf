@@ -8,9 +8,8 @@ import (
 )
 
 func goldenDoc(opts ...Option) *Document {
-	d := New(opts...)
+	d := New(append([]Option{Now(time.Date(2024, 3, 9, 15, 4, 0, 0, time.UTC))}, opts...)...)
 	d.newFonts = font.NewEmptyCollection
-	d.now = func() time.Time { return time.Date(2024, 3, 9, 15, 4, 0, 0, time.UTC) }
 	return d
 }
 
