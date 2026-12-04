@@ -1,7 +1,6 @@
 package layout
 
 import (
-	"math"
 	"strings"
 	"unicode"
 
@@ -116,9 +115,9 @@ func (lb *lineBuilder) walk(kids []*Box) {
 			lb.addText(k)
 		case k.Kind == KBreak:
 			lb.newline()
-		case k.St.Position == kwAbsolute:
+		case k.St.Position == posAbsolute:
 			c.addAbs(k, lb.lx+lb.lineW, lb.y)
-		case k.St.Float != kwNone:
+		case k.St.Float != floatNone:
 			lb.float(k)
 		}
 	}
@@ -172,13 +171,13 @@ func isCJK(r rune) bool {
 		unicode.Is(unicode.Katakana, r) || unicode.Is(unicode.Hangul, r) || (r >= 0x3000 && r <= 0x303F) || (r >= 0xFF00 && r <= 0xFFEF))
 }
 
-func transform(s, mode string) string {
+func transform(s string, mode TextTransform) string {
 	switch mode {
-	case "uppercase":
+	case transformUppercase:
 		return strings.ToUpper(s)
-	case "lowercase":
+	case transformLowercase:
 		return strings.ToLower(s)
-	case "capitalize":
+	case transformCapitalize:
 		prev := ' '
 		return strings.Map(func(r rune) rune {
 			out := r
@@ -188,6 +187,7 @@ func transform(s, mode string) string {
 			prev = r
 			return out
 		}, s)
+	case transformNone:
 	}
 	return s
 }
@@ -268,9 +268,9 @@ func (t *textAdder) init() {
 	ws := st.WhiteSpace
 	t.st, t.sel = st, t.lb.c.sel(st)
 	t.primary = t.sel.Primary()
-	t.preserve = ws == kwPre || ws == kwPreWrap
-	t.keepNL = t.preserve || ws == "pre-line"
-	t.wrap = ws != kwPre && ws != kwNowrap
+	t.preserve = ws == wsPre || ws == wsPreWrap
+	t.keepNL = t.preserve || ws == wsPreLine
+	t.wrap = ws != wsPre && ws != wsNowrap
 	t.spaceW = t.primary.Advance(' ')*st.FontSize/1000 + st.LetterSp + st.WordSp
 }
 
@@ -444,7 +444,7 @@ func (lb *lineBuilder) hangSpaces() []frag {
 	line := lb.line
 	for len(line) > 0 {
 		f := &line[len(line)-1]
-		if f.kind != fSpace || f.box.St.WhiteSpace == kwPre || f.box.St.WhiteSpace == kwPreWrap {
+		if f.kind != fSpace || f.box.St.WhiteSpace == wsPre || f.box.St.WhiteSpace == wsPreWrap {
 			break
 		}
 		lb.lineW -= f.w
@@ -491,25 +491,26 @@ func (ls *lineSet) metrics(cache metricsCache) {
 		f := &ls.line[i]
 		if f.kind == fText {
 			m := cache.get(c, f.box.St)
-			ls.asc = math.Max(ls.asc, m.a+f.box.Shift)
-			ls.desc = math.Max(ls.desc, m.d-f.box.Shift)
+			ls.asc = max(ls.asc, m.a+f.box.Shift)
+			ls.desc = max(ls.desc, m.d-f.box.Shift)
 		}
 	}
 }
 
 // lineAlign returns the physical text alignment of the block.
-func lineAlign(bst *Style) string {
+func lineAlign(bst *Style) TextAlign {
 	switch bst.TextAlign {
-	case kwStart, "":
+	case alignStart:
 		if bst.RTL {
-			return kwRight
+			return alignRight
 		}
-		return kwLeft
-	case "end":
+		return alignLeft
+	case alignEnd:
 		if bst.RTL {
-			return kwLeft
+			return alignLeft
 		}
-		return kwRight
+		return alignRight
+	case alignLeft, alignRight, alignCenter, alignJustify:
 	}
 	return bst.TextAlign
 }
@@ -521,16 +522,17 @@ func (ls *lineSet) position(last bool, vis []int) {
 	free := lb.lw - lb.lineW
 	x := lb.lx
 	switch lineAlign(bst) {
-	case kwRight:
-		x += math.Max(free, 0)
-	case kwCenter:
-		x += math.Max(free, 0) / 2
-	case "justify":
+	case alignRight:
+		x += max(free, 0)
+	case alignCenter:
+		x += max(free, 0) / 2
+	case alignJustify:
 		if !last && free > 0 {
 			ls.extra = justifyExtra(ls.line, free)
 		} else if bst.RTL {
-			x += math.Max(free, 0)
+			x += max(free, 0)
 		}
+	case alignStart, alignEnd, alignLeft:
 	}
 	for _, i := range vis {
 		f := &ls.line[i]
@@ -599,7 +601,7 @@ func (ls *lineSet) text(vi int, vis []int, cache metricsCache) int {
 	text, endRun, vj := ls.mergeRun(vi, vis)
 	m := cache.get(ls.c, st)
 	b := ls.base - f.box.Shift
-	if st.Visibility != kwHidden && strings.TrimSpace(text) != "" {
+	if st.Visibility != visHidden && strings.TrimSpace(text) != "" {
 		ls.textItem(f, text, endRun, b, m)
 	}
 	return vj
