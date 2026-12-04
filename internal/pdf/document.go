@@ -219,7 +219,7 @@ func (d *Document) WriteTo(out io.Writer) (int64, error) {
 	}
 	d.written = true
 	if err := d.PDFAProblem(); err != nil {
-		return 0, fmt.Errorf("pdf: PDF/A: %w", err)
+		return 0, err // self-contained: "pdf: PDF/A …"
 	}
 
 	sum := md5.New() //nolint:gosec // trailer /ID digest, ISO 32000-1 14.4; changing it would change the output
