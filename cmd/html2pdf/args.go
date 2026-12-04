@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	html2pdf "github.com/PaddleHQ/go-html2pdf"
+	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 )
 
 // The kinds of object of a command line.
@@ -271,11 +272,6 @@ func splitLine(line string) ([]string, error) {
 	return sp.args, nil
 }
 
-// isSpace reports whether r separates the words of a line.
-func isSpace(r rune) bool {
-	return r == ' ' || r == '\t' || r == '\r' || r == '\n'
-}
-
 // lineSplitter is the state of splitLine.
 type lineSplitter struct {
 	args   []string
@@ -320,7 +316,7 @@ func (sp *lineSplitter) unquoted(rs []rune, i int) int {
 		i++
 		sp.cur.WriteRune(rs[i])
 		sp.inWord = true
-	case isSpace(r):
+	case ascii.IsSpaceRune(r):
 		if sp.inWord {
 			sp.args = append(sp.args, sp.cur.String())
 			sp.cur.Reset()
