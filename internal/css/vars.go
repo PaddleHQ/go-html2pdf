@@ -6,19 +6,15 @@ import "strings"
 //
 // Custom properties (--name: value) are ordinary declarations in the
 // cascade: Compute reports them under their case-sensitive name with their
-// normalised, unsubstituted value. Inheritance and var() substitution need
+// normalized, unsubstituted value. Inheritance and var() substitution need
 // the parent's values and so happen per element, at computed-value time, in
 // the layout package (see Substitute).
 //
 // A declaration of a standard property whose value contains var() cannot be
-// expanded or validated until then. It is cascaded as a "pending" value on
-// each longhand it would set: a marker byte, the property as written
-// (possibly a shorthand), a colon and the raw value. ResolvePending
-// substitutes the variables, expands the shorthand and picks the longhand.
-
-// pendingMark starts a pending-substitution value. Declarations and hints
-// whose value contains it are dropped, so it cannot clash with a real value.
-const pendingMark = '\x01'
+// expanded or validated until then. It is cascaded as a pending declaration
+// on each longhand it would set, holding the property as written (possibly a
+// shorthand) and the raw value. Computed.Resolve substitutes the variables,
+// expands the shorthand and picks the longhand.
 
 // maxVarLength bounds the length of a value after var() substitution, so
 // that nested references cannot expand exponentially. Longer results are
@@ -28,40 +24,43 @@ const maxVarLength = 1 << 16
 // maxVarDepth bounds the nesting of var() fallbacks within one value.
 const maxVarDepth = 32
 
-// pending appends pending-substitution declarations for name: v.
+// pending appends pending declarations for name: v.
 func pending(dst []Declaration, name, v string, imp bool) []Declaration {
-	pv := string(pendingMark) + name + ":" + v
 	if longs, ok := shorthands[name]; ok {
 		for _, l := range longs {
-			dst = append(dst, Declaration{l, pv, imp})
+			dst = append(dst, Declaration{Name: l, Value: v, Important: imp, Pending: name})
 		}
 		return dst
 	}
-	return append(dst, Declaration{name, pv, imp})
+	return append(dst, Declaration{Name: name, Value: v, Important: imp, Pending: name})
 }
 
-// IsPending reports whether a cascaded value awaits var() substitution.
-func IsPending(v string) bool { return v != "" && v[0] == pendingMark }
-
-// ResolvePending computes the value of longhand prop from its pending
-// cascaded value v, looking custom properties up with lookup. ok is false
-// when the declaration is invalid at computed-value time: a referenced
-// variable is missing without a fallback, or the substituted value is not
-// valid for the property.
-func ResolvePending(prop, v string, lookup func(name string) (string, bool)) (string, bool) {
-	if !IsPending(v) {
-		return v, true
-	}
-	name, raw, ok := strings.Cut(v[1:], ":")
+// Resolve returns the cascaded value of longhand prop, with var()
+// substituted through lookup if the declaration is pending. ok is false
+// when prop is not declared, or when it is invalid at computed-value time:
+// a referenced variable is missing without a fallback, or the substituted
+// value is not valid for the property.
+func (c *Computed) Resolve(prop string, lookup func(name string) (string, bool)) (string, bool) {
+	v, ok := c.Decls[prop]
 	if !ok {
 		return "", false
 	}
-	sub, ok := Substitute(raw, lookup)
+	declared, ok := c.Pending[prop]
+	if !ok {
+		return v, true
+	}
+	return resolvePending(prop, declared, v, lookup)
+}
+
+// resolvePending computes the value of longhand prop from a pending
+// declaration of the property declared with the raw value v.
+func resolvePending(prop, declared, v string, lookup func(name string) (string, bool)) (string, bool) {
+	sub, ok := Substitute(v, lookup)
 	if !ok || sub == "" {
 		return "", false
 	}
 	var buf [8]Declaration
-	for _, d := range expand(buf[:0], name, sub, false) {
+	for _, d := range expand(buf[:0], declared, sub, false) {
 		if d.Name == prop {
 			return d.Value, true
 		}

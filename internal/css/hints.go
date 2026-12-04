@@ -100,9 +100,6 @@ func tableBorder(t *dom.Node) int {
 type hintList []Declaration
 
 func (h *hintList) add(name, value string) {
-	if strings.IndexByte(value, pendingMark) >= 0 {
-		return // a raw marker byte would forge a pending value
-	}
 	*h = append(*h, Declaration{Name: name, Value: value})
 }
 
