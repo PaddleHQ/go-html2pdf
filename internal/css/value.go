@@ -91,9 +91,11 @@ func stripComments(s string) string {
 	}
 }
 
-// resolveURL resolves ref against base. Fragment-only and data: references,
-// and anything that fails to parse, are returned unchanged.
-func resolveURL(base, ref string) string {
+// ResolveURL resolves ref against base. Fragment-only, empty and data:
+// references, and anything that fails to parse, are returned unchanged
+// (trimmed): a fragment-only url() refers to the current document, and the
+// scheme of data: is case-insensitive like any other.
+func ResolveURL(base, ref string) string {
 	ref = strings.TrimSpace(ref)
 	if base == "" || ref == "" || ref[0] == '#' || hasPrefixFold(ref, "data:") {
 		return ref
@@ -197,7 +199,7 @@ func (w *normWriter) writeLower(raw string) {
 func (w *normWriter) url(u, base string) {
 	w.sep()
 	w.b.WriteString("url(")
-	writeQuoted(&w.b, strings.ReplaceAll(resolveURL(base, u), `"`, "%22"))
+	writeQuoted(&w.b, strings.ReplaceAll(ResolveURL(base, u), `"`, "%22"))
 	w.b.WriteByte(')')
 }
 
