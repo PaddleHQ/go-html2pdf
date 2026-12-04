@@ -306,7 +306,7 @@ func TestScanIgnoresJunk(t *testing.T) {
 
 func TestNameDecoding(t *testing.T) {
 	assert.Equal(t, "Café €", decodeMacRoman([]byte{'C', 'a', 'f', 0x8E, ' ', 0xDB}), "mac roman")
-	assert.Len(t, macRomanHigh, 128, "mac roman table")
+	assert.Equal(t, "ÄÿıˇÌ", decodeMacRoman([]byte{0x80, 0xD8, 0xF5, 0xFF, 0xED}), "mac roman high half")
 	assert.Equal(t, "A\U0001F600", decodeUTF16BE([]byte{0, 'A', 0xD8, 0x3D, 0xDE, 0x00}), "utf16")
 }
 
