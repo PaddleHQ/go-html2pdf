@@ -45,10 +45,7 @@ func (w *fileWriter) Write(p []byte) (int, error) {
 }
 
 func (w *fileWriter) open() error {
-	w.target = w.path
-	if t, err := filepath.EvalSymlinks(w.path); err == nil {
-		w.target = t
-	}
+	w.target = linkTarget(w.path)
 	fi, err := os.Stat(w.target) //nolint:gosec // G703: writing the file the caller named is the purpose
 	if err == nil && !fi.Mode().IsRegular() {
 		w.buf = new(bytes.Buffer)
@@ -64,6 +61,35 @@ func (w *fileWriter) open() error {
 		_ = f.Close() // opened only to test access; nothing was written
 	}
 	return w.createTemp(fi)
+}
+
+// maxLinks bounds the symbolic links linkTarget follows, as the kernel's
+// ELOOP limit does.
+const maxLinks = 40
+
+// linkTarget returns path with symbolic links resolved. A dangling link
+// resolves to the file it names, which the write creates, as os.WriteFile
+// does, instead of replacing the link.
+func linkTarget(path string) string {
+	if t, err := filepath.EvalSymlinks(path); err == nil {
+		return t
+	}
+	p := path
+	for range maxLinks {
+		fi, err := os.Lstat(p) //nolint:gosec // G703: the file the caller named, and the links it leads through
+		if err != nil || fi.Mode()&fs.ModeSymlink == 0 {
+			return p
+		}
+		dest, err := os.Readlink(p)
+		if err != nil {
+			return p
+		}
+		if !filepath.IsAbs(dest) {
+			dest = filepath.Join(filepath.Dir(p), dest)
+		}
+		p = dest
+	}
+	return p
 }
 
 // createTemp creates the temporary file next to the target, which keeps the
