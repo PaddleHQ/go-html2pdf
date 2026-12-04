@@ -62,7 +62,7 @@ func usagef(format string, args ...any) error {
 	return &usageError{fmt.Sprintf(format, args...)}
 }
 
-var errNoInput = "you need to specify at least one input file and exactly one output file (use - for stdin or stdout)"
+const msgNoInput = "you need to specify at least one input file and exactly one output file (use - for stdin or stdout)"
 
 // parseArgs parses a wkhtmltopdf command line (without the program name):
 //
@@ -106,22 +106,47 @@ type parser struct {
 }
 
 // option handles the flag at args[i]. It returns how many arguments of the
-// flag to skip, and whether parsing is over.
+// flag to skip, and whether parsing is over. A word of several short flags,
+// such as -ql, is read as wkhtmltopdf does: each flag in turn, taking its
+// arguments from the words that follow.
 func (p *parser) option(i int) (skip int, stop bool, err error) {
 	a := p.args[i]
+	if _, ok := index[a]; ok || len(a) < 3 || a[1] == '-' {
+		return p.flag(a, i, 0)
+	}
+	for _, c := range a[1:] {
+		if _, ok := index["-"+string(c)]; !ok {
+			return 0, false, usagef("unknown option -%c in %s", c, a)
+		}
+		n, stop, err := p.flag("-"+string(c), i, skip)
+		if err != nil || stop {
+			return 0, stop, err
+		}
+		skip += n
+	}
+	return skip, false, nil
+}
+
+// flag handles the flag a, written at args[i], whose arguments start after
+// the first used words following it.
+func (p *parser) flag(a string, i, used int) (skip int, stop bool, err error) {
 	f, ok := index[a]
 	if !ok {
 		return 0, false, usagef("unknown option %s", a)
 	}
 	s := f.spec
-	if i+s.arity > p.last {
+	first := i + 1 + used // the flag's first argument
+	if first+s.arity-1 > p.last {
 		return 0, false, usagef("not enough arguments for %s (it takes %d: %s)", a, s.arity, f.arg)
 	}
-	if i+s.arity == p.last && s.scope != scopeAny {
+	if first+s.arity-1 == p.last && s.scope != scopeAny {
+		if s.arity > 0 {
+			return 0, false, usagef("not enough arguments for %s before the output file (it takes %d: %s)", a, s.arity, f.arg)
+		}
 		p.trailing = a
 		return 0, true, nil
 	}
-	if err := s.apply(p.j, p.cur, a, p.args[i+1:i+1+s.arity]); err != nil {
+	if err := s.apply(p.j, p.cur, a, p.args[first:first+s.arity]); err != nil {
 		return 0, false, err
 	}
 	return s.arity, false, nil
@@ -167,7 +192,7 @@ func (p *parser) finish() (*job, error) {
 		return nil, usagef("%s ends the command line, where the output file must be: options must come before it", p.trailing)
 	}
 	if j.output == "" || len(j.objects) == 0 {
-		return nil, usagef("%s", errNoInput)
+		return nil, usagef("%s", msgNoInput)
 	}
 	return j, nil
 }

@@ -238,12 +238,15 @@ func TestParseArgsErrors(t *testing.T) {
 		{"unknown long flag", []string{"--bogus", "a.html", "out.pdf"}, "unknown option --bogus"},
 		{"unknown short flag", []string{"-Z", "a.html", "out.pdf"}, "unknown option -Z"},
 		{"attached value", []string{"--margin-top=5mm", "a.html", "out.pdf"}, "unknown option --margin-top=5mm"},
-		{"attached short value", []string{"-T5", "a.html", "out.pdf"}, "unknown option -T5"},
+		{"attached short value", []string{"-T5", "a.html", "out.pdf"}, "unknown option -5 in -T5"},
+		{"bundled unknown flag", []string{"-qZ", "a.html", "out.pdf"}, "unknown option -Z in -qZ"},
+		{"bundled flag missing its argument", []string{"-qT", "a.html"}, "not enough arguments for -T"},
+		{"missing second argument before output", []string{"a.html", "--custom-header", "X-A", "out.pdf"}, "not enough arguments for --custom-header before the output file (it takes 2"},
 		{"missing argument", []string{"a.html", "--zoom"}, "not enough arguments for --zoom"},
 		{"missing second argument", []string{"a.html", "--cookie", "x"}, "not enough arguments for --cookie"},
 		{"missing argument alone", []string{"-T"}, "not enough arguments for -T"},
 		{"flag after output", []string{"a.html", "out.pdf", "-q"}, "-q ends the command line"},
-		{"flag with value after output", []string{"a.html", "out.pdf", "--zoom", "2"}, "--zoom ends the command line"},
+		{"flag with value after output", []string{"a.html", "out.pdf", "--zoom", "2"}, "not enough arguments for --zoom before the output file"},
 		{"cover without input", []string{"cover"}, "at least one input"},
 		{"cover without input before output", []string{"cover", "out.pdf"}, `"cover" needs an input`},
 		{"page without input", []string{"a.html", "page", "out.pdf"}, `"page" needs an input`},
@@ -363,4 +366,18 @@ func TestRequestTimeout(t *testing.T) {
 	for in, want := range map[time.Duration]time.Duration{0: -1, time.Second: time.Second, -time.Second: -time.Second} {
 		assert.Equal(t, want, requestTimeout(in), "--timeout %v", in)
 	}
+}
+
+// A word of several short flags is read as wkhtmltopdf reads it: each flag
+// in turn, taking its arguments from the following words.
+func TestBundledShortFlags(t *testing.T) {
+	j, err := parseArgs([]string{"-qgT", "5mm", "a.html", "out.pdf"})
+	require.NoError(t, err)
+	assert.Equal(t, logOff, j.logLevel, "-q")
+	assert.Len(t, j.global, 2, "-g and -T")
+	j, err = parseArgs([]string{"-TB", "5mm", "6mm", "a.html", "out.pdf"})
+	require.NoError(t, err)
+	assert.Len(t, j.global, 2, "-T 5mm and -B 6mm")
+	assert.Equal(t, "out.pdf", j.output)
+	assert.Len(t, j.objects, 1)
 }
