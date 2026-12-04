@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -48,4 +50,54 @@ func BenchmarkCacheImages(b *testing.B) {
 		b.Run(doc.name+"/uncached", func(b *testing.B) { run(b, doc.html) })
 		b.Run(doc.name+"/cached", func(b *testing.B) { run(b, doc.html, ResourceCache(NewCache(64<<20))) })
 	}
+}
+
+// BenchmarkCacheFonts renders a document with six WOFF2 @font-face faces
+// served with 5ms of latency, as a font CDN would: without a cache, with a
+// cache of the fetched bytes only, with decoded fonts cached too, and with
+// the fonts preloaded. The faces are the committed fixture unless
+// $HTML2PDF_BENCH_FONTS lists WOFF2 files (separated by the OS path list
+// separator) to use instead, such as six real web fonts.
+func BenchmarkCacheFonts(b *testing.B) {
+	var fonts [][]byte
+	for _, p := range filepath.SplitList(os.Getenv("HTML2PDF_BENCH_FONTS")) {
+		if p == "" {
+			continue
+		}
+		data, err := os.ReadFile(p)
+		require.NoError(b, err)
+		fonts = append(fonts, data)
+	}
+	if len(fonts) == 0 {
+		fonts = [][]byte{richWOFF2(b)}
+	}
+	files := map[string][]byte{}
+	srcs := map[string]string{}
+	var preload []Option
+	s, _ := fontServer(b, 5*time.Millisecond, files)
+	for i := range 6 {
+		path := fmt.Sprintf("/f%d.woff2", i)
+		files[path] = fonts[i%len(fonts)]
+		srcs[fmt.Sprintf("Face %d", i)] = s.URL + path
+		preload = append(preload, PreloadFont(s.URL+path, files[path]))
+	}
+	page := fontPage(srcs)
+	run := func(b *testing.B, opts ...Option) {
+		b.ReportAllocs()
+		for b.Loop() {
+			d := New(append([]Option{Now(cacheNow)}, opts...)...)
+			d.AddHTML(page)
+			_, err := d.Bytes()
+			require.NoError(b, err)
+		}
+	}
+	b.Run("no-cache", func(b *testing.B) { run(b) })
+	b.Run("cache-fetch-only", func(b *testing.B) {
+		run(b, ResourceCache(NewCache(64<<20, CacheOnly(CacheFonts|CacheStyleSheets|CacheImages))))
+	})
+	b.Run("cache-decoded", func(b *testing.B) { run(b, ResourceCache(NewCache(64<<20))) })
+	b.Run("preloaded", func(b *testing.B) { run(b, preload...) })
+	b.Run("preloaded-cache-decoded", func(b *testing.B) {
+		run(b, append(preload, ResourceCache(NewCache(64<<20)))...)
+	})
 }
