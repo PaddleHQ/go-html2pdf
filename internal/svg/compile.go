@@ -119,7 +119,7 @@ func NewIDIndex(n *dom.Node) func(id string) *dom.Node {
 func indexIDs(n *dom.Node, ids map[string]*dom.Node) {
 	n.Walk(func(e *dom.Node) bool {
 		if e.Type == dom.ElementNode {
-			if id := e.Attrs["id"]; id != "" {
+			if id := e.Attr("id"); id != "" {
 				if _, dup := ids[id]; !dup {
 					ids[id] = e
 				}
@@ -418,7 +418,7 @@ func (c *compiler) shape(n *dom.Node, tag string, st *style, vp viewport) *node 
 	}
 	bbox := func() (rect, bool) {
 		var b bounds
-		b.addPath(geom, identity)
+		b.addPath(geom, pdf.Identity)
 		return b.rect(), b.ok
 	}
 	var fill, stroke paint
