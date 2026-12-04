@@ -62,15 +62,15 @@ func (l placed) bounds() rect {
 // the root of the render tree.
 type placedText struct {
 	*textLeaf
-	ctm     matrix
+	ctm     pdf.Matrix
 	opacity float64
 }
 
 func textLeaves(im *Image) []placedText {
 	var out []placedText
-	var walk func(n *node, m matrix, op float64)
-	walk = func(n *node, m matrix, op float64) {
-		m = n.m.mul(m)
+	var walk func(n *node, m pdf.Matrix, op float64)
+	walk = func(n *node, m pdf.Matrix, op float64) {
+		m = n.m.Mul(m)
 		op *= n.opacity
 		if t, ok := n.leaf.(*textLeaf); ok {
 			out = append(out, placedText{t, m, op})
@@ -80,7 +80,7 @@ func textLeaves(im *Image) []placedText {
 		}
 	}
 	if im.root != nil {
-		walk(im.root, identity, 1)
+		walk(im.root, pdf.Identity, 1)
 	}
 	return out
 }

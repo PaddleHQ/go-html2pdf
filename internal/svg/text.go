@@ -6,6 +6,7 @@ import (
 	"github.com/PaddleHQ/go-html2pdf/internal/bidi"
 	"github.com/PaddleHQ/go-html2pdf/internal/dom"
 	"github.com/PaddleHQ/go-html2pdf/internal/font"
+	"github.com/PaddleHQ/go-html2pdf/internal/pdf"
 )
 
 // textPos is the positioning carried by a <text> or <tspan> for the first
@@ -35,7 +36,7 @@ type textSpan struct {
 
 // firstLength resolves the first entry of a length list attribute.
 func firstLength(n *dom.Node, name string, ref float64, st *style) (float64, bool) {
-	v := strings.TrimSpace(n.Attrs[name])
+	v := strings.TrimSpace(n.Attr(name))
 	if i := strings.IndexAny(v, ", \t\n\r"); i >= 0 {
 		v = v[:i]
 	}
@@ -43,7 +44,7 @@ func firstLength(n *dom.Node, name string, ref float64, st *style) (float64, boo
 	if !ok {
 		return 0, false
 	}
-	return l.resolve(ref, st.fontSize), true
+	return l.resolve(ref, st.lengths()), true
 }
 
 // collectText flattens the content of a text element into spans.
@@ -57,7 +58,7 @@ func (c *compiler) collectText(n *dom.Node, st *style, vp viewport, depth int, p
 	pos.dx, _ = firstLength(n, "dx", vp.w, st)
 	pos.dy, _ = firstLength(n, "dy", vp.h, st)
 	pending.merge(pos)
-	for ch := n.FirstChild; ch != nil && c.work < maxWork; ch = ch.NextSibling {
+	for ch := n.FirstChild; ch != nil && c.work < c.maxWork; ch = ch.NextSibling {
 		c.work++ // every node walked costs, even one that adds no text
 		switch ch.Type {
 		case dom.TextNode:
@@ -315,7 +316,7 @@ func faceFor(sel *font.Selection, primary *font.Face, r rune) *font.Face {
 // within the node and work budgets.
 func (l *textLayout) flush(f *font.Face, s string, st *style, y float64) {
 	c := l.c
-	if s == "" || c.nodes >= maxNodes || c.work >= maxWork {
+	if s == "" || c.nodes >= maxNodes || c.work >= c.maxWork {
 		return
 	}
 	c.work += len(s)
@@ -424,7 +425,7 @@ func paraLevel(paras []bidi.Paragraph, i int) uint8 {
 func (l *textLayout) bidiSpans(spans []placedSpan, base bidi.Direction) {
 	bt := l.newBidiText(spans, base)
 	k := 0
-	for s0 := 0; s0 < len(spans) && l.c.work < maxWork; {
+	for s0 := 0; s0 < len(spans) && l.c.work < l.c.maxWork; {
 		s1 := s0 + 1
 		for s1 < len(spans) && !spans[s1].at.hasX && !spans[s1].at.hasY {
 			s1++
@@ -524,7 +525,7 @@ func (c *compiler) paintRuns(runs []textRun, vp viewport) *node {
 	bbox := func() (rect, bool) {
 		var b bounds
 		for _, r := range runs {
-			b.addRect(r.t.box(), identity)
+			b.addRect(r.t.box(), pdf.Identity)
 		}
 		return b.rect(), b.ok
 	}
