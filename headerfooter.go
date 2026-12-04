@@ -148,19 +148,30 @@ func (r *run) prepareHeaders() error {
 	return nil
 }
 
+// header returns the header of an object with DefaultHeader's texts and
+// line filled in. It returns a copy: a Document may be written by several
+// goroutines at once, so its options are never changed.
+func (p *pageOptions) header() headerFooter {
+	h := p.Header
+	if p.DefaultHeader {
+		h.Left, h.Right, h.Line = or(h.Left, "[webpage]"), or(h.Right, "[page]/[toPage]"), true
+	}
+	return h
+}
+
 // prepareObjectHF prepares the header and footer of an object, raising
 // needTop and needBottom to the heights they need.
 func (r *run) prepareObjectHF(st *objState, needTop, needBottom *float64) error {
 	o := &st.o.opts
 	for _, header := range []bool{true, false} {
-		hf := &o.Footer
+		hf := o.Footer
 		if header {
-			hf = &o.Header
+			hf = o.header()
 		}
 		if !hf.active() {
 			continue
 		}
-		hs, height, err := r.prepareHF(st, hf, header)
+		hs, height, err := r.prepareHF(st, &hf, header)
 		if err != nil {
 			return err
 		}
