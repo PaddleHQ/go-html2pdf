@@ -50,7 +50,7 @@ func TestFontFaceDescriptors(t *testing.T) {
 		{Family: "Lato", Sources: []string{"a.woff2"}, MinWeight: 300, MaxWeight: 300, Ranges: [][2]rune{{0x100, 0x24F}, {0x259, 0x259}}},
 		{Family: "Lato", Sources: []string{"b.woff2"}, MinWeight: 100, MaxWeight: 900, Italic: true, Ranges: [][2]rune{{0, 0xFF}}},
 		{Family: "Lato", Sources: []string{"c.woff2"}, MinWeight: 200, MaxWeight: 900},
-		{Family: "Lato", Sources: []string{"d.woff2"}, MinWeight: 700, MaxWeight: 700, Bold: true},
+		{Family: "Lato", Sources: []string{"d.woff2"}, MinWeight: 700, MaxWeight: 700},
 		{Family: "Lato", Sources: []string{"e.woff2"}, MinWeight: 400, MaxWeight: 400},
 		{Family: "Lato", Sources: []string{"f.woff2"}, MinWeight: 400, MaxWeight: 400},
 		{Family: "Lato", Sources: []string{"g.woff2"}, MinWeight: 400, MaxWeight: 400},
