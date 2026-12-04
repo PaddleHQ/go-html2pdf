@@ -29,7 +29,6 @@ type drawer struct {
 	pg       *pdf.Page
 	line     lineState
 	stack    []lineState
-	images   map[*imageSrc]*pdf.Image // registered images, nil for one that failed
 	reg      *imageRegistry
 	shadings map[string]*pdf.Shading // keyed by geometry and stops; see shading
 	key      []byte
@@ -167,18 +166,7 @@ func (d *drawer) clip(clips []clip, m pdf.Matrix) {
 // document once, so its data is hashed once however many instances and
 // draws there are.
 func (d *drawer) image(l *imageLeaf, m pdf.Matrix, opacity float64) {
-	img, seen := d.images[l.src]
-	if !seen {
-		if d.reg != nil {
-			img = d.reg.image(d.doc, l.src)
-		} else {
-			img, _ = d.doc.AddImage(l.src.data, pdf.ImageOptions{})
-		}
-		if d.images == nil {
-			d.images = map[*imageSrc]*pdf.Image{}
-		}
-		d.images[l.src] = img
-	}
+	img := d.reg.image(d.doc, l.src)
 	if img == nil {
 		return
 	}
