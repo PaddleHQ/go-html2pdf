@@ -2,7 +2,6 @@ package layout
 
 import (
 	"fmt"
-	"maps"
 	"math"
 	"strconv"
 	"strings"
@@ -265,10 +264,7 @@ func (c *ctx) buildEmbedded(b *Box, ps *Style, vars *varEnv) *Box {
 // svgInherited returns the computed values of an inline <svg>'s parent ps
 // that the <svg> inherits, with the parent's custom properties.
 func svgInherited(ps *Style, vars *varEnv) map[string]string {
-	m := map[string]string{}
-	if vars != nil {
-		maps.Copy(m, vars.m)
-	}
+	m := vars.all()
 	if ps == nil {
 		return m
 	}
