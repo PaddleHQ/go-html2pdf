@@ -8,12 +8,20 @@ import (
 	"unicode/utf16"
 )
 
+// maxNum bounds the numbers written: ISO 32000-1 Annex C, mandatory in
+// PDF/A, limits integers to ±(2^31−1), and a large real without a fraction
+// is written as an integer.
+const maxNum = math.MaxInt32
+
 // appendNum appends v in the most compact plain decimal form with at most
-// prec decimals: no exponent, no trailing zeros and no negative zero.
+// prec decimals: no exponent, no trailing zeros and no negative zero. NaN
+// is written as 0, and values beyond ±maxNum, infinities included, as
+// ±maxNum.
 func appendNum(b []byte, v float64, prec int) []byte {
-	if math.IsNaN(v) || math.IsInf(v, 0) {
+	if math.IsNaN(v) {
 		return append(b, '0')
 	}
+	v = min(max(v, -maxNum), maxNum)
 	start := len(b)
 	b = strconv.AppendFloat(b, v, 'f', prec, 64)
 	if prec > 0 {
