@@ -442,6 +442,9 @@ type Computed struct {
 	// rule such as "display: -webkit-box; display: flex" cascades to flex
 	// but leaves -webkit-box here, which is what wkhtmltopdf renders.
 	LegacyDisplay string
+	// Pending maps each longhand of Decls whose value awaits var()
+	// substitution to the property it was declared as (see Resolve).
+	Pending map[string]string
 }
 
 // Compute returns the cascaded values of element n. A non-element gets an
@@ -513,12 +516,21 @@ var modernDisplay = ascii.Words("flex inline-flex -webkit-flex -webkit-inline-fl
 // LegacyDisplay.
 func setDecls(out *Computed, ds []Declaration, important bool) {
 	for _, d := range ds {
-		if d.Important == important {
-			out.Decls[d.Name] = d.Value
-			if d.Name == "display" && !modernDisplay.Has(d.Value) && !IsPending(d.Value) {
+		if d.Important != important {
+			continue
+		}
+		out.Decls[d.Name] = d.Value
+		if d.Pending == "" {
+			delete(out.Pending, d.Name)
+			if d.Name == "display" && !modernDisplay.Has(d.Value) {
 				out.LegacyDisplay = d.Value
 			}
+			continue
 		}
+		if out.Pending == nil {
+			out.Pending = map[string]string{}
+		}
+		out.Pending[d.Name] = d.Pending
 	}
 }
 
