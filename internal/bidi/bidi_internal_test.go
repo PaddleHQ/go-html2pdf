@@ -43,27 +43,27 @@ func TestLevels(t *testing.T) {
 		want string // one digit per rune
 		para uint8
 	}{
-		{"empty", "", Auto, "", 0},
+		{"empty", "", auto, "", 0},
 		{"empty rtl", "", RTL, "", 1},
-		{"neutrals only", " .", Auto, "00", 0},
+		{"neutrals only", " .", auto, "00", 0},
 		{"neutrals only rtl", " .", RTL, "11", 1},
 		{"pure ltr", "abc def", LTR, "0000000", 0},
 		{"ltr text in rtl paragraph", "abc", RTL, "222", 1},
-		{"pure hebrew auto", "אבג", Auto, "111", 1},
+		{"pure hebrew auto", "אבג", auto, "111", 1},
 		{"pure hebrew ltr base", "אבג", LTR, "111", 0},
-		{"hebrew with points", "אֵב", Auto, "111", 1},
-		{"hebrew with numbers", "אבג 123 דהו", Auto, "11112221111", 1},
+		{"hebrew with points", "אֵב", auto, "111", 1},
+		{"hebrew with numbers", "אבג 123 דהו", auto, "11112221111", 1},
 		{"hebrew with numbers ltr base", "אבג 123 דהו", LTR, "11112221111", 0},
-		{"english inside hebrew", "אבג abc דהו", Auto, "11112221111", 1},
-		{"hebrew inside english", "abc אבג def", Auto, "00001110000", 0},
-		{"arabic with arabic-indic digits", "عدد ١٢٣", Auto, "1111222", 1},
-		{"arabic with european digits", "عدد 123", Auto, "1111222", 1},
+		{"english inside hebrew", "אבג abc דהו", auto, "11112221111", 1},
+		{"hebrew inside english", "abc אבג def", auto, "00001110000", 0},
+		{"arabic with arabic-indic digits", "عدد ١٢٣", auto, "1111222", 1},
+		{"arabic with european digits", "عدد 123", auto, "1111222", 1},
 		{"arabic with european digits in ltr", "abc عدد 123", LTR, "00001111222", 0},
 		{"arabic-indic digits in ltr", "abc ١٢٣ def", LTR, "00002220000", 0},
 		{"digits after latin stay ltr", "אב abc 123", RTL, "1112222222", 1},
-		{"currency sign joins number", "אב $10", Auto, "111222", 1},
-		{"separator inside number", "אב 1,5", Auto, "111222", 1},
-		{"separator between number kinds", "אב 1,א", Auto, "111211", 1},
+		{"currency sign joins number", "אב $10", auto, "111222", 1},
+		{"separator inside number", "אב 1,5", auto, "111222", 1},
+		{"separator between number kinds", "אב 1,א", auto, "111211", 1},
 		{"trailing punctuation ltr", "abc אבג.", LTR, "00001110", 0},
 		{"trailing punctuation rtl", "אבג abc.", RTL, "11112221", 1},
 		{"trailing punctuation after hebrew in ltr", "אבג!", LTR, "1110", 0},
@@ -84,12 +84,12 @@ func TestLevels(t *testing.T) {
 		{"fsi isolate ltr content", "א" + fsi + "a" + pdi + "ב", RTL, "11211", 1},
 		{"isolate hides its content from neutrals", "א" + lri + "a" + pdi + " ב", LTR, "112111", 0},
 		{"unmatched pdi", "a" + pdi + "b", LTR, "000", 0},
-		{"auto skips isolate", rli + "א" + pdi + " a", Auto, "01000", 0},
-		{"auto ignores digits", "123 אבג", Auto, "2221111", 1},
-		{"auto arabic", "ب a", Auto, "112", 1},
-		{"auto first strong ltr", "a א", Auto, "001", 0},
+		{"auto skips isolate", rli + "א" + pdi + " a", auto, "01000", 0},
+		{"auto ignores digits", "123 אבג", auto, "2221111", 1},
+		{"auto arabic", "ب a", auto, "112", 1},
+		{"auto first strong ltr", "a א", auto, "001", 0},
 		{"boundary neutral", "א\u200bב", LTR, "111", 0},
-		{"paragraphs resolved separately", "abc\nאבג", Auto, "0000111", 0},
+		{"paragraphs resolved separately", "abc\nאבג", auto, "0000111", 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -103,7 +103,7 @@ func TestLevels(t *testing.T) {
 
 func TestLevelsParagraphs(t *testing.T) {
 	text := []rune("abc\nאבג 1")
-	levels, paras := Levels(text, Auto)
+	levels, paras := Levels(text, auto)
 	assert.Equal(t, "000011112", levelString(levels))
 	assert.Equal(t, []Paragraph{{End: 4, Level: 0}, {End: 9, Level: 1}}, paras)
 
@@ -114,7 +114,7 @@ func TestLevelsParagraphs(t *testing.T) {
 func TestLineLevels(t *testing.T) {
 	// "abc DEF GHI" with Hebrew in caps, wrapped after "DEF ".
 	text := []rune("abc דהו זחט")
-	levels, paras := Levels(text, Auto)
+	levels, paras := Levels(text, auto)
 	line := text[:8]
 	order := VisualOrder(LineLevels(line, levels[:8], paras[0].Level))
 	got := make([]rune, len(order))
@@ -253,7 +253,7 @@ func TestHasRTLMatchesLevels(t *testing.T) {
 		if HasRTL(string(valid)) {
 			continue
 		}
-		levels, paras := Levels(valid, Auto)
+		levels, paras := Levels(valid, auto)
 		for _, p := range paras {
 			require.Equal(t, uint8(0), p.Level, "HasRTL(%+q) = false but paragraph level is non-zero", string(valid))
 		}
@@ -310,7 +310,7 @@ func randomText(rng *rand.Rand, n int) []rune {
 
 func checkInvariants(t *testing.T, text []rune) {
 	t.Helper()
-	for _, base := range []Direction{LTR, RTL, Auto, 7} {
+	for _, base := range []Direction{LTR, RTL, auto, 7} {
 		levels, paras := Levels(text, base)
 		require.Len(t, levels, len(text), "Levels(%+q, %d)", string(text), base)
 		require.NotEmpty(t, paras, "Levels(%+q, %d): paragraphs", string(text), base)

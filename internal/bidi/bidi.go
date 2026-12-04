@@ -11,13 +11,15 @@ import (
 // Direction is a paragraph base direction.
 type Direction int8
 
-// Paragraph base directions: left-to-right, right-to-left, or detected from
-// the first strong character (rules P2 and P3).
+// Paragraph base directions: left-to-right and right-to-left.
 const (
-	LTR  Direction = 0
-	RTL  Direction = 1
-	Auto Direction = -1
+	LTR Direction = 0
+	RTL Direction = 1
 )
+
+// auto detects the direction from the first strong character (rules P2 and
+// P3). Callers set the direction from CSS; the conformance tests need P2/P3.
+const auto Direction = -1
 
 // Paragraph is the extent and resolved level of one paragraph of the text
 // passed to Levels.
@@ -120,7 +122,7 @@ func HasRTL(s string) bool {
 
 // Levels runs the Unicode Bidirectional Algorithm (UAX #9) on logical-order
 // text and returns the resolved embedding level of every rune (after rules
-// P2–P3, X1–X10, W1–W7, N0–N2, I1–I2) plus the paragraphs. base Auto applies
+// P2–P3, X1–X10, W1–W7, N0–N2, I1–I2) plus the paragraphs. base auto applies
 // P2/P3 (first strong character, default LTR). Line-dependent rules (L1, L2)
 // are not applied; see LineLevels and VisualOrder.
 // Runes removed by X9 (explicit formatting chars, BN) get the level of the
@@ -219,7 +221,7 @@ func (rs *resolver) resolve(text []rune, orig []class, levels []uint8, base Dire
 }
 
 // paragraphLevel returns the paragraph embedding level for base, applying
-// P2 and P3 when base is Auto.
+// P2 and P3 when base is auto.
 func (rs *resolver) paragraphLevel(base Direction) uint8 {
 	switch base {
 	case LTR:

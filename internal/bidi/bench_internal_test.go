@@ -18,7 +18,7 @@ func BenchmarkLevels100k(b *testing.B) {
 	text := mixedText(100_000)
 	b.ReportAllocs()
 	for b.Loop() {
-		Levels(text, Auto)
+		Levels(text, auto)
 	}
 }
 
@@ -26,7 +26,7 @@ func BenchmarkLevelsASCII100k(b *testing.B) {
 	text := []rune(strings.Repeat("The quick brown fox (jumps) over 13 lazy dogs. ", 2200))[:100_000]
 	b.ReportAllocs()
 	for b.Loop() {
-		Levels(text, Auto)
+		Levels(text, auto)
 	}
 }
 
