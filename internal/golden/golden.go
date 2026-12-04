@@ -60,10 +60,10 @@ func Compare(t testing.TB, name, got string, update bool) {
 	}
 	//nolint:gosec // G304: path is a golden file under testdata chosen by the calling test, not user input
 	b, err := os.ReadFile(path)
-	require.NoError(t, err, "run the tests with -update to create it (go test ./internal/layout -run Golden -update)")
+	require.NoError(t, err, "run the tests with -update to create it (go test . ./internal/layout -run Golden -update)")
 	want := strings.ReplaceAll(string(b), "\r\n", "\n")
 	assert.Equal(t, want, got, "%s differs from the golden file; if the change is intended, run\n"+
-		"  go test ./internal/layout -run Golden -update", path)
+		"  go test . ./internal/layout -run Golden -update", path)
 }
 
 // write replaces the golden file at path with got.
