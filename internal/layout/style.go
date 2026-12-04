@@ -71,7 +71,9 @@ type Style struct {
 	BorderS         [4]BorderStyle
 	BorderC         [4]Color
 	borderCSet      [4]bool
-	Radius          [4]float64
+	// Radius holds the horizontal and vertical radius of each corner, top
+	// left first; percentages refer to the border box (see radii).
+	Radius [4][2]Length
 
 	W, H, MinW, MaxW, MinH, MaxH Length
 	BorderBox                    bool
@@ -178,7 +180,7 @@ func (c *ctx) computeStyleEnv(decl *css.Computed, p *Style, pv *varEnv) (*Style,
 		sc.side(i, side)
 	}
 	for i, name := range css.RadiusLonghands {
-		sc.px(name, &s.Radius[i])
+		sc.radius(name, &s.Radius[i])
 	}
 	sc.sizes()
 	sc.table()
@@ -585,6 +587,41 @@ func (sc *styleComputer) borderWidth(side string) float64 {
 		}
 	}
 	return w
+}
+
+// radius reads a corner radius: one length-percentage for both axes, or a
+// horizontal and a vertical one.
+func (sc *styleComputer) radius(name string, dst *[2]Length) {
+	v, ok := sc.val(name)
+	if !ok {
+		return
+	}
+	parts := valueFields(v)
+	if len(parts) == 0 || len(parts) > 2 {
+		return
+	}
+	var r [2]Length
+	for i := range r {
+		l, ok := parseLength(parts[min(i, len(parts)-1)], sc.lc)
+		if !ok || l.U != UPx && l.U != UPct || l.V < 0 {
+			return
+		}
+		r[i] = l
+	}
+	*dst = r
+}
+
+// rounded reports whether any corner of the box has a radius.
+func (s *Style) rounded() bool { return s.Radius != [4][2]Length{} }
+
+// radii resolves the corner radii for a border box of w × h: horizontal
+// radii against the width, vertical ones against the height.
+func (s *Style) radii(w, h float64) [4][2]float64 {
+	var r [4][2]float64
+	for i, c := range s.Radius {
+		r[i] = [2]float64{c[0].px(w), c[1].px(h)}
+	}
+	return r
 }
 
 // sizes computes the box sizes and offsets.
