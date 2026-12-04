@@ -345,7 +345,7 @@ func (c *ctx) usedWidth(b *Box, cw, stretch float64) float64 {
 		w = stretch
 	default:
 		mn, mx := c.minMax(b)
-		w = math.Min(mx, math.Max(mn, cw-hx-st.Margin[left].px(cw)-st.Margin[right].px(cw)))
+		w = min(mx, max(mn, cw-hx-st.Margin[left].px(cw)-st.Margin[right].px(cw)))
 	}
 	return max(clampWidth(st, cw, hx, w), 0)
 }
