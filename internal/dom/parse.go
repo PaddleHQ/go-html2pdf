@@ -241,6 +241,9 @@ func (p *parser) parseTag() (name string, attrs map[string]string, selfClosing, 
 	name = ascii.ToLower(s[start:i])
 	attrs = map[string]string{}
 	for {
+		// A '/' ends the tag self-closed only as a separator: in an unquoted
+		// value such as width=5/ it is part of the value.
+		sep := i
 		i = skipSeparators(s, i)
 		if i >= len(s) {
 			p.pos = i
@@ -248,7 +251,7 @@ func (p *parser) parseTag() (name string, attrs map[string]string, selfClosing, 
 		}
 		if s[i] == '>' {
 			p.pos = i + 1
-			return name, attrs, s[i-1] == '/', true
+			return name, attrs, i > sep && s[i-1] == '/', true
 		}
 		var an, val string
 		an, val, i, ok = readAttr(s, i)
@@ -615,9 +618,7 @@ func (p *parser) tableCell(ti int) {
 
 func (p *parser) startTag(name string, attrs map[string]string, selfClosing bool) {
 	p.skipLF = false
-	if name == "image" {
-		name = "img"
-	}
+	name = p.htmlName(name)
 	switch name {
 	case tagHTML, tagHead, tagBody:
 		p.rootStartTag(name, attrs)
@@ -647,6 +648,15 @@ func (p *parser) startTag(name string, attrs map[string]string, selfClosing bool
 		p.push(el)
 		p.trackFormatting(el, foreign)
 	}
+}
+
+// htmlName applies HTML's rename of the image start tag, which SVG content
+// is exempt from.
+func (p *parser) htmlName(name string) string {
+	if name == "image" && !p.inForeign() {
+		return "img"
+	}
+	return name
 }
 
 // prepareStart closes what an HTML start tag implies the end of and

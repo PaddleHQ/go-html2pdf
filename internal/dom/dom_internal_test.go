@@ -209,6 +209,9 @@ func TestParseBody(t *testing.T) {
 		{"truncated tag dropped", `a<div class="x`, `body("a")`},
 		{"content after body end", `<body><p>a</p></body></html><p>b`, `body(p("a") p("b"))`},
 		{"image alias", `<image src=a>`, `body(img[src="a"])`},
+		{"svg image stays image", `<svg><image href=a /></svg><image src=b>`, `body(svg(image[href="a"]) img[src="b"])`},
+		{"unquoted value keeps its slash", `<svg><rect width=5/><circle/></svg>`, `body(svg(rect[width="5/"](circle)))`},
+		{"slash after quoted value self-closes", `<svg><rect width="5"/><circle/></svg>`, `body(svg(rect[width="5"] circle))`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
