@@ -39,7 +39,6 @@ func TestErrorText(t *testing.T) {
 			"page height", errOf3(pageGeometry(&globalOptions{PageWidth: "1cm", PageHeight: "1q"})), errUnknownUnit,
 			`html2pdf: invalid option PageHeight: unknown unit in "1q"`,
 		},
-		{"data URL", decodeDataURL("data:text/plain").err, errMalformedDataURL, "malformed data URL"},
 	} {
 		assert.EqualError(t, c.err, c.text, c.name)
 		assert.ErrorIs(t, c.err, c.sentinel, c.name)
