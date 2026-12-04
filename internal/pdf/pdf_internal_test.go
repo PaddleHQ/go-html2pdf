@@ -1307,6 +1307,8 @@ func TestFieldNamesAreUnique(t *testing.T) {
 	p.TextField("", "b", 10, 40, 80, 20, 0, false)
 	p.TextField("", "c", 10, 70, 80, 20, 0, false)
 	p.Checkbox("field2", false, 10, 100, 12, 12)
+	p.TextField("user.email", "d", 10, 130, 80, 20, 0, false)
+	p.TextField("user_email", "e", 10, 160, 80, 20, 0, false)
 	pp := parsePDF(t, render(t, d))
 
 	seen := map[string]bool{}
@@ -1316,5 +1318,5 @@ func TestFieldNamesAreUnique(t *testing.T) {
 		assert.False(t, seen[m[1]], "duplicate field name %q", m[1])
 		seen[m[1]] = true
 	}
-	assert.Equal(t, map[string]bool{"field2": true, "field3": true, "field4": true, "field2_2": true}, seen, "field names")
+	assert.Equal(t, map[string]bool{"field2": true, "field3": true, "field4": true, "field2_2": true, "user_email": true, "user_email_2": true}, seen, "field names")
 }
