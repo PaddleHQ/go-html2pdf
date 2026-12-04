@@ -29,7 +29,7 @@ func (r *run) addFontFace(ff css.FontFace, ld *loader) {
 		r.fontFaces = map[string]bool{}
 	}
 	r.fontFaces[key] = true
-	cache := ld.opts.Cache
+	cache := ld.g.Cache
 	if cache != nil && cache.kinds&CacheDecodedFonts == 0 {
 		cache = nil
 	}
