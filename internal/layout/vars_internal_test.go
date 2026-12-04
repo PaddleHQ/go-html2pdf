@@ -1,11 +1,15 @@
 package layout
 
 import (
+	"fmt"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/css"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // decls parses a declaration block the way the cascade does.
@@ -97,4 +101,49 @@ func TestVarSubstitutionInStyle(t *testing.T) {
 	assert.Equal(t, Color{G: 128.0 / 255, A: 1}, s.Color, "color, want inherited green")
 	assert.Zero(t, s.BgColor.A, "background-color alpha, want initial transparent")
 	assert.Equal(t, [4]Length{}, s.Padding, "padding, want initial 0")
+}
+
+// An element declaring one custom property costs its own declarations, not
+// every custom property in scope.
+func TestCustomEnvCostsOwnDeclarations(t *testing.T) {
+	timed := func(vars int) time.Duration {
+		c := &ctx{cfg: Config{Width: 800}, remSize: 16}
+		var sb strings.Builder
+		for i := range vars {
+			fmt.Fprintf(&sb, "--v%d: %d; ", i, i)
+		}
+		_, root := c.computeStyleEnv(decls(sb.String()+"--x: 1"), nil, nil)
+		kids := make([]*css.Computed, 4000)
+		for i := range kids {
+			kids[i] = decls(fmt.Sprintf("--own: %d", i))
+		}
+		start := time.Now()
+		for _, d := range kids {
+			_, e := c.computeStyleEnv(d, nil, root)
+			v, ok := e.lookup("--x")
+			require.True(t, ok)
+			require.Equal(t, "1", v)
+		}
+		return time.Since(start)
+	}
+	few, many := timed(0), timed(500)
+	assert.Less(t, many, 3*few+20*time.Millisecond, "4,000 elements: %v under 500 properties, %v under none", many, few)
+}
+
+func TestCustomEnvDeepChain(t *testing.T) {
+	c := &ctx{cfg: Config{Width: 800}, remSize: 16}
+	var env *varEnv
+	for i := range 100 {
+		_, env = c.computeStyleEnv(decls(fmt.Sprintf("--d%d: %d; --last: %d", i, i, i)), nil, env)
+	}
+	for _, name := range []string{"--d0", "--d50", "--d99"} {
+		_, ok := env.lookup(name)
+		assert.True(t, ok, name)
+	}
+	v, _ := env.lookup("--last")
+	assert.Equal(t, "99", v)
+	_, env = c.computeStyleEnv(decls("--d0: initial"), nil, env)
+	_, ok := env.lookup("--d0")
+	assert.False(t, ok, "an invalid value hides the inherited one")
+	assert.Len(t, env.all(), 100, "every valid property in scope")
 }

@@ -9,5 +9,5 @@ type Config struct {
 type ctx struct {
 	cfg     Config
 	remSize float64
-	envs    map[string]*varEnv // interned custom property environments
+	envs    map[envKey]*varEnv // interned custom property environments
 }
