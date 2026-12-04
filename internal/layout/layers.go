@@ -32,7 +32,7 @@ func (c *ctx) clip(idx int, b *Box, x, y, w, h float64) {
 		r, bw := st.Radius, st.BorderW
 		adj := [4][2]int{{top, left}, {top, right}, {bottom, right}, {bottom, left}}
 		for i := range r {
-			r[i] = math.Max(r[i]-math.Max(bw[adj[i][0]], bw[adj[i][1]]), 0)
+			r[i] = max(r[i]-max(bw[adj[i][0]], bw[adj[i][1]]), 0)
 		}
 		if r != [4]float64{} {
 			it.Deco = &Deco{Radius: r}
