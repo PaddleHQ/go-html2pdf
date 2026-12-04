@@ -354,3 +354,20 @@ func TestNonFiniteGeometryIsDropped(t *testing.T) {
 		}
 	}
 }
+
+func TestRemOnTheRootElement(t *testing.T) {
+	// The root's own properties use its font size for rem, as its
+	// descendants do.
+	im := mustParse(t, `<svg font-size="20" stroke="red" stroke-width="0.5rem"><rect width="1" height="1"/></svg>`)
+	ls := leaves(im)
+	require.Len(t, ls, 1)
+	require.NotNil(t, ls[0].line)
+	assert.InDelta(t, 10, ls[0].line.width, 1e-9)
+
+	// An inline <svg> resolves rem against the HTML root's font size.
+	doc := dom.Parse(`<svg font-size="20"><rect width="2rem" height="1rem"/></svg>`)
+	root := doc.FindAll("svg")[0]
+	im, err := Parse(root, Options{RootFontSize: 10})
+	require.NoError(t, err)
+	assert.True(t, rectNear(rect{0, 0, 20, 10}, leaves(im)[0].bounds()), "%+v", leaves(im)[0].bounds())
+}
