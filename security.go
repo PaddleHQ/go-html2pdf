@@ -44,7 +44,7 @@ func (r *run) checkSecurityOptions() error {
 	if e == nil {
 		return nil
 	}
-	if part, _ := pdfaPart(r.g.meta.PDFA); part > 0 {
+	if r.g.meta.PDFA != PDFANone {
 		return fmt.Errorf("%w: PDF/A forbids encryption (UserPassword, OwnerPassword, Permissions)", ErrPDFA)
 	}
 	// SetEncryption checks the passwords; try them on a scratch document so

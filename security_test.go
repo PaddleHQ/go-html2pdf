@@ -60,12 +60,12 @@ func TestEncryptionOptions(t *testing.T) {
 }
 
 func TestEncryptionErrors(t *testing.T) {
-	d := html2pdf.New(html2pdf.PDFA("2b"), html2pdf.UserPassword("u"))
+	d := html2pdf.New(html2pdf.PDFA(html2pdf.PDFA2b), html2pdf.UserPassword("u"))
 	d.AddHTML(securityHTML)
 	_, err := d.Bytes()
 	assert.ErrorIs(t, err, html2pdf.ErrPDFA, "PDFA with a password")
 	assert.ErrorContains(t, err, "encryption", "PDFA with a password")
-	d = html2pdf.New(html2pdf.PDFA("3b"), html2pdf.Permissions(html2pdf.PermitPrint))
+	d = html2pdf.New(html2pdf.PDFA(html2pdf.PDFA3b), html2pdf.Permissions(html2pdf.PermitPrint))
 	d.AddHTML(securityHTML)
 	_, err = d.Bytes()
 	assert.ErrorIs(t, err, html2pdf.ErrPDFA, "PDFA with permissions")

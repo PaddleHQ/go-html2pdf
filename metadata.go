@@ -14,16 +14,11 @@ import (
 // drawn in a font that cannot be embedded or because EnableForms is set.
 var ErrPDFA = errors.New("html2pdf: cannot produce PDF/A")
 
-var (
-	errPDFALevel = errors.New("html2pdf: unsupported PDF/A level")
-	errPDFA1     = errors.New(`PDF/A-1 forbids the transparency used for opacity, soft masks and image alpha; use "2b"`)
-)
-
 // metaOptions are the document metadata options (see options.go).
 type metaOptions struct {
 	Author, Subject, Keywords, Creator, Lang string
 	XMP                                      bool
-	PDFA                                     string
+	PDFA                                     PDFALevel
 }
 
 // docMeta is the metadata a document declares about itself.
@@ -59,28 +54,11 @@ func readDocMeta(doc *dom.Node) docMeta {
 	return m
 }
 
-// pdfaPart parses the PDFA option: "" (off), "2b" or "3b".
-func pdfaPart(level string) (int, error) {
-	l := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(level)), "pdf/a-")
-	switch l {
-	case "":
-		return 0, nil
-	case "2b":
-		return 2, nil
-	case "3b":
-		return 3, nil
-	case "1a", "1b":
-		return 0, fmt.Errorf("html2pdf: PDF/A-%s is not supported: %w", l, errPDFA1)
-	}
-	return 0, fmt.Errorf("%w %q (supported: \"2b\", \"3b\")", errPDFALevel, level)
-}
-
 // checkMetadataOptions rejects option combinations that cannot produce
 // PDF/A before any document is loaded.
 func (r *run) checkMetadataOptions() error {
-	part, err := pdfaPart(r.g.meta.PDFA)
-	if err != nil || part == 0 {
-		return err
+	if r.g.meta.PDFA == PDFANone {
+		return nil
 	}
 	for _, o := range r.d.objects {
 		if o.opts.EnableForms {
@@ -120,8 +98,7 @@ func (r *run) setMetadata() {
 		Created:  r.now,
 	}
 	r.pdf.SetXMP(g.meta.XMP)
-	part, _ := pdfaPart(g.meta.PDFA) // validated by checkMetadataOptions
-	_ = r.pdf.SetPDFA(part)          // cannot fail: pdfaPart returns only parts pdf supports
+	_ = r.pdf.SetPDFA(g.meta.PDFA.part()) // cannot fail: PDFA accepts only the parts pdf supports
 }
 
 // checkPDFA reports content drawn so far that cannot be written as PDF/A.

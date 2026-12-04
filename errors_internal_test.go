@@ -45,11 +45,7 @@ func TestErrorText(t *testing.T) {
 			"orientation", errOf3(pageGeometry(&globalOptions{Orientation: "sideways"})), errUnknownOrientation,
 			`html2pdf: invalid option Orientation: unknown orientation "sideways"`,
 		},
-		{"PDF/A level", errOf(pdfaPart("4u")), errPDFALevel, `html2pdf: unsupported PDF/A level "4u" (supported: "2b", "3b")`},
-		{
-			"PDF/A-1", errOf(pdfaPart("1B")), errPDFA1,
-			`html2pdf: PDF/A-1b is not supported: PDF/A-1 forbids the transparency used for opacity, soft masks and image alpha; use "2b"`,
-		},
+		{"PDF/A level", bytesErr(docWith(PDFA(9))), errUnknownPDFALevel, "html2pdf: invalid option PDFA: unknown PDF/A level 9"},
 		{"cipher", bytesErr(docWith(EncryptionCipher(Cipher(7)))), errUnknownCipher, "html2pdf: unknown encryption cipher 7"},
 		{
 			"invalid page size", errOf3(pageGeometry(&globalOptions{PageWidth: "0", PageHeight: "297mm"})), errInvalidPageSize,
