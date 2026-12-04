@@ -833,3 +833,63 @@ func (t *ttFont) advance(gid uint16) float64 {
 	}
 	return float64(u16(t.hmtx, 4*i)) * t.scale
 }
+
+// tableChecksum is the sfnt checksum of b: the sum of its big-endian 32-bit
+// words, the last one padded with zeros.
+func tableChecksum(b []byte) uint32 {
+	var sum uint32
+	for i := 0; i < len(b); i += 4 {
+		var w [4]byte
+		copy(w[:], b[i:])
+		sum += binary.BigEndian.Uint32(w[:])
+	}
+	return sum
+}
+
+// sfntTable is one table of a font being reassembled.
+type sfntTable struct {
+	tag  string
+	data []byte
+}
+
+// assembleSFNT serializes tables into an sfnt with the given flavor
+// (0x00010000, 'true' or 'OTTO'), sorted by tag, 4-byte aligned, with
+// correct table checksums and head.checkSumAdjustment.
+func assembleSFNT(flavor uint32, tables []sfntTable) []byte {
+	sort.Slice(tables, func(i, j int) bool { return tables[i].tag < tables[j].tag })
+	n := len(tables)
+	entrySelector := 0
+	for 1<<(entrySelector+1) <= n {
+		entrySelector++
+	}
+	searchRange := 16 << entrySelector
+	size := 12 + 16*n
+	for _, t := range tables {
+		size += (len(t.data) + 3) &^ 3
+	}
+	out := make([]byte, size)
+	put32(out, 0, flavor)
+	put16(out, 4, uint16(n))
+	put16(out, 6, uint16(searchRange))
+	put16(out, 8, uint16(entrySelector))
+	put16(out, 10, uint16(16*n-searchRange))
+	off := 12 + 16*n
+	headOff := -1
+	for i, t := range tables {
+		rec := 12 + 16*i
+		copy(out[rec:rec+4], t.tag)
+		copy(out[off:], t.data)
+		if t.tag == tagHead && len(t.data) >= 12 {
+			headOff = off
+			put32(out, off+8, 0) // checksummed as zero
+		}
+		put32(out, rec+4, tableChecksum(out[off:off+len(t.data)]))
+		put32(out, rec+8, uint32(off))
+		put32(out, rec+12, uint32(len(t.data)))
+		off += (len(t.data) + 3) &^ 3
+	}
+	if headOff >= 0 {
+		put32(out, headOff+8, 0xB1B0AFBA-tableChecksum(out))
+	}
+	return out
+}
