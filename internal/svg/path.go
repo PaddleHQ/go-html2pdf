@@ -2,6 +2,8 @@ package svg
 
 import (
 	"math"
+
+	"github.com/PaddleHQ/go-html2pdf/internal/pdf"
 )
 
 type segKind uint8
@@ -119,17 +121,17 @@ func (b *bounds) rect() rect { return rect{b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0}
 
 // addPath extends b by the exact extent of p mapped through m, including
 // the extrema of curves.
-func (b *bounds) addPath(p path, m matrix) {
+func (b *bounds) addPath(p path, m pdf.Matrix) {
 	var cx, cy float64
 	for _, s := range p {
 		switch s.kind {
 		case segMove, segLine:
-			cx, cy = m.apply(s.x, s.y)
+			cx, cy = m.Apply(s.x, s.y)
 			b.add(cx, cy)
 		case segCubic:
-			x1, y1 := m.apply(s.x1, s.y1)
-			x2, y2 := m.apply(s.x2, s.y2)
-			x3, y3 := m.apply(s.x, s.y)
+			x1, y1 := m.Apply(s.x1, s.y1)
+			x2, y2 := m.Apply(s.x2, s.y2)
+			x3, y3 := m.Apply(s.x, s.y)
 			b.add(x3, y3)
 			for _, t := range cubicExtrema(cx, x1, x2, x3) {
 				b.add(cubicAt(cx, x1, x2, x3, t), cubicAt(cy, y1, y2, y3, t))
