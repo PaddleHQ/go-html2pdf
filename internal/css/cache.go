@@ -24,15 +24,15 @@ const (
 //   - its raw style attribute (parsed against the cascade's fixed base URL),
 //
 // so elements that agree on all four (the cells of one table column, the
-// items of one list) share one result map. Anything that comes to influence
+// items of one list) share one result. Anything that comes to influence
 // the cascaded values must be appended to the key by resultKey. Inherited
 // custom properties do not: var() is left unsubstituted here (see vars.go)
 // and resolved per element by the layout package.
 //
-// The cached maps are shared between callers and must be treated as
+// The cached results are shared between callers and must be treated as
 // read-only.
 type resultCache struct {
-	m map[string]map[string]string
+	m map[string]*Computed
 }
 
 // resultKey encodes the inputs listed on resultCache into buf.
@@ -58,14 +58,14 @@ func resultKey(buf []byte, kind byte, ms []*entry, hints []Declaration, style st
 	return append(buf, style...)
 }
 
-func (rc *resultCache) get(key []byte) (map[string]string, bool) {
+func (rc *resultCache) get(key []byte) (*Computed, bool) {
 	m, ok := rc.m[string(key)]
 	return m, ok
 }
 
-func (rc *resultCache) put(key []byte, m map[string]string) {
+func (rc *resultCache) put(key []byte, m *Computed) {
 	if rc.m == nil {
-		rc.m = map[string]map[string]string{}
+		rc.m = map[string]*Computed{}
 	}
 	if len(rc.m) < maxCachedResults {
 		rc.m[string(key)] = m

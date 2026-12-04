@@ -358,21 +358,33 @@ func (c *Cascade) Add(s *Sheet, o Origin) {
 	c.reset()
 }
 
-// Compute returns the cascaded value of every longhand property declared
-// for element n. Values are neither inherited nor resolved.
-//
+// Computed is the cascaded result of an element or pseudo-element.
 // Elements with the same matching rules, presentational hints and style
-// attribute share one result (see resultCache), so the returned map must
-// not be modified.
-func (c *Cascade) Compute(n *dom.Node) map[string]string {
+// attribute share one *Computed (see resultCache), so it must not be
+// modified; callers may use the pointer to identify the result.
+type Computed struct {
+	// Decls maps every longhand declared for the element to its cascaded
+	// value. Values are neither inherited nor resolved.
+	Decls map[string]string
+	// LegacyDisplay is the display value that wins the cascade when the
+	// modern flexbox keywords (display: flex and friends) are treated as
+	// invalid, as the 2011 WebKit inside wkhtmltopdf 0.12 treats them. A
+	// rule such as "display: -webkit-box; display: flex" cascades to flex
+	// but leaves -webkit-box here, which is what wkhtmltopdf renders.
+	LegacyDisplay string
+}
+
+// Compute returns the cascaded values of element n. A non-element gets an
+// empty result.
+func (c *Cascade) Compute(n *dom.Node) *Computed {
 	if n == nil || n.Type != dom.ElementNode {
-		return map[string]string{}
+		return &Computed{}
 	}
 	var msBuf [32]*entry
 	var keyBuf [256]byte
 	ms := c.main.matches(n, c.ancestorBits(n), msBuf[:0])
 	hints := presentationalHints(n)
-	style := n.Attrs["style"]
+	style := n.Attr("style")
 	key := resultKey(keyBuf[:0], kindMain, ms, hints, style)
 	if out, ok := c.results.get(key); ok {
 		return out
@@ -381,7 +393,7 @@ func (c *Cascade) Compute(n *dom.Node) map[string]string {
 	if style != "" {
 		inline = ParseDeclarations(style, c.base)
 	}
-	out := make(map[string]string, declCount(ms)+len(hints)+len(inline))
+	out := &Computed{Decls: make(map[string]string, declCount(ms)+len(hints)+len(inline))}
 	apply(out, ms, hints, inline)
 	c.results.put(key, out)
 	return out
@@ -389,8 +401,8 @@ func (c *Cascade) Compute(n *dom.Node) map[string]string {
 
 // ComputePseudo returns the cascaded values for the ::before or ::after
 // pseudo-element of n, or nil unless a matching rule sets content. As with
-// Compute, the returned map may be shared and must not be modified.
-func (c *Cascade) ComputePseudo(n *dom.Node, pseudo string) map[string]string {
+// Compute, the result may be shared and must not be modified.
+func (c *Cascade) ComputePseudo(n *dom.Node, pseudo string) *Computed {
 	if n == nil || n.Type != dom.ElementNode {
 		return nil
 	}
@@ -414,38 +426,27 @@ func (c *Cascade) ComputePseudo(n *dom.Node, pseudo string) map[string]string {
 	if out, ok := c.results.get(key); ok {
 		return out
 	}
-	out := make(map[string]string, declCount(ms))
+	out := &Computed{Decls: make(map[string]string, declCount(ms))}
 	apply(out, ms, nil, nil)
-	if _, ok := out["content"]; !ok {
+	if _, ok := out.Decls["content"]; !ok {
 		out = nil
 	}
 	c.results.put(key, out)
 	return out
 }
 
-// LegacyDisplay is a pseudo-property in the map returned by Compute: the
-// display value that wins the cascade when the modern flexbox keywords
-// (display: flex and friends) are treated as invalid, as they are by the
-// 2011 WebKit inside wkhtmltopdf 0.12. A rule such as
-// "display: -webkit-box; display: flex" therefore cascades to flex but
-// leaves -webkit-box here, which is what wkhtmltopdf renders.
-const LegacyDisplay = "-html2pdf-legacy-display"
-
 // modernDisplay lists the display keywords old WebKit does not parse.
-var modernDisplay = map[string]bool{
-	"flex": true, "inline-flex": true, "-webkit-flex": true, "-webkit-inline-flex": true,
-	"-ms-flexbox": true, "-ms-inline-flexbox": true,
-}
+var modernDisplay = ascii.Words("flex inline-flex -webkit-flex -webkit-inline-flex -ms-flexbox -ms-inline-flexbox")
 
 // setDecls writes the declarations of ds whose importance is important
-// into out, also recording a display value old WebKit parses under
-// LegacyDisplay. A style sheet cannot set LegacyDisplay itself.
-func setDecls(out map[string]string, ds []Declaration, important bool) {
+// into out, also recording a display value old WebKit parses as
+// LegacyDisplay.
+func setDecls(out *Computed, ds []Declaration, important bool) {
 	for _, d := range ds {
-		if d.Important == important && d.Name != LegacyDisplay {
-			out[d.Name] = d.Value
-			if d.Name == "display" && !modernDisplay[d.Value] {
-				out[LegacyDisplay] = d.Value
+		if d.Important == important {
+			out.Decls[d.Name] = d.Value
+			if d.Name == "display" && !modernDisplay.Has(d.Value) {
+				out.LegacyDisplay = d.Value
 			}
 		}
 	}
@@ -465,7 +466,7 @@ func declCount(ms []*entry) int {
 // UA, user, presentational hints (the start of the author level, as in
 // WebKit and HTML), author, inline style, then !important declarations of
 // author rules, inline style, user and UA.
-func apply(out map[string]string, ms []*entry, hints, inline []Declaration) {
+func apply(out *Computed, ms []*entry, hints, inline []Declaration) {
 	set := func(ds []Declaration, important bool) { setDecls(out, ds, important) }
 	i := 0
 	for ; i < len(ms) && ms[i].origin != OriginAuthor; i++ {
