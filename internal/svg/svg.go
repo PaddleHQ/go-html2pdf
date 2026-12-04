@@ -15,10 +15,10 @@ import (
 )
 
 var (
-	// ErrNoSVG is returned by ParseBytes when the data has no <svg> element.
-	ErrNoSVG = errors.New("svg: no <svg> element")
-	// ErrNotSVG is returned by Parse when the node is not an <svg> element.
-	ErrNotSVG = errors.New("svg: not an <svg> element")
+	// errNoSVG is returned by ParseBytes when the data has no <svg> element.
+	errNoSVG = errors.New("svg: no <svg> element")
+	// errNotSVG is returned by Parse when the node is not an <svg> element.
+	errNotSVG = errors.New("svg: not an <svg> element")
 )
 
 // Image is a parsed SVG document, immutable and safe for concurrent Draw
@@ -58,7 +58,7 @@ func ParseBytes(data []byte, o Options) (*Image, error) {
 		return root == nil
 	})
 	if root == nil {
-		return nil, ErrNoSVG
+		return nil, errNoSVG
 	}
 	return Parse(root, o)
 }
@@ -154,7 +154,7 @@ func hasSVGTag(data []byte) bool {
 // element and attribute names are lower-cased.
 func Parse(root *dom.Node, o Options) (*Image, error) {
 	if root == nil || root.Type != dom.ElementNode || tagOf(root) != tagSVG {
-		return nil, ErrNotSVG
+		return nil, errNotSVG
 	}
 	c := newCompiler(o)
 
