@@ -223,7 +223,7 @@ func TestValues(t *testing.T) {
 	}
 	m, k := listMarker(listUpperRoman, 14)
 	assert.Equal(t, "XIV.", m, "roman marker")
-	assert.EqualValues(t, 1, k, "roman marker kind")
+	assert.Equal(t, markerText, k, "roman marker kind")
 	m, _ = listMarker(listLowerAlpha, 28)
 	assert.Equal(t, "ab.", m, "alpha marker")
 }

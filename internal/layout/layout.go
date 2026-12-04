@@ -719,7 +719,7 @@ func (l *blockLayout) decorate() {
 	if b.bgIdx >= 0 {
 		c.items[b.bgIdx] = c.boxItem(st, l.x, l.y, l.w+l.hx, l.h)
 	}
-	if b.MarkerKind != 0 && st.Visibility != visHidden {
+	if b.MarkerKind != markerNone && st.Visibility != visHidden {
 		c.marker(b, l.start, l.contentX, l.contentY, l.w)
 	}
 	if b.Anchor != "" || b.Heading > 0 {
@@ -823,13 +823,15 @@ func (c *ctx) boxDeco(st *Style, w, h float64) *Deco {
 	return d
 }
 
+// marker emits the list marker of b beside the first line of its content,
+// which starts at item index start.
 func (c *ctx) marker(b *Box, start int, contentX, contentY, contentW float64) {
 	st := b.St
 	asc, _, _ := c.metrics(st)
 	base := c.firstBaseline(start, contentY+asc)
 	col := st.Color
 	col.A *= st.Alpha
-	if b.MarkerKind == 1 {
+	if b.MarkerKind == markerText {
 		c.textMarker(b, col, base, asc, contentX, contentW)
 		return
 	}
@@ -839,10 +841,11 @@ func (c *ctx) marker(b *Box, start int, contentX, contentY, contentW float64) {
 		it.X = contentX + contentW + st.FontSize*0.6
 	}
 	switch b.MarkerKind {
-	case 3:
+	case markerCircle:
 		it.Level = 1
-	case 4:
+	case markerSquare:
 		it.Kind = IRect
+	default: // a disc
 	}
 	c.items = append(c.items, it)
 }
