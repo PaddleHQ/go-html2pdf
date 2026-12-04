@@ -176,7 +176,7 @@ func TestHTTPBasicAuthOnlyOnChallenge(t *testing.T) {
 	defer page.Close()
 	d := New()
 	d.AddPage(page.URL, HTTPUsername("me"), HTTPPassword("secret"))
-	l, err := newLoader(t.Context(), &d.objects[0].opts, nil)
+	l, err := newLoader(t.Context(), &globalOptions{}, &d.objects[0].opts, nil)
 	require.NoError(t, err)
 	require.NoError(t, l.fetch(page.URL, true).err)
 	require.NoError(t, l.fetch(page.URL+"/img.png", false).err)
