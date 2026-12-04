@@ -1038,7 +1038,7 @@ func remoteImages(doc *dom.Node) bool {
 // for, and the @font-face fonts it will load, concurrently, before the
 // layout asks for them one at a time.
 func (r *run) prefetchImages(doc *dom.Node, base string, ld *loader, o *pageOptions, cas *css.Cascade) {
-	if prefetchWorkers <= 0 {
+	if ld.prefetchWorkers() == 0 {
 		return // spare the walk
 	}
 	images, fonts := layout.Resources(doc, layout.Config{
