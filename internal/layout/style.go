@@ -119,9 +119,6 @@ func (c *ctx) computeStyle(decl *css.Computed, p *Style) *Style {
 // computeStyleEnv is computeStyle for an element whose parent has the
 // custom properties pv. It also returns the element's own custom
 // properties, which its children inherit.
-//
-// The environment is kept beside the Style rather than in it: a Style is
-// allocated per box and its size sits just under an allocation size class.
 func (c *ctx) computeStyleEnv(decl *css.Computed, p *Style, pv *varEnv) (*Style, *varEnv) {
 	if p == nil {
 		p = rootStyle()
@@ -343,7 +340,7 @@ func (sc *styleComputer) text() {
 // decoration returns the decoration bits of a text-decoration-line value.
 func decoration(v string) uint8 {
 	var d uint8
-	for part := range strings.FieldsSeq(v) {
+	for part := range ascii.Fields(v) {
 		switch part {
 		case "underline":
 			d |= decoUnderline
