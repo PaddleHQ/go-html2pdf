@@ -96,3 +96,25 @@ func TestStyleCacheReturnsCopies(t *testing.T) {
 	c.remSize = 10
 	assert.InDelta(t, 20, c.style(rem, p).Margin[left].V, 1e-9, "margin-left after rem change")
 }
+
+// The style cache never hands one parent's result to another parent whose
+// fields computeStyle reads differently.
+func TestStyleCacheParentsThatDiffer(t *testing.T) {
+	c := &ctx{cfg: Config{Width: 800}, remSize: 16}
+	root := rootStyle()
+	flex := c.computeStyle(cascaded(map[string]string{"display": "flex"}), root)
+	box := c.computeStyle(cascaded(map[string]string{"display": "-webkit-box"}), root)
+	box.Display = displayFlex // as the 2009 box is laid out
+	for _, tc := range []struct {
+		name    string
+		decl    map[string]string
+		parents []*Style
+	}{
+		{"2009 box items", map[string]string{"flex-grow": "1"}, []*Style{flex, box, flex}},
+	} {
+		decl := cascaded(tc.decl)
+		for i, p := range tc.parents {
+			assert.Equal(t, c.computeStyle(decl, p), c.style(decl, p), "%s: parent %d", tc.name, i)
+		}
+	}
+}
