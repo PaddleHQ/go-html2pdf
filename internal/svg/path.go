@@ -475,8 +475,8 @@ func polyPath(points string, closed bool) path {
 }
 
 // transform returns the path mapped through m.
-func (p path) transform(m matrix) path {
-	if m == identity {
+func (p path) transform(m pdf.Matrix) path {
+	if m == pdf.Identity {
 		return p
 	}
 	out := make(path, len(p))
@@ -484,11 +484,11 @@ func (p path) transform(m matrix) path {
 		t := seg{kind: s.kind}
 		switch s.kind {
 		case segCubic:
-			t.x1, t.y1 = m.apply(s.x1, s.y1)
-			t.x2, t.y2 = m.apply(s.x2, s.y2)
+			t.x1, t.y1 = m.Apply(s.x1, s.y1)
+			t.x2, t.y2 = m.Apply(s.x2, s.y2)
 			fallthrough
 		case segMove, segLine:
-			t.x, t.y = m.apply(s.x, s.y)
+			t.x, t.y = m.Apply(s.x, s.y)
 		case segClose:
 			// A close carries no coordinates.
 		}
