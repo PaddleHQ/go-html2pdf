@@ -405,12 +405,12 @@ func TestFontFaces(t *testing.T) {
 		@media screen { @font-face { font-family: screenonly; src: url(s.ttf) } }
 	`, Options{Media: "screen", BaseURL: "http://ex.com/css/main.css"})
 	want := []FontFace{
-		{Family: "My Font", Bold: true, Italic: true, MinWeight: 700, MaxWeight: 700, Sources: []string{
+		{Family: "My Font", Italic: true, MinWeight: 700, MaxWeight: 700, Sources: []string{
 			"http://ex.com/css/my.woff2", "http://ex.com/css/my.woff",
 			"http://ex.com/css/fonts/my.ttf", "http://ex.com/css/my.otf", "http://ex.com/abs/plain",
 		}},
 		{Family: "Plain Name", MinWeight: 400, MaxWeight: 400, Sources: []string{"https://cdn.com/p.ttf"}},
-		{Family: "heavy", Bold: true, MinWeight: 600, MaxWeight: 600, Sources: []string{"http://ex.com/css/h.ttf"}},
+		{Family: "heavy", MinWeight: 600, MaxWeight: 600, Sources: []string{"http://ex.com/css/h.ttf"}},
 		{Family: "light", Italic: true, MinWeight: 500, MaxWeight: 500, Sources: []string{"http://ex.com/css/l.ttf"}},
 		{Family: "woffonly", MinWeight: 400, MaxWeight: 400, Sources: []string{"http://ex.com/css/w.woff"}},
 		{Family: "screenonly", MinWeight: 400, MaxWeight: 400, Sources: []string{"http://ex.com/css/s.ttf"}},
