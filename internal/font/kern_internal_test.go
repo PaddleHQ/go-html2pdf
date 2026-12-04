@@ -51,7 +51,7 @@ func fontWith(t testing.TB, cff bool, extra map[string][]byte) []byte {
 func withTables(t testing.TB, cff bool, extra map[string][]byte) *Face {
 	t.Helper()
 	c := NewEmptyCollection()
-	require.NoError(t, c.AddData(fontWith(t, cff, extra), "", false, false))
+	require.NoError(t, c.AddData(fontWith(t, cff, extra), "", 400, false))
 	return c.added.faces[0]
 }
 
@@ -78,7 +78,7 @@ func TestKernFixture(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, want, got, "%s is stale: run go test -run TestKernFixture -update-cff", path)
 	c := NewEmptyCollection()
-	require.NoError(t, c.AddData(got, "", false, false))
+	require.NoError(t, c.AddData(got, "", 400, false))
 	checkKern(t, c.added.faces[0], map[[2]uint16]float64{
 		{0, gA}: -25, {gA, gB}: -50, {gA, gC}: 20, {gB, 0}: -15,
 		{gB, gA}: -30, {gC, gD}: -80, {gD, gC}: -60, {gC, gC}: 0, {gD, gD}: 0, {gA, gA}: 0,
@@ -454,7 +454,7 @@ func TestKernHugeClaimsDoNotAllocate(t *testing.T) {
 	runtime.ReadMemStats(&before)
 	for range 10 {
 		c := NewEmptyCollection()
-		require.NoError(t, c.AddData(data, "", false, false))
+		require.NoError(t, c.AddData(data, "", 400, false))
 		assert.InDelta(t, 0, c.added.faces[0].Kern(gA, gB), 1e-9, "Kern from truncated tables")
 	}
 	runtime.ReadMemStats(&after)
