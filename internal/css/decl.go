@@ -403,9 +403,13 @@ func borderParts(v string) (w, s, c string, ok bool) {
 	return w, s, c, true
 }
 
-// Kinds of the words that may precede the size in the font shorthand.
+// fontWord is the kind of a word that may precede the size in the font
+// shorthand.
+type fontWord uint8
+
+// The font word kinds.
 const (
-	fontWordOther = iota
+	fontWordOther fontWord = iota
 	fontWordIgnored
 	fontWordStyle
 	fontWordVariant
@@ -414,7 +418,7 @@ const (
 
 // fontWordKind classifies a word of the font shorthand before the size;
 // fontWordOther covers numeric weights, which depend on their position.
-func fontWordKind(f string) int {
+func fontWordKind(f string) fontWord {
 	switch {
 	case f == kwNormal, fontStretch.Has(f), isAngle(f):
 		return fontWordIgnored
@@ -535,10 +539,13 @@ func setIfEmpty(dst *string, v string) bool {
 	return true
 }
 
-// What addToken found: a token it stored in the layer (or ignored), a
-// position or a repeat keyword.
+// bgToken is what addToken found: a token it stored in the layer (or
+// ignored), a position or a repeat keyword.
+type bgToken uint8
+
+// The bgToken values.
 const (
-	bgStored = iota
+	bgStored bgToken = iota
 	bgPosition
 	bgRepeat
 )
@@ -547,7 +554,7 @@ const (
 // that it is a position or repeat keyword for the caller to collect. It
 // returns the index of the last token used and false if the token makes
 // the layer invalid.
-func (l *bgLayer) addToken(t []string, i int) (kind, last int, ok bool) {
+func (l *bgLayer) addToken(t []string, i int) (kind bgToken, last int, ok bool) {
 	switch f := t[i]; {
 	case f == "/":
 		sz, end := bgSize(t, i)
@@ -574,11 +581,9 @@ func parseBgLayer(layer string) (l bgLayer, ok bool) {
 	if len(t) == 0 {
 		return l, false
 	}
-	// pos and rep stay local slices so the compiler can grow them on the
-	// stack.
 	var pos, rep []string
 	for i := 0; i < len(t); i++ {
-		var kind int
+		var kind bgToken
 		if kind, i, ok = l.addToken(t, i); !ok {
 			return l, false
 		}
@@ -587,6 +592,7 @@ func parseBgLayer(layer string) (l bgLayer, ok bool) {
 			pos = append(pos, t[i])
 		case bgRepeat:
 			rep = append(rep, t[i])
+		case bgStored:
 		}
 	}
 	if len(pos) > 4 || len(rep) > 2 {
