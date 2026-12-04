@@ -1,7 +1,5 @@
 package pdf
 
-import "fmt"
-
 // output is the serialization chosen for one WriteTo. It is resolved and
 // validated once, before anything is written, and the writer reads it
 // instead of re-deriving the mode from the document's settings.
@@ -15,21 +13,14 @@ type output struct {
 // returns the output they select.
 func (d *Document) resolveOutput() (output, error) {
 	if err := d.PDFAProblem(); err != nil {
-		return output{}, fmt.Errorf("pdf: PDF/A: %w", err)
+		return output{}, err // self-contained: "pdf: PDF/A …"
 	}
 	o := output{version: d.version(), compact: d.objStreams && d.compress}
 	if o.compact {
 		o.raise("1.5")
 	}
 	if e := d.encryption; e != nil {
-		if err := CheckEncryption(e); err != nil {
-			return output{}, fmt.Errorf("pdf: %w", err)
-		}
-		enc, err := newEncryptor(e)
-		if err != nil {
-			return output{}, err
-		}
-		o.enc = enc
+		o.enc = newEncryptor(e) // SetEncryption validated e
 		if e.AES128 {
 			o.raise("1.6")
 		} else {
