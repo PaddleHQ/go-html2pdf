@@ -301,10 +301,18 @@ func (d *Document) render(ctx context.Context) (*run, error) {
 	if r.log == nil {
 		r.log = slog.New(slog.DiscardHandler)
 	}
+	done := false
+	defer func() {
+		// On an error or a panic nothing writes the PDF, so release the
+		// connections here; writeContext closes them after a success.
+		if !done {
+			r.transports.close()
+		}
+	}()
 	if err := r.convert(); err != nil {
-		r.transports.close()
 		return nil, err
 	}
+	done = true
 	return r, nil
 }
 
