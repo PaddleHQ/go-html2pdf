@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 	"github.com/PaddleHQ/go-html2pdf/internal/bidi"
 	"github.com/PaddleHQ/go-html2pdf/internal/font"
 )
@@ -423,10 +424,16 @@ func (t *textAdder) char(r, next rune, level uint8) {
 }
 
 // breaksAfter reports whether a line may break after r, just added to the
-// word: after a CJK character or a hyphen, unless next continues its
-// grapheme cluster.
+// word.
 func (t *textAdder) breaksAfter(r, next rune) bool {
-	return t.wrap && (isCJK(r) || r == '-' && len(t.word) > 1) && !joins(r, next)
+	return t.wrap && breakAfter(r, next, len(t.word))
+}
+
+// breakAfter reports whether a line may break after r, the nth character of
+// a word: after a CJK character or a hyphen that is not the first, unless
+// next continues its grapheme cluster.
+func breakAfter(r, next rune, n int) bool {
+	return (isCJK(r) || r == '-' && n > 1) && !joins(r, next)
 }
 
 // pushWord adds a word drawn in face f at bidi level level, kerned with
@@ -529,6 +536,14 @@ func pairKern(st *Style, f *font.Face, prev, r rune) float64 {
 		return 0
 	}
 	return f.Kern(f.GlyphID(prev), f.GlyphID(r)) * st.FontSize / 1000
+}
+
+// runeAt returns rs[i], or 0 past the end.
+func runeAt(rs []rune, i int) rune {
+	if i < len(rs) {
+		return rs[i]
+	}
+	return 0
 }
 
 func firstRune(s string) rune {
@@ -1201,7 +1216,7 @@ func (m *textMeasure) line(ln string, mn, cur *float64) {
 		*mn = max(*mn, m.st.FontSize)
 		return
 	}
-	for word := range strings.FieldsSeq(ln) {
+	for word := range ascii.Fields(ln) {
 		*mn = max(*mn, m.word(word))
 	}
 }
@@ -1209,11 +1224,11 @@ func (m *textMeasure) line(ln string, mn, cur *float64) {
 // collapsed returns the width of a line of text with its white space
 // collapsed, cur being the width before it on the line.
 func (m *textMeasure) collapsed(ln string, cur float64) float64 {
-	fields := strings.Fields(ln)
+	fields := slices.Collect(ascii.Fields(ln))
 	lead, trail := false, false // collapsed spaces at either end
-	if len(fields) > 0 && ln != "" {
-		lead = unicode.IsSpace(rune(ln[0])) && cur > 0
-		trail = unicode.IsSpace(rune(ln[len(ln)-1]))
+	if len(fields) > 0 {
+		lead = ascii.IsSpace(ln[0]) && cur > 0
+		trail = ascii.IsSpace(ln[len(ln)-1])
 	}
 	if m.kern {
 		s := strings.Join(fields, " ")
@@ -1236,28 +1251,28 @@ func (m *textMeasure) collapsed(ln string, cur float64) float64 {
 }
 
 // word returns the min-content width of a word: its widest piece between
-// break opportunities.
+// the break opportunities char and breaksAfter take.
 func (m *textMeasure) word(word string) float64 {
 	st := m.st
 	w, seg := 0.0, 0.0
 	var prevR rune
 	var prevF *font.Face
-	for _, r := range word {
+	n := 0 // characters in the current piece
+	rs := []rune(word)
+	for i, r := range rs {
+		if n > 0 && isCJK(r) {
+			w, seg, n, prevF = max(w, seg), 0, 0, nil
+		}
 		rf := m.c.faceFor(m.sel, r)
 		a := rf.Advance(r)*st.FontSize/1000 + st.LetterSp
-		if isCJK(r) {
-			w = max(w, max(seg, a))
-			seg, prevF = 0, nil
-			continue
-		}
 		if m.kern && !rf.IsStandard() && seg > 0 && rf == prevF {
 			a += rf.Kern(rf.GlyphID(prevR), rf.GlyphID(r)) * st.FontSize / 1000
 		}
 		seg += a
+		n++
 		prevR, prevF = r, rf
-		if r == '-' {
-			w = max(w, seg)
-			seg, prevF = 0, nil
+		if breakAfter(r, runeAt(rs, i+1), n) {
+			w, seg, n, prevF = max(w, seg), 0, 0, nil
 		}
 	}
 	return max(w, seg)
