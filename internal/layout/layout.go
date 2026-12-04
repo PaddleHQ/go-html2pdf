@@ -236,12 +236,12 @@ func (c *ctx) nextFloatEdge(y float64) float64 {
 	return best
 }
 
-func (c *ctx) clearY(y float64, clr string) float64 {
-	if clr == kwNone || clr == "" {
+func (c *ctx) clearY(y float64, clr Clear) float64 {
+	if clr == clearNone {
 		return y
 	}
 	for _, f := range c.live(y) {
-		if clr == "both" || (clr == kwLeft) == f.left {
+		if clr == clearBoth || (clr == clearLeft) == f.left {
 			y = math.Max(y, f.y+f.h)
 		}
 	}
@@ -270,7 +270,7 @@ func (c *ctx) placeFloat(b *Box, cx, y, cw float64) {
 	outer := fw + st.Margin[left].px(cw) + st.Margin[right].px(cw) + c.hExtra(b, cw)
 	x0, x1, y := c.floatSlot(y, cx, cw, outer)
 	x := x0
-	if st.Float == kwRight {
+	if st.Float == floatRight {
 		x = x1 - outer
 	}
 	s := c.snap()
@@ -280,7 +280,7 @@ func (c *ctx) placeFloat(b *Box, cx, y, cw float64) {
 		y = c.nextPage(y)
 		h = c.layoutBlock(b, x, y+mt, cw, fw)
 	}
-	c.addFloat(floatBox{x: x, y: y, w: outer, h: h + mt + mb, left: st.Float != kwRight})
+	c.addFloat(floatBox{x: x, y: y, w: outer, h: h + mt + mb, left: st.Float != floatRight})
 }
 
 // floatSlot finds the first position at or below y where a float of the
@@ -612,7 +612,7 @@ func (l *blockLayout) open() {
 	if l.bfc {
 		c.floats = &[]floatBox{}
 	}
-	l.positioned = st.Position != kwStatic || (b.Node != nil && b.Node.Tag == elemHTML)
+	l.positioned = st.Position != posStatic || (b.Node != nil && b.Node.Tag == elemHTML)
 	if l.positioned {
 		c.abs = append(c.abs, &[]absEntry{})
 	}
@@ -684,7 +684,7 @@ func (l *blockLayout) finish() {
 			c.layoutAbs(e, l.x+l.bl, l.y+l.bt, l.w+l.pl+l.pr, l.ch+l.pt+l.pb)
 		}
 	}
-	if st.Position == "relative" {
+	if st.Position == posRelative {
 		c.relativeShift(st, l.cw, l.start)
 	}
 }
@@ -721,10 +721,10 @@ func (c *ctx) layoutKids(b *Box, x, y, w float64) float64 {
 		switch {
 		case k.Kind == KText || k.Kind == KBreak:
 			continue
-		case k.St.Position == kwAbsolute:
+		case k.St.Position == posAbsolute:
 			c.addAbs(k, x, l.cursor+l.pend)
 			continue
-		case k.St.Float != kwNone:
+		case k.St.Float != floatNone:
 			c.placeFloat(k, x, l.cursor+l.pend, w)
 			continue
 		}
