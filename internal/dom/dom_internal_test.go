@@ -513,3 +513,36 @@ func TestPathological(t *testing.T) {
 		assert.LessOrEqual(t, time.Since(start), bound, "input %d (150 x baseline %v)", i, baseline)
 	}
 }
+
+// TestDeepStackLinear checks that the open elements' depth does not
+// multiply the cost of each tag: every input below parses the same tokens
+// under 1 and under 511 open elements.
+func TestDeepStackLinear(t *testing.T) {
+	const n = 1 << 16
+	tests := []struct {
+		name, deep, tail string
+	}{
+		{"p in divs", strings.Repeat("<div>", 511), strings.Repeat("<p>", n)},
+		{"li in divs", strings.Repeat("<div>", 511), strings.Repeat("<li>", n)},
+		{"li under object", "<p><object>" + strings.Repeat("<span>", 509), strings.Repeat("<li>", n)},
+		{"unknown end tag in spans", strings.Repeat("<span>", 511), strings.Repeat("</x>", n)},
+		{"stray p end in spans", strings.Repeat("<span>", 511), strings.Repeat("</p>", n)},
+		{"tags in svg", "<svg>" + strings.Repeat("<g>", 510), strings.Repeat("<i>", n)},
+	}
+	fastest := func(src string) time.Duration {
+		d := time.Duration(1<<63 - 1)
+		for range 3 {
+			start := time.Now()
+			Parse(src)
+			d = min(d, time.Since(start))
+		}
+		return d
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			shallow := fastest("<div>" + tt.tail)
+			deep := fastest(tt.deep + tt.tail)
+			assert.Less(t, deep, 5*shallow+50*time.Millisecond, "deep %v, shallow %v", deep, shallow)
+		})
+	}
+}
