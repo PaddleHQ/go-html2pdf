@@ -210,8 +210,8 @@ func TestSyntheticStyles(t *testing.T) {
 func TestSyntheticSubset(t *testing.T) {
 	data := testFont(4, "Testy", false, false)
 	c := NewEmptyCollection()
-	require.NoError(t, c.AddData(data, "", false, false))
-	f := c.Match([]string{"Testy"}, false, false)
+	require.NoError(t, c.AddData(data, "", 400, false))
+	f := c.Match([]string{"Testy"}, 400, false)
 	sub, err := f.Subset(map[uint16]bool{2: true}) // composite 'B' pulls in glyph 1
 	require.NoError(t, err)
 	checkSubset(t, f, sub, []uint16{0, 1, 2}, []uint16{})
@@ -515,7 +515,7 @@ func TestCollectionFile(t *testing.T) {
 	c := NewEmptyCollection()
 	require.NoError(t, c.AddFile(helveticaTTC))
 	for _, st := range [][2]bool{{false, false}, {true, false}, {false, true}, {true, true}} {
-		f := c.Match([]string{"Helvetica"}, st[0], st[1])
+		f := c.Match([]string{"Helvetica"}, boldWeight(st[0]), st[1])
 		assert.False(t, f.IsStandard(), "Match(Helvetica, %v) = %s (bold %v italic %v)", st, f.PostScriptName(), f.Bold(), f.Italic())
 		assert.Equal(t, "Helvetica", f.Family(), "Match(Helvetica, %v) = %s (bold %v italic %v)", st, f.PostScriptName(), f.Bold(), f.Italic())
 		assert.Equal(t, st[0], f.Bold(), "Match(Helvetica, %v) = %s (bold %v italic %v)", st, f.PostScriptName(), f.Bold(), f.Italic())
@@ -523,15 +523,15 @@ func TestCollectionFile(t *testing.T) {
 		assert.InDelta(t, Standard("Helvetica").Advance('A'), f.Advance('A'), 60, "%s: advance of A", f.PostScriptName())
 		assert.True(t, f.Has(0xE9), "%s: lacks é", f.PostScriptName())
 	}
-	regular := c.Match([]string{"Helvetica"}, false, false)
+	regular := c.Match([]string{"Helvetica"}, 400, false)
 	assert.Equal(t, "Helvetica", regular.PostScriptName(), "regular")
 	assert.InDelta(t, 667, regular.Advance('A'), 1, "regular: advance of A")
 	// Arial aliases to Helvetica when absent.
-	alias := c.Match([]string{"Arial"}, true, false)
+	alias := c.Match([]string{"Arial"}, 700, false)
 	assert.Equal(t, "Helvetica", alias.Family(), "alias = %s", alias.PostScriptName())
 	assert.True(t, alias.Bold(), "alias = %s", alias.PostScriptName())
 	// Subsetting a face inside a collection.
-	f := c.Match([]string{"Helvetica"}, true, false)
+	f := c.Match([]string{"Helvetica"}, 700, false)
 	used := map[uint16]bool{}
 	for _, r := range "Héllo" {
 		used[f.GlyphID(r)] = true
@@ -549,7 +549,7 @@ func TestSubsetArial(t *testing.T) {
 	needFile(t, arialPath)
 	c := NewEmptyCollection()
 	require.NoError(t, c.AddFile(arialPath))
-	f := c.Match([]string{"Arial"}, false, false)
+	f := c.Match([]string{"Arial"}, 400, false)
 	used := map[uint16]bool{}
 	const text = "Hello, Wörld é € Ж"
 	kept := make([]uint16, 0, len(text))
@@ -596,8 +596,8 @@ func TestSubsetArial(t *testing.T) {
 
 	// The subset can itself be loaded as a font.
 	c2 := NewEmptyCollection()
-	require.NoError(t, c2.AddData(sub, "Subset", false, false))
-	f2 := c2.Match([]string{"Subset"}, false, false)
+	require.NoError(t, c2.AddData(sub, "Subset", 400, false))
+	f2 := c2.Match([]string{"Subset"}, 400, false)
 	for _, g := range kept {
 		assert.InDelta(t, f.GlyphAdvance(g), f2.GlyphAdvance(g), 1e-9, "glyph %d: advance", g)
 	}
