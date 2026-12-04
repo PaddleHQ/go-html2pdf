@@ -726,15 +726,15 @@ func (c *ctx) boxItem(st *Style, x, y, w, h float64) Item {
 		it.Color = st.BgColor
 		it.Color.A *= st.Alpha
 	}
-	if st.hasBorder() || st.Radius != [4]float64{} || (st.BgImage != "" && !c.cfg.NoBackground) {
-		it.Deco = c.boxDeco(st)
+	if st.hasBorder() || st.rounded() || (st.BgImage != "" && !c.cfg.NoBackground) {
+		it.Deco = c.boxDeco(st, w, h)
 	}
 	return it
 }
 
-// boxDeco returns the borders, radii and background image of a box.
-func (c *ctx) boxDeco(st *Style) *Deco {
-	d := &Deco{BW: st.BorderW, BS: st.BorderS, BC: st.BorderC, Radius: st.Radius, Alpha: st.Alpha}
+// boxDeco returns the borders, radii and background image of a w × h border box.
+func (c *ctx) boxDeco(st *Style, w, h float64) *Deco {
+	d := &Deco{BW: st.BorderW, BS: st.BorderS, BC: st.BorderC, Radius: st.radii(w, h), Alpha: st.Alpha}
 	if c.cfg.NoBackground || st.BgImage == "" {
 		return d
 	}
