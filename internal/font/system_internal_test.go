@@ -53,7 +53,7 @@ func TestSystemFontDiscovery(t *testing.T) {
 	c := NewCollection()
 	for _, fam := range []string{"sans-serif", "serif", "monospace", "Arial", "no such family"} {
 		for _, style := range [][2]bool{{false, false}, {true, false}, {false, true}, {true, true}} {
-			f := c.Match([]string{fam}, style[0], style[1])
+			f := c.Match([]string{fam}, boldWeight(style[0]), style[1])
 			require.NotNil(t, f, "Match(%q, bold=%v, italic=%v)", fam, style[0], style[1])
 			assert.Positive(t, f.Advance('A'), "Match(%q): %s has no usable metrics", fam, f.PostScriptName())
 			assert.Positive(t, f.Advance(' '), "Match(%q): %s has no usable metrics", fam, f.PostScriptName())
