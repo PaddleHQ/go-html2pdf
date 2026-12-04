@@ -248,7 +248,7 @@ func (c *ctx) tableColumns(b *Box, g *grid) {
 		}
 	}
 	for i := range g.maxW {
-		g.maxW[i] = math.Max(g.maxW[i], g.minW[i])
+		g.maxW[i] = max(g.maxW[i], g.minW[i])
 	}
 }
 
@@ -256,9 +256,9 @@ func (c *ctx) tableColumns(b *Box, g *grid) {
 func (c *ctx) addCellWidths(g *grid, cell *tCell, hs float64) {
 	mn, mx, pct := c.cellMinMax(cell)
 	if cell.cs == 1 {
-		g.minW[cell.col] = math.Max(g.minW[cell.col], mn)
-		g.maxW[cell.col] = math.Max(g.maxW[cell.col], mx)
-		g.pct[cell.col] = math.Max(g.pct[cell.col], pct)
+		g.minW[cell.col] = max(g.minW[cell.col], mn)
+		g.maxW[cell.col] = max(g.maxW[cell.col], mx)
+		g.pct[cell.col] = max(g.pct[cell.col], pct)
 		g.fixed[cell.col] = g.fixed[cell.col] || cell.b.St.W.U == UPx
 		return
 	}
@@ -279,7 +279,7 @@ func (c *ctx) cellMinMax(cell *tCell) (mn, mx, pct float64) {
 		if st.BorderBox {
 			w -= e
 		}
-		mx = math.Max(mn, w)
+		mx = max(mn, w)
 	case UPct:
 		pct = st.W.V
 	default: // auto or a math width: content-sized
@@ -322,9 +322,9 @@ func (c *ctx) tableMinMax(b *Box) (minW, maxW float64) {
 	}
 	for _, caption := range g.captions {
 		cn, _ := c.outerMinMax(caption)
-		mn = math.Max(mn, cn)
+		mn = max(mn, cn)
 	}
-	return math.Max(mn, 0), math.Max(mx, mn)
+	return max(mn, 0), max(mx, mn)
 }
 
 // columnWidths distributes the table's content width over its columns.
@@ -356,7 +356,7 @@ func (g *grid) growPercent(out []float64, w, rem float64) float64 {
 	n := g.ncols
 	for i := 0; i < n && rem > 0; i++ {
 		if g.pct[i] > 0 {
-			d := math.Min(math.Max(g.pct[i]*w/100-out[i], 0), rem)
+			d := min(max(g.pct[i]*w/100-out[i], 0), rem)
 			out[i] += d
 			rem -= d
 		}
@@ -371,14 +371,14 @@ func (g *grid) growToMax(out []float64, rem float64) float64 {
 	want := 0.0
 	for i := range n {
 		if g.pct[i] == 0 {
-			want += math.Max(g.maxW[i]-out[i], 0)
+			want += max(g.maxW[i]-out[i], 0)
 		}
 	}
 	if want > 0 {
-		f := math.Min(rem/want, 1)
+		f := min(rem/want, 1)
 		for i := range n {
 			if g.pct[i] == 0 {
-				d := math.Max(g.maxW[i]-out[i], 0) * f
+				d := max(g.maxW[i]-out[i], 0) * f
 				out[i] += d
 				rem -= d
 			}
@@ -398,12 +398,12 @@ func (g *grid) shareSurplus(out []float64, rem float64) {
 	total := 0.0
 	for i := range n {
 		if g.flexible(i) || !anyFlex {
-			total += math.Max(g.maxW[i], 1)
+			total += max(g.maxW[i], 1)
 		}
 	}
 	for i := range n {
 		if g.flexible(i) || !anyFlex {
-			out[i] += rem * math.Max(g.maxW[i], 1) / total
+			out[i] += rem * max(g.maxW[i], 1) / total
 		}
 	}
 }
@@ -546,7 +546,7 @@ func (t *tableLayout) placeRow(ri int, y float64) float64 {
 	// cells spanning down from earlier rows end here
 	for _, cell := range t.endsAt[ri] {
 		if cell.row < ri {
-			h = math.Max(h, cell.h-(y-cell.y))
+			h = max(h, cell.h-(y-cell.y))
 		}
 	}
 	if rowBg >= 0 {
@@ -566,19 +566,19 @@ func (t *tableLayout) placeCell(cell *tCell, y, h float64) float64 {
 	if t.st.RTL { // columns run right to left
 		cx = xs[0] + (xs[t.g.ncols] - hs) - (xs[cell.col+cell.cs] - hs)
 	}
-	cell.h = c.layoutBlock(cell.b, cx, y, cw, math.Max(cw-c.hExtra(cell.b, cw), 0))
+	cell.h = c.layoutBlock(cell.b, cx, y, cw, max(cw-c.hExtra(cell.b, cw), 0))
 	cell.bg = cell.b.bgIdx
 	cell.end = len(c.items)
 	if cell.rs != 1 {
 		return h
 	}
-	h = math.Max(h, cell.h)
+	h = max(h, cell.h)
 	if cs := cell.b.St; cs.H.U == UPx {
 		ch := cs.H.V
 		if !cs.BorderBox {
 			ch += c.vExtra(cell.b, cw)
 		}
-		h = math.Max(h, ch)
+		h = max(h, ch)
 	}
 	return h
 }
@@ -604,10 +604,11 @@ func (t *tableLayout) finishRow(ri int, y, h float64) {
 		}
 		if d := full - cell.h; d > 0 && !c.straddles(cell.y, full) {
 			switch cell.b.St.VAlign {
-			case kwMiddle:
+			case valignMiddle:
 				c.shift(cell.bg+1, cell.end, 0, d/2)
-			case kwBottom:
+			case valignBottom:
 				c.shift(cell.bg+1, cell.end, 0, d)
+			default: // the rest align cells at the top
 			}
 		}
 	}
