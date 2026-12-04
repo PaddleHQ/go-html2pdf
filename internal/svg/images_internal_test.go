@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/PaddleHQ/go-html2pdf/internal/datauri"
 	"github.com/PaddleHQ/go-html2pdf/internal/pdf"
 
 	"github.com/stretchr/testify/assert"
@@ -224,4 +225,32 @@ func TestInlineHTML(t *testing.T) {
 	require.Len(t, images, 4, "leaves")
 	assert.IsType(t, &imageLeaf{}, images[3].leaf, "image kind")
 	assert.True(t, rectNear(images[3].bounds(), rect{80, 22, 16, 16}), "image: %+v", images[3].bounds())
+}
+
+// A broken <image> leaves its box empty and is reported through Warn; data
+// that loads but is not an image is not a load failure.
+func TestImageLoadFailuresWarn(t *testing.T) {
+	t.Parallel()
+	errMissing := errors.New("missing")
+	o := testOptions
+	o.LoadImage = func(ref ImageRef) ([]byte, error) {
+		if ref.Href == "junk.bin" {
+			return []byte("junk"), nil
+		}
+		return nil, errMissing
+	}
+	var warnings []error
+	o.Warn = func(err error) { warnings = append(warnings, err) }
+	_, err := ParseBytes([]byte(`<svg width="10" height="10">
+  <image href="missing.png" width="10" height="10"/>
+  <image href="data:image/png;base64,!!!!" width="10" height="10"/>
+  <image href="junk.bin" width="10" height="10"/>
+</svg>`), o)
+	require.NoError(t, err)
+	require.Len(t, warnings, 2)
+	var ie *ImageError
+	require.ErrorAs(t, warnings[0], &ie)
+	assert.Equal(t, ImageRef{Href: "missing.png"}, ie.Ref)
+	assert.ErrorIs(t, warnings[0], errMissing)
+	assert.ErrorIs(t, warnings[1], datauri.ErrInvalidBase64)
 }
