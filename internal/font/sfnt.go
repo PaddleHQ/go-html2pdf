@@ -199,15 +199,13 @@ const (
 )
 
 var (
-	errNotSFNT       = errors.New("font: not a TrueType/OpenType file")
-	errTruncated     = errors.New("font: table truncated")
-	errMetricsTables = errors.New("font: head/hhea/maxp table missing or truncated")
-	errUnitsPerEm    = errors.New("font: bad unitsPerEm")
-	errHmtx          = errors.New("font: hmtx table missing or truncated")
-	errNoGlyf        = errors.New("font: no TrueType (glyf) or CFF outlines; bitmap-only fonts are not supported")
-	// ErrRequiredTables reports a face without the head, hhea, maxp and
-	// hmtx tables.
-	ErrRequiredTables = errors.New("font: required tables missing")
+	errNotSFNT        = errors.New("font: not a TrueType/OpenType file")
+	errTruncated      = errors.New("font: table truncated")
+	errMetricsTables  = errors.New("font: head/hhea/maxp table missing or truncated")
+	errUnitsPerEm     = errors.New("font: bad unitsPerEm")
+	errHmtx           = errors.New("font: hmtx table missing or truncated")
+	errNoGlyf         = errors.New("font: no TrueType (glyf) or CFF outlines; bitmap-only fonts are not supported")
+	errRequiredTables = errors.New("font: required tables missing")
 )
 
 // faceOffsets returns the offset of every sfnt table directory in the file:
@@ -471,7 +469,7 @@ func scanFace(r io.ReaderAt, off uint32) (*Face, error) {
 		return nil, err
 	}
 	if !dir.has(tagHead, tagHhea, tagMaxp, tagHmtx) {
-		return nil, ErrRequiredTables
+		return nil, errRequiredTables
 	}
 	f := &Face{src: &source{offset: off}, weight: 400, width: 5}
 	f.colorBitmaps = dir.has(tagSbix) || dir.has(tagCBDT)
