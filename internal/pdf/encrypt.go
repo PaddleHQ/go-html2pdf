@@ -9,12 +9,9 @@ import (
 	"crypto/sha256"
 	"crypto/sha512"
 	"encoding/binary"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"hash"
-	"strings"
-	"unicode/utf16"
 )
 
 // Encryption configures password protection with the PDF Standard security
@@ -98,10 +95,6 @@ func randomBytes(n int) []byte {
 		panic("pdf: crypto/rand failed: " + err.Error()) // never happens since Go 1.24
 	}
 	return b
-}
-
-func hexString(b []byte) string {
-	return "<" + strings.ToUpper(hex.EncodeToString(b)) + ">"
 }
 
 // permissionValue is /P: the allowed operations plus the bits that must be
@@ -332,33 +325,6 @@ func r4UserHash(key, id []byte) []byte {
 }
 
 // ---- strings ----
-
-// textBytes returns the bytes of s as a PDF text string: s itself when it
-// is printable ASCII, otherwise UTF-16BE with a byte order mark. It agrees
-// with textString.
-func textBytes(s string) []byte {
-	if isPrintableASCII(s) {
-		return []byte(s)
-	}
-	units := utf16.Encode([]rune(s))
-	b := make([]byte, 2, 2+2*len(units))
-	b[0], b[1] = 0xFE, 0xFF
-	for _, u := range units {
-		b = append(b, byte(u>>8), byte(u))
-	}
-	return b
-}
-
-// isPrintableASCII reports whether s holds only printable ASCII, tabs and
-// line breaks.
-func isPrintableASCII(s string) bool {
-	for i := 0; i < len(s); i++ {
-		if c := s[i]; c > 126 || (c < 32 && c != '\n' && c != '\r' && c != '\t') {
-			return false
-		}
-	}
-	return true
-}
 
 // objBuf builds the strings of one object. It exists only inside
 // objectWith, which ties it to the object being written, so a string cannot

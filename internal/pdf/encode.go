@@ -1,6 +1,7 @@
 package pdf
 
 import (
+	"encoding/hex"
 	"fmt"
 	"math"
 	"strconv"
@@ -86,21 +87,41 @@ func appendHex4(b []byte, v uint16) []byte {
 // ASCII (where PDFDocEncoding and ASCII coincide), otherwise UTF-16BE with a
 // byte order mark.
 func textString(s string) string {
-	ascii := true
-	for i := 0; i < len(s); i++ {
-		if c := s[i]; c > 126 || (c < 32 && c != '\n' && c != '\r' && c != '\t') {
-			ascii = false
-			break
-		}
-	}
-	if ascii {
+	if isPrintableASCII(s) {
 		return literal([]byte(s))
 	}
-	b := append(make([]byte, 0, 4*len(s)+6), "<FEFF"...)
-	for _, u := range utf16.Encode([]rune(s)) {
-		b = appendHex4(b, u)
+	return hexString(textBytes(s))
+}
+
+// hexString returns b as a PDF hexadecimal string.
+func hexString(b []byte) string {
+	return "<" + strings.ToUpper(hex.EncodeToString(b)) + ">"
+}
+
+// textBytes returns the bytes of s as a PDF text string: s itself when it
+// is printable ASCII, otherwise UTF-16BE with a byte order mark.
+func textBytes(s string) []byte {
+	if isPrintableASCII(s) {
+		return []byte(s)
 	}
-	return string(append(b, '>'))
+	units := utf16.Encode([]rune(s))
+	b := make([]byte, 2, 2+2*len(units))
+	b[0], b[1] = 0xFE, 0xFF
+	for _, u := range units {
+		b = append(b, byte(u>>8), byte(u))
+	}
+	return b
+}
+
+// isPrintableASCII reports whether s holds only printable ASCII, tabs and
+// line breaks.
+func isPrintableASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; c > 126 || (c < 32 && c != '\n' && c != '\r' && c != '\t') {
+			return false
+		}
+	}
+	return true
 }
 
 // delimiters are the PDF delimiter characters (ISO 32000-1, 7.2.2).
