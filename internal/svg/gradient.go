@@ -21,12 +21,20 @@ func (p paint) none() bool { return !(p.c.A > 0) }
 
 // gradient is a gradient instantiated for one element.
 type gradient struct {
-	radial bool
-	coords [6]float64 // x1 y1 x2 y2, or fx fy fr cx cy r
-	stops  []pdf.GradientStop
-	alpha  []pdf.GradientStop // stop opacities as grey levels; nil when uniform
-	m      pdf.Matrix         // gradient space to the element's user space
+	radial  bool
+	axis    axis    // the vector of a linear gradient
+	circles circles // the focal and end circles of a radial gradient
+	stops   []pdf.GradientStop
+	alpha   []pdf.GradientStop // stop opacities as grey levels; nil when uniform
+	m       pdf.Matrix         // gradient space to the element's user space
 }
+
+// axis is the vector of a linear gradient, from offset 0 to offset 1.
+type axis struct{ x1, y1, x2, y2 float64 }
+
+// circles are the focal circle (offset 0) and the end circle (offset 1) of a
+// radial gradient.
+type circles struct{ fx, fy, fr, cx, cy, r float64 }
 
 type gradStop struct {
 	offset float64
@@ -208,11 +216,15 @@ func (def *gradDef) instantiate(bbox func() (rect, bool), vp viewport, b lengthB
 func (def *gradDef) setCoords(g *gradient, gc gradCoords, vp viewport) bool {
 	var ok bool
 	if def.radial {
-		g.coords, ok = gc.radial(vp)
+		g.circles, ok = gc.radial(vp)
+		c := g.circles
+		ok = ok && allFinite(c.fx, c.fy, c.fr, c.cx, c.cy, c.r)
 	} else {
-		g.coords, ok = gc.linear(vp)
+		g.axis, ok = gc.linear(vp)
+		a := g.axis
+		ok = ok && allFinite(a.x1, a.y1, a.x2, a.y2)
 	}
-	return ok && finite(pdf.Matrix(g.coords)) && finite(g.m)
+	return ok && finite(g.m)
 }
 
 // gradCoords resolves the geometry attributes of a gradient.
@@ -237,24 +249,24 @@ func (gc gradCoords) coord(name, def0 string, ref float64) float64 {
 }
 
 // linear returns x1 y1 x2 y2; ok is false for a zero-length vector.
-func (gc gradCoords) linear(vp viewport) (coords [6]float64, ok bool) {
+func (gc gradCoords) linear(vp viewport) (a axis, ok bool) {
 	x1 := gc.coord("x1", "0%", vp.w)
 	y1 := gc.coord("y1", "0%", vp.h)
 	x2 := gc.coord("x2", "100%", vp.w)
 	y2 := gc.coord("y2", "0%", vp.h)
 	if x1 == x2 && y1 == y2 {
-		return coords, false
+		return a, false
 	}
-	return [6]float64{x1, y1, x2, y2}, true
+	return axis{x1, y1, x2, y2}, true
 }
 
 // radial returns fx fy fr cx cy r; ok is false for a non-positive radius.
-func (gc gradCoords) radial(vp viewport) (coords [6]float64, ok bool) {
+func (gc gradCoords) radial(vp viewport) (c circles, ok bool) {
 	cx := gc.coord("cx", "50%", vp.w)
 	cy := gc.coord("cy", "50%", vp.h)
 	r := gc.coord("r", "50%", vp.diag())
 	if !(r > 0) {
-		return coords, false
+		return c, false
 	}
 	fx, fy, fr := cx, cy, 0.0
 	if _, ok := gc.attrs["fx"]; ok {
@@ -271,7 +283,7 @@ func (gc gradCoords) radial(vp viewport) (coords [6]float64, ok bool) {
 		k := r * 0.999 / d
 		fx, fy = cx+(fx-cx)*k, cy+(fy-cy)*k
 	}
-	return [6]float64{fx, fy, fr, cx, cy, r}, true
+	return circles{fx, fy, fr, cx, cy, r}, true
 }
 
 // pdfStops sets the color and, when the stops' opacity varies, the alpha
