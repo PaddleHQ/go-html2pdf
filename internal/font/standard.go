@@ -28,13 +28,6 @@ var standardFaces = func() map[string]*Face {
 // and ZapfDingbats are not provided.
 func Standard(name string) *Face { return standardFaces[name] }
 
-// The standard font families.
-const (
-	stdHelvetica = "Helvetica"
-	stdTimes     = "Times"
-	stdCourier   = "Courier"
-)
-
 // standardFor returns the standard face of a family (stdHelvetica,
 // stdTimes or stdCourier) in the given style.
 func standardFor(family string, bold, italic bool) *Face {
