@@ -62,7 +62,7 @@ func (s *source) open() (io.ReaderAt, func(), error) {
 		return bytes.NewReader(s.data), func() {}, nil
 	}
 	if s.path == "" {
-		return nil, nil, ErrNoTrueTypeData
+		return nil, nil, errNoTrueTypeData
 	}
 	file, err := openSized(s.path)
 	if err != nil {
@@ -71,8 +71,7 @@ func (s *source) open() (io.ReaderAt, func(), error) {
 	return file, file.close, nil
 }
 
-// ErrNoTrueTypeData reports a face with neither a file nor data to read.
-var ErrNoTrueTypeData = errors.New("font: face has no TrueType data")
+var errNoTrueTypeData = errors.New("font: face has no TrueType data")
 
 // sizedFile is a font file that knows its size, so that table reads can
 // be checked against it before allocating (see within). Reads go through
