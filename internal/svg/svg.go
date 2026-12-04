@@ -253,6 +253,7 @@ func newCompiler(root *dom.Node, o Options) *compiler {
 		grads:   map[*dom.Node]*gradDef{},
 		paths:   map[*dom.Node]path{},
 		active:  map[*dom.Node]bool{},
+		styles:  map[*dom.Node]*css.Computed{},
 	}
 	indexIDs(root, c.ids)
 	if c.cascade == nil {
