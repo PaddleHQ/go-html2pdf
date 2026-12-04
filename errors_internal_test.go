@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // The error values below wrap unexported sentinels; their text is what
@@ -129,4 +130,14 @@ func TestNegativeMargin(t *testing.T) {
 		assert.ErrorIs(t, err, errInvalidLength)
 	}
 	assert.NoError(t, New(MarginTop("0"), MarginBottom("0mm")).Err())
+}
+
+// Margins grown by the document's headers are not an invalid option.
+func TestHeadersLeaveNoRoom(t *testing.T) {
+	d := New()
+	d.AddHTML("<p>x</p>", HeaderCenter("x"), HeaderSpacing(300))
+	require.NoError(t, d.Err())
+	_, err := d.Bytes()
+	require.ErrorIs(t, err, errHeadersNoRoom)
+	assert.NotErrorIs(t, err, ErrInvalidOption)
 }
