@@ -774,7 +774,7 @@ func scanPos(n *dom.Node, fromEnd, sameType bool) int {
 	return pos
 }
 
-var disableable = wordSet("button input select textarea optgroup option fieldset")
+var disableable = ascii.Words("button input select textarea optgroup option fieldset")
 
 func (ps *pseudoSel) match(m *matchCtx, n *dom.Node) bool {
 	switch ps.kind {
@@ -852,5 +852,5 @@ func isChecked(n *dom.Node) bool {
 // isDisableable reports whether n is a form control that can be disabled
 // and whether its disabled attribute is present equals disabled.
 func isDisableable(n *dom.Node, disabled bool) bool {
-	return disableable[n.Tag] && n.HasAttr("disabled") == disabled
+	return disableable.Has(n.Tag) && n.HasAttr("disabled") == disabled
 }

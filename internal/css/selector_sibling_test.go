@@ -34,7 +34,7 @@ func TestSiblingPseudosMixed(t *testing.T) {
 			if got {
 				matched++
 			}
-			assert.Equal(t, bruteMatch(sel, n), got, "%s on #%s", sel, n.ID())
+			assert.Equal(t, bruteMatch(sel, n), got, "%s on #%s", sel, n.Attr("id"))
 			return true
 		})
 	}

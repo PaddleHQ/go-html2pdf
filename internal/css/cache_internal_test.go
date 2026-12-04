@@ -119,7 +119,7 @@ func TestComputeCacheBounded(t *testing.T) {
 	c := NewCascade()
 	p := dom.NewElement("p")
 	for i := range maxCachedResults + 10 {
-		p.SetAttr("style", "z-index:"+string(rune('a'+i%26))+string(rune('a'+i/26%26))+string(rune('a'+i/676)))
+		p.Attrs["style"] = "z-index:" + string(rune('a'+i%26)) + string(rune('a'+i/26%26)) + string(rune('a'+i/676))
 		c.Compute(p)
 	}
 	assert.Len(t, c.results.m, maxCachedResults)

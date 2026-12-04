@@ -275,8 +275,8 @@ func matchIDs(t *testing.T, doc *dom.Node, sel string) string {
 	c.Add(Parse(sel+" { -x-test: yes }", Options{}), OriginAuthor)
 	var ids []string
 	doc.Walk(func(n *dom.Node) bool {
-		if n.Type == dom.ElementNode && n.ID() != "" && c.Compute(n)["-x-test"] == "yes" {
-			ids = append(ids, n.ID())
+		if n.Type == dom.ElementNode && n.Attr("id") != "" && c.Compute(n)["-x-test"] == "yes" {
+			ids = append(ids, n.Attr("id"))
 		}
 		return true
 	})
@@ -516,7 +516,7 @@ func findID(t *testing.T, doc *dom.Node, id string) *dom.Node {
 	t.Helper()
 	var found *dom.Node
 	doc.Walk(func(n *dom.Node) bool {
-		if found == nil && n.Type == dom.ElementNode && n.ID() == id {
+		if found == nil && n.Type == dom.ElementNode && n.Attr("id") == id {
 			found = n
 		}
 		return found == nil
@@ -1001,13 +1001,13 @@ func TestGarbage(t *testing.T) {
 				c.ComputePseudo(n, "after")
 			}
 		}
-		ParseInline(src, "http://x/y/")
+		ParseDeclarations(src, "http://x/y/")
 		matchMedia(src, Options{Media: "screen"})
 		parseSelectorList(src)
 		n := dom.NewElement("p")
-		n.SetAttr("style", src)
-		n.SetAttr("width", src)
-		n.SetAttr("align", src)
+		n.Attrs["style"] = src
+		n.Attrs["width"] = src
+		n.Attrs["align"] = src
 		NewCascade().Compute(n)
 	}
 	rng := rand.New(rand.NewSource(1))
