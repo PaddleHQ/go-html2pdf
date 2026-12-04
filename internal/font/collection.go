@@ -56,8 +56,9 @@ type Collection struct {
 }
 
 type fallbackKey struct {
-	r            rune
-	bold, italic bool
+	r      rune
+	weight int
+	italic bool
 }
 
 // NewCollection returns a collection that includes the fonts installed on the
@@ -205,9 +206,7 @@ type systemFonts struct {
 
 	mu        sync.RWMutex
 	fallbacks map[fallbackKey]*Face // including misses; the font set never changes
-
-	styledOnce [4]sync.Once
-	styledSet  [4]*styledFaces
+	styleSets map[styleKey]*lazyStyled
 }
 
 func newSystemFonts(set faceSet) *systemFonts {
@@ -570,9 +569,9 @@ var fallbackFamilies = []string{
 }
 
 // Fallback returns a face that has a glyph for r, preferring the requested
-// style, or nil if no available font covers it.
-func (c *Collection) Fallback(r rune, bold, italic bool) *Face {
-	key := fallbackKey{r, bold, italic}
+// weight (1 to 1000) and style, or nil if no available font covers it.
+func (c *Collection) Fallback(r rune, weight int, italic bool) *Face {
+	key := fallbackKey{r, weight, italic}
 	c.mu.RLock()
 	f, ok := c.fallbacks[key]
 	gen := c.gen
@@ -580,7 +579,7 @@ func (c *Collection) Fallback(r rune, bold, italic bool) *Face {
 	if ok {
 		return f
 	}
-	f = c.findFallback(r, bold, italic)
+	f = c.findFallback(r, weight, italic)
 	c.storeFallback(key, f, gen)
 	return f
 }
@@ -599,8 +598,7 @@ func (c *Collection) storeFallback(key fallbackKey, f *Face, gen uint64) {
 	c.fallbacks[key] = f
 }
 
-func (c *Collection) findFallback(r rune, bold, italic bool) *Face {
-	weight := weightFor(bold)
+func (c *Collection) findFallback(r rune, weight int, italic bool) *Face {
 	c.mu.RLock()
 	addedFamilies := append([]string(nil), c.added.families...)
 	ruleFamilies := append([]string(nil), c.ruleFamilies...)
@@ -613,11 +611,11 @@ func (c *Collection) findFallback(r rune, bold, italic bool) *Face {
 		return f
 	}
 	if c.system != nil {
-		if f := c.system().fallback(r, bold, italic); f != nil {
+		if f := c.system().fallback(r, weight, italic); f != nil {
 			return f
 		}
 	}
-	if f := standardFor(stdHelvetica, bold, italic); f.Has(r) {
+	if f := standardFor(stdHelvetica, weight >= 600, italic); f.Has(r) {
 		return f
 	}
 	return nil
@@ -662,12 +660,4 @@ func faceWithGlyph(faces []*Face, r rune, weight int, italic bool) *Face {
 		}
 	}
 	return nil
-}
-
-// weightFor returns the CSS weight of normal or bold text.
-func weightFor(bold bool) int {
-	if bold {
-		return 700
-	}
-	return 400
 }

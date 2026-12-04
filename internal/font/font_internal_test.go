@@ -191,7 +191,7 @@ func TestSyntheticStyles(t *testing.T) {
 		if st[1] {
 			assert.InDelta(t, -12, f.ItalicAngle(), 1e-9, "italic angle")
 		}
-		assert.Same(t, f, c.Fallback('A', st[0], st[1]), "Fallback(%v)", st)
+		assert.Same(t, f, c.Fallback('A', boldWeight(st[0]), st[1]), "Fallback(%v)", st)
 	}
 	// Explicit family and style override the font's own.
 	require.NoError(t, c.AddData(testFont(4, "Other", false, false), "Custom", 700, false))
@@ -201,8 +201,8 @@ func TestSyntheticStyles(t *testing.T) {
 	// Nothing in the list matches: default to whatever sans-serif exists,
 	// which in an empty collection is the standard Helvetica.
 	assert.Same(t, Standard("Helvetica"), c.Match([]string{"missing"}, 400, false))
-	assert.Nil(t, c.Fallback(0x4E2D, false, false), "Fallback found a CJK glyph in an empty collection")
-	assert.Same(t, Standard("Helvetica-Bold"), c.Fallback(0x20AC, true, false), "Fallback(€)")
+	assert.Nil(t, c.Fallback(0x4E2D, 400, false), "Fallback found a CJK glyph in an empty collection")
+	assert.Same(t, Standard("Helvetica-Bold"), c.Fallback(0x20AC, 700, false), "Fallback(€)")
 	assert.Error(t, c.AddData([]byte("not a font at all"), "", 400, false), "AddData accepted garbage")
 }
 
@@ -419,7 +419,7 @@ func TestArial(t *testing.T) {
 	}
 	// Only a regular face is present: other styles still resolve to it.
 	assert.Same(t, f, c.Match([]string{"Arial"}, 700, true), "Match bold italic")
-	assert.Same(t, f, c.Fallback(0x20AC, true, false), "Fallback")
+	assert.Same(t, f, c.Fallback(0x20AC, 700, false), "Fallback")
 
 	needFile(t, arialBoldPath)
 	require.NoError(t, c.AddFile(arialBoldPath))
@@ -494,7 +494,7 @@ func TestSystemCollection(t *testing.T) {
 
 	for _, r := range []rune{0x4E2D, 0x3042, 0x416, 0x2603} {
 		start := time.Now()
-		f := NewCollection().Fallback(r, false, false)
+		f := NewCollection().Fallback(r, 400, false)
 		if f == nil {
 			t.Logf("no system font covers %U", r)
 			continue
@@ -505,7 +505,7 @@ func TestSystemCollection(t *testing.T) {
 		assert.Positive(t, f.Advance(r), "Fallback(%U) returned %s, which lacks it", r, f.PostScriptName())
 	}
 	start := time.Now()
-	if f := c.Fallback(0x10FFFD, false, false); f != nil {
+	if f := c.Fallback(0x10FFFD, 400, false); f != nil {
 		t.Logf("private-use rune covered by %s", f.PostScriptName())
 	}
 	t.Logf("full fallback sweep (every system font loaded): %v", time.Since(start))
@@ -613,11 +613,11 @@ func TestConcurrentUse(t *testing.T) {
 				f := c.Match([]string{"Testy", "sans-serif"}, boldWeight(j%2 == 0), i%2 == 0)
 				assert.InDelta(t, 600, f.Advance('A'), 1e-9, "Advance")
 				c.Match([]string{"serif"}, 400, false).Advance('x')
-				fb := c.Fallback(0x1F600, false, false)
+				fb := c.Fallback(0x1F600, 400, false)
 				if assert.NotNil(t, fb, "fallback failed") {
 					assert.True(t, fb.Has(0x1F600), "fallback failed")
 				}
-				c.Fallback(rune(0x4E00+j), false, false)
+				c.Fallback(rune(0x4E00+j), 400, false)
 				if i == 0 && j == 10 {
 					assert.NoError(t, c.AddData(testFont(4, "Late", true, false), "", 400, false))
 				}
