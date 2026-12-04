@@ -9,13 +9,13 @@ import (
 )
 
 func TestMatrixInvert(t *testing.T) {
-	m := matrix{2, 1, -1, 3, 5, -7}
-	inv, ok := m.invert()
+	m := Matrix{2, 1, -1, 3, 5, -7}
+	inv, ok := m.Invert()
 	require.True(t, ok, "invertible")
-	x, y := inv.apply(m.apply(4, 9))
+	x, y := inv.Apply(m.Apply(4, 9))
 	assert.InDelta(t, 4, x, 1e-9, "x round trip")
 	assert.InDelta(t, 9, y, 1e-9, "y round trip")
-	_, ok = matrix{1, 2, 2, 4, 0, 0}.invert()
+	_, ok = Matrix{1, 2, 2, 4, 0, 0}.Invert()
 	assert.False(t, ok, "singular")
 }
 

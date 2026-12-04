@@ -68,17 +68,17 @@ func (p *Page) EndGroup(opacity float64) {
 // groupBBox returns the page area as a rectangle of the current coordinate
 // system; ok is false when that system is singular.
 func (p *Page) groupBBox() (bbox string, ok bool) {
-	full := p.gs.ctm.mul(matrix{1, 0, 0, -1, 0, p.height})
-	inv, ok := full.invert()
+	full := p.gs.ctm.Mul(Matrix{1, 0, 0, -1, 0, p.height})
+	inv, ok := full.Invert()
 	if !ok {
 		return "", false
 	}
 	x0, y0 := math.Inf(1), math.Inf(1)
 	x1, y1 := math.Inf(-1), math.Inf(-1)
 	for _, c := range [4][2]float64{{0, 0}, {p.width, 0}, {0, p.height}, {p.width, p.height}} {
-		x, y := inv.apply(c[0], c[1])
-		x0, x1 = math.Min(x0, x), math.Max(x1, x)
-		y0, y1 = math.Min(y0, y), math.Max(y1, y)
+		x, y := inv.Apply(c[0], c[1])
+		x0, x1 = min(x0, x), max(x1, x)
+		y0, y1 = min(y0, y), max(y1, y)
 	}
 	return nums(x0, y0, x1, y1), true
 }
