@@ -212,6 +212,20 @@ const (
 	sigWOFF2      = 0x774F4632 // 'wOF2'
 )
 
+// IsFont reports whether data starts with the signature of a font AddData
+// accepts (TrueType, OpenType, a collection, WOFF or WOFF2), without reading
+// further, so that a caller can reject other data cheaply.
+func IsFont(data []byte) bool {
+	if len(data) < 4 {
+		return false
+	}
+	switch binary.BigEndian.Uint32(data) {
+	case sigTrueType, sigAppleTrue, sigOpenType, sigCollection, sigWOFF, sigWOFF2:
+		return true
+	}
+	return false
+}
+
 // Table tags.
 const (
 	tagCFF  = "CFF "
