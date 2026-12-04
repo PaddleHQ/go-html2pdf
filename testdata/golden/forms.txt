@@ -1,40 +1,40 @@
-# forms: width=400 page=0 height=362.9 overflow=398 background=#00000000
+# forms: width=400 page=0 height=353.44 overflow=398 background=#00000000
 page 1
-  text x=0 y=13.68 w=34.67 h=18 base=26 size=13 color=#000000 font=Helvetica "Name"
+  text x=0 y=12.5 w=34.67 h=18 base=26 size=13 color=#000000 font=Helvetica "Name"
   rect x=90 y=4 w=149 h=22 color=#ffffff border[t:1 solid #757575 r:1 solid #757575 b:1 solid #757575 l:1 solid #757575] radius[2 2 2 2]
   field x=90 y=4 w=149 h=22 level=0 on=false "Ada Lovelace"
-  text x=0 y=45.36 w=36.84 h=18 base=57.68 size=13 color=#000000 font=Helvetica "Empty"
-  rect x=90 y=35.68 w=149 h=22 color=#ffffff border[t:1 solid #757575 r:1 solid #757575 b:1 solid #757575 l:1 solid #757575] radius[2 2 2 2]
-  field x=90 y=35.68 w=149 h=22 level=0 on=false
-  text x=0 y=77.04 w=57.07 h=18 base=89.36 size=13 color=#000000 font=Helvetica "Password"
-  rect x=90 y=67.36 w=149 h=22 color=#ffffff border[t:1 solid #757575 r:1 solid #757575 b:1 solid #757575 l:1 solid #757575] radius[2 2 2 2]
-  field x=90 y=67.36 w=149 h=22 level=0 on=false "secret"
-  text x=0 y=108.71 w=32.51 h=18 base=121.04 size=13 color=#000000 font=Helvetica "Sized"
-  rect x=90 y=99.04 w=206 h=22 color=#ffffff border[t:1 solid #757575 r:1 solid #757575 b:1 solid #757575 l:1 solid #757575] radius[2 2 2 2]
-  field x=90 y=99.04 w=206 h=22 level=0 on=false
-  text x=0 y=169.19 w=33.96 h=18 base=181.51 size=13 color=#000000 font=Helvetica "Notes"
-  rect x=90 y=130.71 w=240 h=50.8 color=#ffffff border[t:1 solid #757575 r:1 solid #757575 b:1 solid #757575 l:1 solid #757575] radius[2 2 2 2]
-  field x=90 y=130.71 w=240 h=50.8 level=1 on=false "Some notes\non two lines"
-  text x=0 y=193.19 w=40.46 h=18 base=205.51 size=13 color=#000000 font=Helvetica "Choice"
-  rect x=90 y=191.19 w=50.08 h=22 color=#ffffff border[t:1 solid #757575 r:1 solid #757575 b:1 solid #757575 l:1 solid #757575] radius[2 2 2 2]
-  text x=93 y=193.19 w=44.08 h=18 base=205.51 size=13 color=#000000 font=Helvetica "Second"
-  text x=0 y=223.87 w=36.84 h=18 base=236.19 size=13 color=#000000 font=Helvetica "Check"
-  field x=94 y=220.19 w=13 h=13 level=2 on=true
-  text x=110 y=223.87 w=21.68 h=18 base=236.19 size=13 color=#000000 font=Helvetica " on "
-  field x=135.68 y=220.19 w=13 h=13 level=2 on=false
-  text x=151.68 y=223.87 w=18.07 h=18 base=236.19 size=13 color=#000000 font=Helvetica " off"
-  text x=0 y=252.55 w=33.96 h=18 base=264.87 size=13 color=#000000 font=Helvetica "Radio"
-  check x=94 y=248.87 w=13 h=13 level=1 on=true
-  text x=110 y=252.55 w=14.46 h=18 base=264.87 size=13 color=#000000 font=Helvetica " a "
-  check x=128.46 y=248.87 w=13 h=13 level=1 on=false
-  text x=144.46 y=252.55 w=10.84 h=18 base=264.87 size=13 color=#000000 font=Helvetica " b"
-  rect x=0 y=274.55 w=44.36 h=22 color=#f0f0f0 border[t:1 solid #757575 r:1 solid #757575 b:1 solid #757575 l:1 solid #757575] radius[2 2 2 2]
-  text x=7 y=276.55 w=30.35 h=18 base=288.87 size=13 color=#000000 font=Helvetica "Send"
-  rect x=47.97 y=274.55 w=54.46 h=22 color=#f0f0f0 border[t:1 solid #757575 r:1 solid #757575 b:1 solid #757575 l:1 solid #757575] radius[2 2 2 2]
-  text x=54.97 y=276.55 w=40.46 h=18 base=288.87 size=13 color=#000000 font=Helvetica "Cancel"
-  rect x=106.04 y=274.55 w=42.9 h=22 color=#f0f0f0 border[t:1 solid #757575 r:1 solid #757575 b:1 solid #757575 l:1 solid #757575] radius[2 2 2 2]
-  text x=113.04 y=276.55 w=28.9 h=18 base=288.87 size=13 color=#000000 font=Helvetica "Plain"
-  rect x=2 y=300.55 w=396 h=62.35 border[t:2 solid #c0c0c0 r:2 solid #c0c0c0 b:2 solid #c0c0c0 l:2 solid #c0c0c0]
-  text x=15.75 y=307.1 w=36.13 h=18 base=319.42 size=13 color=#000000 font=Helvetica "Group"
-  rect x=13.75 y=325.1 w=149 h=22 color=#ffffff border[t:1 solid #757575 r:1 solid #757575 b:1 solid #757575 l:1 solid #757575] radius[2 2 2 2]
-  field x=13.75 y=325.1 w=149 h=22 level=0 on=false "inside"
+  text x=0 y=42.99 w=36.84 h=18 base=56.5 size=13 color=#000000 font=Helvetica "Empty"
+  rect x=90 y=34.5 w=149 h=22 color=#ffffff border[t:1 solid #757575 r:1 solid #757575 b:1 solid #757575 l:1 solid #757575] radius[2 2 2 2]
+  field x=90 y=34.5 w=149 h=22 level=0 on=false
+  text x=0 y=73.49 w=57.07 h=18 base=86.99 size=13 color=#000000 font=Helvetica "Password"
+  rect x=90 y=64.99 w=149 h=22 color=#ffffff border[t:1 solid #757575 r:1 solid #757575 b:1 solid #757575 l:1 solid #757575] radius[2 2 2 2]
+  field x=90 y=64.99 w=149 h=22 level=0 on=false "secret"
+  text x=0 y=103.98 w=32.51 h=18 base=117.49 size=13 color=#000000 font=Helvetica "Sized"
+  rect x=90 y=95.49 w=206 h=22 color=#ffffff border[t:1 solid #757575 r:1 solid #757575 b:1 solid #757575 l:1 solid #757575] radius[2 2 2 2]
+  field x=90 y=95.49 w=206 h=22 level=0 on=false
+  text x=0 y=163.28 w=33.96 h=18 base=176.78 size=13 color=#000000 font=Helvetica "Notes"
+  rect x=90 y=125.98 w=240 h=50.8 color=#ffffff border[t:1 solid #757575 r:1 solid #757575 b:1 solid #757575 l:1 solid #757575] radius[2 2 2 2]
+  field x=90 y=125.98 w=240 h=50.8 level=1 on=false "Some notes\non two lines"
+  text x=0 y=187.28 w=40.46 h=18 base=200.78 size=13 color=#000000 font=Helvetica "Choice"
+  rect x=90 y=185.28 w=50.08 h=22 color=#ffffff border[t:1 solid #757575 r:1 solid #757575 b:1 solid #757575 l:1 solid #757575] radius[2 2 2 2]
+  text x=93 y=187.28 w=44.08 h=18 base=200.78 size=13 color=#000000 font=Helvetica "Second"
+  text x=0 y=216.77 w=36.84 h=18 base=230.28 size=13 color=#000000 font=Helvetica "Check"
+  field x=94 y=214.28 w=13 h=13 level=2 on=true
+  text x=110 y=216.77 w=21.68 h=18 base=230.28 size=13 color=#000000 font=Helvetica " on "
+  field x=135.68 y=214.28 w=13 h=13 level=2 on=false
+  text x=151.68 y=216.77 w=18.07 h=18 base=230.28 size=13 color=#000000 font=Helvetica " off"
+  text x=0 y=244.27 w=33.96 h=18 base=257.77 size=13 color=#000000 font=Helvetica "Radio"
+  check x=94 y=241.77 w=13 h=13 level=1 on=true
+  text x=110 y=244.27 w=14.46 h=18 base=257.77 size=13 color=#000000 font=Helvetica " a "
+  check x=128.46 y=241.77 w=13 h=13 level=1 on=false
+  text x=144.46 y=244.27 w=10.84 h=18 base=257.77 size=13 color=#000000 font=Helvetica " b"
+  rect x=0 y=266.27 w=44.36 h=22 color=#f0f0f0 border[t:1 solid #757575 r:1 solid #757575 b:1 solid #757575 l:1 solid #757575] radius[2 2 2 2]
+  text x=7 y=268.27 w=30.35 h=18 base=281.77 size=13 color=#000000 font=Helvetica "Send"
+  rect x=47.97 y=266.27 w=54.46 h=22 color=#f0f0f0 border[t:1 solid #757575 r:1 solid #757575 b:1 solid #757575 l:1 solid #757575] radius[2 2 2 2]
+  text x=54.97 y=268.27 w=40.46 h=18 base=281.77 size=13 color=#000000 font=Helvetica "Cancel"
+  rect x=106.04 y=266.27 w=42.9 h=22 color=#f0f0f0 border[t:1 solid #757575 r:1 solid #757575 b:1 solid #757575 l:1 solid #757575] radius[2 2 2 2]
+  text x=113.04 y=268.27 w=28.9 h=18 base=281.77 size=13 color=#000000 font=Helvetica "Plain"
+  rect x=2 y=292.27 w=396 h=61.17 border[t:2 solid #c0c0c0 r:2 solid #c0c0c0 b:2 solid #c0c0c0 l:2 solid #c0c0c0]
+  text x=15.75 y=298.82 w=36.13 h=18 base=312.32 size=13 color=#000000 font=Helvetica "Group"
+  rect x=13.75 y=316.82 w=149 h=22 color=#ffffff border[t:1 solid #757575 r:1 solid #757575 b:1 solid #757575 l:1 solid #757575] radius[2 2 2 2]
+  field x=13.75 y=316.82 w=149 h=22 level=0 on=false "inside"
