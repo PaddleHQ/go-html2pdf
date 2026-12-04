@@ -1,9 +1,9 @@
 package html2pdf
 
 import (
-	"bytes"
 	"encoding/base64"
 	"fmt"
+	"log/slog"
 	"os"
 	"strings"
 	"testing"
@@ -42,24 +42,27 @@ func TestFontFaceCFF(t *testing.T) {
 }
 
 func TestMissingGlyphWarning(t *testing.T) {
-	var log []string
-	r := &run{logf: func(_ int, format string, args ...any) { log = append(log, fmt.Sprintf(format, args...)) }}
+	var h recorder
+	r := &run{ctx: t.Context(), log: slog.New(&h)}
 	for _, ch := range "中文字한\U000F0000\x01" {
 		r.missingGlyph(ch)
 	}
-	if assert.Len(t, log, 2, "warnings: %q", log) {
-		assert.Contains(t, log[0], "Han script")
-		assert.Contains(t, log[0], "fonts-noto-cjk")
-		assert.Contains(t, log[1], "Hangul")
+	scripts := h.attrs(missingGlyphMsg, logScript)
+	if assert.Equal(t, []string{"Han", "Hangul"}, scripts) {
+		assert.Contains(t, h.attrs(missingGlyphMsg, logInstall)[0], "fonts-noto-cjk")
 	}
 	// Through the document logger, with fonts that lack the glyphs.
-	var buf bytes.Buffer
-	d := New(Logger(&buf), LogLevel("warn"))
+	var dh recorder
+	d := New(Logger(slog.New(&dh)))
 	d.AddHTML("<p>\U000E01EF 中文 中文 \U000E01EE</p><p><b>中</b> \U0010FFFD</p>")
 	_, err := d.Bytes()
 	require.NoError(t, err)
-	assert.LessOrEqual(t, strings.Count(buf.String(), "Han script"), 1, "warnings for the same script:\n%s", buf.String())
-	assert.LessOrEqual(t, strings.Count(buf.String(), "Inherited script"), 1, "warnings for the same script:\n%s", buf.String())
+	seen := map[string]int{}
+	for _, s := range dh.attrs(missingGlyphMsg, logScript) {
+		seen[s]++
+	}
+	assert.LessOrEqual(t, seen["Han"], 1, "warnings for the same script: %v", seen)
+	assert.LessOrEqual(t, seen["Inherited"], 1, "warnings for the same script: %v", seen)
 }
 
 // TestCJKFallback renders text in many scripts with a Latin font-family and
@@ -85,7 +88,7 @@ func TestCJKFallback(t *testing.T) {
 				continue
 			}
 			for _, ch := range it.Text {
-				if ch != ' ' && sys.Fallback(ch, false, false) != nil {
+				if ch != ' ' && sys.Fallback(ch, 400, false) != nil {
 					assert.True(t, it.Face.Has(ch), "%U %q drawn with %s, which lacks it", ch, ch, it.Face.PostScriptName())
 				}
 			}
