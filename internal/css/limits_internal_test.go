@@ -62,7 +62,7 @@ func TestSelectorMatchingAgreesWithBacktracking(t *testing.T) {
 			html.WriteString("<" + tag)
 			if rng.Intn(2) == 0 {
 				cl := classes[rng.Intn(len(classes))]
-				if rng.Intn(3) == 0 { // long enough for the memoised class set
+				if rng.Intn(3) == 0 { // long enough for the memoized class set
 					cl += strings.Repeat(" filler", 50) + " " + cl
 				}
 				html.WriteString(" class='" + cl + "'")
@@ -136,7 +136,7 @@ func TestDescendantSelectorDeepMarkup(t *testing.T) {
 }
 
 // Elements with thousands of classes tested by thousands of class rules
-// would cost K×R attribute scans if class sets were not memoised.
+// would cost K×R attribute scans if class sets were not memoized.
 func TestManyClassesManyRules(t *testing.T) {
 	const k = 4000
 	var sheet, class strings.Builder

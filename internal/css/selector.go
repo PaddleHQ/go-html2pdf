@@ -572,7 +572,7 @@ func (s *selector) matchFrom(m *matchCtx, n *dom.Node, i int) matchResult {
 
 // siblingScan matches parts[i:] of s against e and then each earlier
 // sibling in turn, for a "~" combinator, until one decides the result. The
-// result depends only on e, so it is memoised for e and every sibling
+// result depends only on e, so it is memoized for e and every sibling
 // passed on the way, keeping a run of n siblings linear per rule.
 func (m *matchCtx) siblingScan(s *selector, i int, e *dom.Node) matchResult {
 	var passed []siblingScanKey
