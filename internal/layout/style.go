@@ -373,13 +373,21 @@ func (sc *styleComputer) lineHeight(v string) {
 	s := sc.s
 	if v == kwNormal {
 		s.LH = LineHeight{}
-	} else if f, unit, ok := css.SplitDimension(v); ok && unit == "" {
-		s.LH = LineHeight{lhNumber, f}
-	} else if f, ok := mathNumber(v); ok && f >= 0 {
-		s.LH = LineHeight{lhNumber, f}
+	} else if f, ok := lineHeightNumber(v); ok {
+		if f >= 0 {
+			s.LH = LineHeight{lhNumber, min(f, maxLength)}
+		}
 	} else if l, ok := parseLength(v, sc.lc); ok && l.px(s.FontSize) >= 0 {
 		s.LH = LineHeight{lhPx, l.px(s.FontSize)}
 	}
+}
+
+// lineHeightNumber parses a unitless line-height multiplier.
+func lineHeightNumber(v string) (float64, bool) {
+	if f, unit, ok := css.SplitDimension(v); ok && unit == "" {
+		return f, true
+	}
+	return mathNumber(v)
 }
 
 // text computes the text decoration, spacing, kerning, indent, wrapping
