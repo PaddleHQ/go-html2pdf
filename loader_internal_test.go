@@ -81,7 +81,7 @@ func TestAllowFollowsNoLinkOut(t *testing.T) {
 	}
 	for _, name := range []string{"out.txt", filepath.Join("up", "secret.txt")} {
 		r := l.fetch(fileURL(filepath.Join(allowed, name)), false)
-		assert.ErrorIs(t, r.err, errBlocked, name)
+		assert.ErrorIs(t, r.err, ErrLocalFileBlocked, name)
 		assert.Empty(t, r.data, name)
 	}
 	r := l.fetch(fileURL(filepath.Join(allowed, "missing.txt")), false)
