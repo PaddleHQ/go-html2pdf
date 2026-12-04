@@ -29,8 +29,11 @@ func (e *varEnv) lookup(name string) (string, bool) {
 const maxEnvs = 1 << 12
 
 // hasCustomProps reports whether decl declares any custom property.
-func hasCustomProps(decl map[string]string) bool {
-	for k := range decl {
+func hasCustomProps(decl *css.Computed) bool {
+	if decl == nil {
+		return false
+	}
+	for k := range decl.Decls {
 		if css.IsCustomProp(k) {
 			return true
 		}
@@ -47,13 +50,13 @@ func hasCustomProps(decl map[string]string) bool {
 // themselves through a cycle, or reference a missing variable without a
 // fallback, are invalid at computed-value time and become unset (they are
 // removed, so that var() references to them use their fallback).
-func (c *ctx) customEnv(decl map[string]string, parent *varEnv) *varEnv {
-	m := make(map[string]string, len(decl))
+func (c *ctx) customEnv(decl *css.Computed, parent *varEnv) *varEnv {
+	m := make(map[string]string, len(decl.Decls))
 	if parent != nil {
 		maps.Copy(m, parent.m)
 	}
-	r := &varResolver{decl: decl, parent: parent, m: m, state: map[string]uint8{}, inCycle: map[string]bool{}}
-	for k := range decl {
+	r := &varResolver{decl: decl.Decls, parent: parent, m: m, state: map[string]uint8{}, inCycle: map[string]bool{}}
+	for k := range decl.Decls {
 		if css.IsCustomProp(k) {
 			r.resolve(k)
 		}
