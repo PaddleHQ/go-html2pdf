@@ -2,8 +2,10 @@ package html2pdf
 
 import (
 	"math"
-	"strconv"
 	"strings"
+
+	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
+	"github.com/PaddleHQ/go-html2pdf/internal/css"
 )
 
 // applyPageRules applies CSSPageRules: the page size and margins declared by
@@ -103,13 +105,10 @@ func (r *run) applyPageMargins(margins [4]string) {
 // the largest page PDF viewers are required to support.
 const maxPageSize = 14400
 
-// cssPageSizes are the page size keywords of CSS Paged Media, in mm,
-// portrait.
-var cssPageSizes = map[string][2]float64{
-	"a3": {297, 420}, "a4": {210, 297}, "a5": {148, 210}, "b4": {250, 353}, "b5": {176, 250},
-	"jis-b4": {257, 364}, "jis-b5": {182, 257},
-	"letter": {215.9, 279.4}, "legal": {215.9, 355.6}, "ledger": {279.4, 431.8},
-}
+// jisPageSizes are the page size keywords of CSS Paged Media that are not
+// PageSize names, in mm, portrait; the others (A3 to A5, B4, B5, letter,
+// legal, ledger) are, with the same dimensions.
+var jisPageSizes = map[string][2]float64{"jis-b4": {257, 364}, "jis-b5": {182, 257}}
 
 // pageSizeValue parses the value of an @page size declaration: auto, one or two
 // lengths, or a page size keyword and/or portrait or landscape. w and h
@@ -154,15 +153,16 @@ func pageKeywords(f []string) (w, h float64, orient string, ok bool) {
 				return 0, 0, "", false
 			}
 			orient = word
-		case cssPageSizes[word] != [2]float64{} || pageSizes[word] != [2]float64{}:
+		case jisPageSizes[word] != [2]float64{} || pageSizes[word] != [2]float64{}:
 			if w > 0 {
 				return 0, 0, "", false
 			}
-			s, named := cssPageSizes[word]
-			if !named {
+			s, jis := jisPageSizes[word]
+			if !jis {
 				s = pageSizes[word]
 			}
-			w, h = math.Min(s[0], s[1])*mm, math.Max(s[0], s[1])*mm
+			// CSS's ledger is portrait, 11 by 17 inches; PageSize's is landscape.
+			w, h = min(s[0], s[1])*mm, max(s[0], s[1])*mm
 		default:
 			return 0, 0, "", false
 		}
@@ -173,53 +173,15 @@ func pageKeywords(f []string) (w, h float64, orient string, ok bool) {
 // pageLength parses a CSS length in an @page rule into points. A
 // percentage is of ref, and not allowed when ref < 0.
 func pageLength(s string, ref float64) (float64, bool) {
-	s = strings.ToLower(strings.TrimSpace(s))
-	if s == "0" {
+	v, unit, ok := css.SplitDimension(ascii.ToLower(strings.TrimSpace(s)))
+	switch {
+	case !ok:
+		return 0, false
+	case unit == "%":
+		return v / 100 * ref, ref >= 0
+	case unit == "" && v == 0:
 		return 0, true
 	}
-	v, unit, ok := splitLength(s)
-	if !ok {
-		return 0, false
-	}
-	if unit == "%" {
-		if ref >= 0 {
-			return v / 100 * ref, true
-		}
-		return 0, false
-	}
-	return absLength(v, unit)
-}
-
-// splitLength splits a CSS length into its finite number and its unit.
-func splitLength(s string) (v float64, unit string, ok bool) {
-	i := len(s)
-	for i > 0 && (s[i-1] < '0' || s[i-1] > '9') && s[i-1] != '.' {
-		i--
-	}
-	v, err := strconv.ParseFloat(s[:i], 64)
-	if err != nil || math.IsInf(v, 0) || math.IsNaN(v) {
-		return 0, "", false
-	}
-	return v, s[i:], true
-}
-
-// absLength converts v in an absolute CSS unit to points.
-func absLength(v float64, unit string) (float64, bool) {
-	switch unit {
-	case "mm":
-		return v * mm, true
-	case "cm":
-		return v * 10 * mm, true
-	case "q":
-		return v * mm / 4, true
-	case "in":
-		return v * 72, true
-	case "pt":
-		return v, true
-	case "pc":
-		return v * 12, true
-	case "px":
-		return v * 0.75, true
-	}
-	return 0, false
+	px, ok := css.AbsoluteUnitPx(unit)
+	return v * px * 0.75, ok
 }
