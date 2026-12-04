@@ -75,11 +75,32 @@ func NewEmptyCollection() *Collection { return &Collection{} }
 // .woff2 file, with TrueType or CFF outlines. An error about the file's
 // contents does not repeat its path, which the caller knows.
 func (c *Collection) AddFile(path string) error {
-	faces, err := scanFile(path)
+	faces, err := ScanFile(path)
 	if err != nil {
 		return err
 	}
-	return c.addFaces(faces)
+	c.AddFaces(faces)
+	return nil
+}
+
+// ScanFile returns the faces of a font file that AddFile would add, so that
+// several collections can share them without reading the file again.
+func ScanFile(path string) ([]*Face, error) {
+	faces, err := scanFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return usableFaces(faces)
+}
+
+// AddFaces adds faces returned by ScanFile.
+func (c *Collection) AddFaces(faces []*Face) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, f := range faces {
+		c.added.add(f)
+	}
+	c.reset()
 }
 
 // AddData adds a font held in memory: TrueType or OpenType (TrueType or CFF
