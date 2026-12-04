@@ -635,12 +635,7 @@ func standIn(name string, weight int, italic bool, r rune) *Face {
 // available font. Fetching them ahead of time, together, saves a fetch
 // per face during layout.
 func (c *Collection) Pending(families []string, weight int, italic bool, text string) []string {
-	var names []string
-	for _, name := range families {
-		if name = strings.ToLower(strings.TrimSpace(name)); name != "" {
-			names = append(names, name)
-		}
-	}
+	names := normalizeFamilies(families)
 	var out []string
 	seen := map[*ruleFace]bool{}
 	visit := func(r rune) {
