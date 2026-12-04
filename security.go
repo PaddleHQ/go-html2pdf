@@ -47,14 +47,19 @@ func (r *run) checkSecurityOptions() error {
 	if part, _ := pdfaPart(r.g.meta.PDFA); part > 0 {
 		return fmt.Errorf("%w: PDF/A forbids encryption (UserPassword, OwnerPassword, Permissions)", ErrPDFA)
 	}
-	if err := pdf.CheckEncryption(e); err != nil {
+	// SetEncryption checks the passwords; try them on a scratch document so
+	// that a bad one fails before anything is loaded.
+	if err := pdf.New().SetEncryption(e); err != nil {
 		return fmt.Errorf("html2pdf: %w", err)
 	}
 	return nil
 }
 
 // setSecurity applies the encryption and compact output options to the PDF.
-func (r *run) setSecurity() {
-	r.pdf.SetEncryption(r.g.security.encryption())
+func (r *run) setSecurity() error {
+	if err := r.pdf.SetEncryption(r.g.security.encryption()); err != nil {
+		return fmt.Errorf("html2pdf: %w", err)
+	}
 	r.pdf.SetObjectStreams(r.g.security.compact)
+	return nil
 }
