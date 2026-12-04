@@ -434,7 +434,6 @@ func (r *run) setMargins() error {
 // out those skipped.
 func (r *run) loadObjects() error {
 	for _, o := range r.d.objects {
-		applyDefaultHeader(o)
 		ld, err := newLoader(r.ctx, &o.opts, &r.transports)
 		if err != nil {
 			return err
@@ -467,15 +466,6 @@ func (r *run) layoutAll() error {
 	r.log.InfoContext(r.ctx, "Resolving links and table of contents (2/3)")
 	r.number()
 	return nil
-}
-
-// applyDefaultHeader expands --default-header.
-func applyDefaultHeader(o *object) {
-	if !o.opts.DefaultHeader {
-		return
-	}
-	h := &o.opts.Header
-	h.Left, h.Right, h.Line = or(h.Left, "[webpage]"), or(h.Right, "[page]/[toPage]"), true
 }
 
 // load fetches and parses the document of a page or cover object. It
