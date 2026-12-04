@@ -20,8 +20,9 @@ type Config struct {
 	ImageSize      func(url string) (w, h int, ok bool)
 	// InlineSVG registers an inline <svg> element and returns the key its
 	// image item will carry as URL, with its intrinsic size. inherited holds
-	// the parent's computed values and custom properties (see svg.Options).
-	InlineSVG    func(n *dom.Node, inherited map[string]string) (key string, w, h float64, ok bool)
+	// the parent's computed values and custom properties, and rootFontSize
+	// the root element's font size that rem refers to (see svg.Options).
+	InlineSVG    func(n *dom.Node, inherited map[string]string, rootFontSize float64) (key string, w, h float64, ok bool)
 	MinFontSize  float64
 	NoImages     bool
 	NoBackground bool
