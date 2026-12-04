@@ -74,16 +74,13 @@ type lazyStyled struct {
 	st   *styledFaces
 }
 
-// maxStyledSets bounds the styles whose sorted faces are kept; past it, a
-// style's faces are sorted for each fallback decision instead.
-const maxStyledSets = 64
-
-// styled returns the faces for a style, sorted once per style.
+// styled returns the faces for a style, sorted once per style. Fallback
+// rounds weights (see fallbackWeight), so there are at most 20 styles.
 func (s *systemFonts) styled(weight int, italic bool) *styledFaces {
 	k := styleKey{weight, italic}
 	s.mu.Lock()
 	l := s.styleSets[k]
-	if l == nil && len(s.styleSets) < maxStyledSets {
+	if l == nil {
 		if s.styleSets == nil {
 			s.styleSets = map[styleKey]*lazyStyled{}
 		}
@@ -91,9 +88,6 @@ func (s *systemFonts) styled(weight int, italic bool) *styledFaces {
 		s.styleSets[k] = l
 	}
 	s.mu.Unlock()
-	if l == nil {
-		return s.sortStyled(weight, italic)
-	}
 	l.once.Do(func() { l.st = s.sortStyled(weight, italic) })
 	return l.st
 }
@@ -127,6 +121,10 @@ func (s *systemFonts) fallback(r rune, weight int, italic bool) *Face {
 	}
 	f = s.findFallback(r, weight, italic)
 	s.mu.Lock()
+	if len(s.fallbacks) >= maxFallbacks {
+		// The cache lives as long as the process: start over rather than grow.
+		s.fallbacks = map[fallbackKey]*Face{}
+	}
 	s.fallbacks[key] = f
 	s.mu.Unlock()
 	return f

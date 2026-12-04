@@ -569,8 +569,10 @@ var fallbackFamilies = []string{
 }
 
 // Fallback returns a face that has a glyph for r, preferring the requested
-// weight (1 to 1000) and style, or nil if no available font covers it.
+// weight (1 to 1000, rounded to the nearest 100) and style, or nil if no
+// available font covers it.
 func (c *Collection) Fallback(r rune, weight int, italic bool) *Face {
+	weight = fallbackWeight(weight)
 	key := fallbackKey{r, weight, italic}
 	c.mu.RLock()
 	f, ok := c.fallbacks[key]
@@ -592,10 +594,20 @@ func (c *Collection) storeFallback(key fallbackKey, f *Face, gen uint64) {
 	if c.gen != gen {
 		return
 	}
-	if c.fallbacks == nil {
+	if c.fallbacks == nil || len(c.fallbacks) >= maxFallbacks {
 		c.fallbacks = map[fallbackKey]*Face{}
 	}
 	c.fallbacks[key] = f
+}
+
+// maxFallbacks bounds a fallback cache; a full cache starts over.
+const maxFallbacks = 1 << 16
+
+// fallbackWeight rounds a weight to the nearest 100 within 100 to 1000, so
+// that a document using every weight from 1 to 1000 costs ten fallback
+// styles, not a thousand.
+func fallbackWeight(w int) int {
+	return min(max((w+50)/100*100, 100), 1000)
 }
 
 func (c *Collection) findFallback(r rune, weight int, italic bool) *Face {
