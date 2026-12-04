@@ -232,7 +232,7 @@ func (c *ctx) buildKids(b *Box, env buildEnv) {
 		if k == nil {
 			continue
 		}
-		if k.Kind == KBlock && k.St.Display == "list-item" {
+		if k.Kind == KBlock && k.St.Display == displayListItem {
 			ord = numberItem(k, ch, ord)
 		}
 		b.Kids = append(b.Kids, k)
@@ -258,7 +258,7 @@ func (c *ctx) pseudo(n *dom.Node, which string, ps *Style, env buildEnv) *Box {
 		return nil
 	}
 	st, _ := c.styleEnv(decl, ps, env.vars)
-	if st.Display == kwNone || st.Content == "" || st.Content == kwNone || st.Content == kwNormal {
+	if st.Display == displayNone || st.Content == "" || st.Content == kwNone || st.Content == kwNormal {
 		return nil
 	}
 	b := &Box{St: st, Link: env.link, bgIdx: -1}
@@ -357,36 +357,38 @@ func runHasContent(run *Box) bool {
 	return false
 }
 
-func listMarker(typ string, n int) (marker string, kind uint8) {
+func listMarker(typ ListStyle, n int) (marker string, kind uint8) {
 	switch typ {
-	case kwNone:
+	case listNone:
 		return "", 0
-	case "disc":
+	case listDisc:
 		return "", 2
-	case "circle":
+	case listCircle:
 		return "", 3
-	case "square":
+	case listSquare:
 		return "", 4
+	default:
+		return numberMarker(typ, n), 1
 	}
-	return numberMarker(typ, n), 1
 }
 
 // numberMarker is the text of the marker of list item n in a numbered
 // list style.
-func numberMarker(typ string, n int) string {
+func numberMarker(typ ListStyle, n int) string {
 	switch typ {
-	case "decimal-leading-zero":
+	case listDecimalLeadingZero:
 		if n >= 0 && n < 10 {
 			return "0" + strconv.Itoa(n) + "."
 		}
-	case "lower-alpha", "lower-latin":
+	case listLowerAlpha:
 		return alpha(n, 'a') + "."
-	case "upper-alpha", "upper-latin":
+	case listUpperAlpha:
 		return alpha(n, 'A') + "."
-	case "lower-roman":
+	case listLowerRoman:
 		return strings.ToLower(roman(n)) + "."
-	case "upper-roman":
+	case listUpperRoman:
 		return roman(n) + "."
+	default: // decimal
 	}
 	return strconv.Itoa(n) + "."
 }
