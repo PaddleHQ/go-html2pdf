@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"testing"
 
@@ -168,13 +169,18 @@ func checkCFFSubset(t *testing.T, orig *cffTable, sub []byte, keep []int) *cffTa
 			cidOf := int(u16(sub, cso[0]+1+2*(i-1)))
 			assert.Equal(t, g, cidOf, "subset glyph %d CID", i)
 		}
-		// The glyph must reference the same private data as before.
-		po, pn := orig.privates[0], c.privates[0]
-		if orig.fdSelect != nil {
-			po = orig.privates[orig.fdSelect[g]]
-		}
+		// The glyph must reference the same private data as before, or none
+		// if the subset's glyphs call no local subroutine of its font dict.
+		fd := orig.fdOf(g)
+		po, pn := orig.privates[fd], c.privates[0]
 		if c.fdSelect != nil {
 			pn = c.privates[c.fdSelect[i]]
+		}
+		if len(pn.subrs) == 0 && len(po.subrs) > 0 {
+			use := cffSubrUse{lused: make([][]bool, len(orig.privates)), allL: make([]bool, len(orig.privates))}
+			orig.findSubrs([]int{g}, &use)
+			assert.False(t, use.allL[fd] || slices.Contains(use.lused[fd], true), "glyph %d: local subrs dropped but called", g)
+			continue
 		}
 		assert.Len(t, pn.subrs, len(po.subrs), "glyph %d: local subrs", g)
 	}
@@ -526,6 +532,27 @@ func TestCFFSharedPrivateIsRefused(t *testing.T) {
 	require.ErrorIs(t, err, errCFF)
 	mb := (after.TotalAlloc - before.TotalAlloc) >> 20
 	assert.LessOrEqual(t, mb, uint64(16), "parsing a %d KB CFF table allocated %d MB", len(b)>>10, mb)
+}
+
+// A subset whose kept glyphs call none of a font dict's local subroutines
+// must not write a Subrs INDEX without data: FreeType, and so poppler,
+// refuses a CFF that ends with one.
+func TestCFFSubsetWritesNoEmptySubrs(t *testing.T) {
+	for _, cid := range []bool{false, true} {
+		orig, err := parseCFF(testCFF(cid))
+		require.NoError(t, err)
+		for g := 1; g < len(orig.charStrings); g++ {
+			sub, err := parseCFF(orig.subset(subsetKeep(orig, uint16(g))))
+			require.NoError(t, err)
+			for i, p := range sub.privates {
+				_, hasSubrs := p.dict.get(opSubrs)
+				assert.Equal(t, hasSubrs, len(p.subrs) > 0, "cid=%v glyph %d font dict %d: Subrs operator without subroutines", cid, g, i)
+				if hasSubrs {
+					assert.True(t, hasData(p.subrs), "cid=%v glyph %d font dict %d: Subrs INDEX without data", cid, g, i)
+				}
+			}
+		}
+	}
 }
 
 // sharedPrivateCFF builds a CID-keyed CFF table with one glyph and nFD font
