@@ -57,14 +57,14 @@ func TestTableSpanLimits(t *testing.T) {
 	// spans are clamped like browsers do
 	g = gridOf(t, `<table><tr><td colspan=1000000000 rowspan=1000000000>x<td>y<tr><td>z</table>`)
 	c := g.rows[0].cells[0]
-	assert.EqualValues(t, maxColspan, c.cs, "clamped colspan")
-	assert.EqualValues(t, 2, c.rs, "clamped rowspan")
-	assert.EqualValues(t, maxColspan+1, g.ncols, "clamped span columns")
+	assert.Equal(t, maxColspan, c.cs, "clamped colspan")
+	assert.Equal(t, 2, c.rs, "clamped rowspan")
+	assert.Equal(t, maxColspan+1, g.ncols, "clamped span columns")
 
 	// spans widen the grid to at most maxSpanCols columns; beyond that
 	// each cell takes one column
 	g = gridOf(t, "<table><tr>"+strings.Repeat("<td colspan=1000>x", 3000)+"</table>")
-	assert.EqualValues(t, maxSpanCols+2999, g.ncols, "columns made by 3000 cells of colspan 1000")
+	assert.Equal(t, maxSpanCols+2999, g.ncols, "columns made by 3000 cells of colspan 1000")
 }
 
 // Many floats lay out in linear time: ten times as many floats take about
