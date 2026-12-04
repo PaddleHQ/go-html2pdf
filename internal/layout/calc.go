@@ -53,7 +53,7 @@ func (n *mathNode) eval(base float64) float64 {
 		return v
 	case 'c':
 		lo, v, hi := n.args[0].eval(base), n.args[1].eval(base), n.args[2].eval(base)
-		return math.Max(lo, math.Min(v, hi))
+		return max(lo, min(v, hi))
 	}
 	return 0
 }
@@ -61,7 +61,7 @@ func (n *mathNode) eval(base float64) float64 {
 // maxMathDepth bounds the nesting of math expressions.
 const maxMathDepth = 32
 
-// mathParser is a recursive-descent parser over a normalised (lower-case)
+// mathParser is a recursive-descent parser over a normalized (lower-case)
 // value.
 type mathParser struct {
 	s     string
@@ -93,7 +93,7 @@ func parseMath(s string, lc lenCtx) (*mathNode, bool) {
 }
 
 func (p *mathParser) space() {
-	for p.i < len(p.s) && (p.s[p.i] == ' ' || p.s[p.i] == '\t' || p.s[p.i] == '\n') {
+	for p.i < len(p.s) && ascii.IsSpace(p.s[p.i]) {
 		p.i++
 	}
 }
@@ -172,7 +172,7 @@ func mul(n, m *mathNode, div bool) (*mathNode, bool) {
 	}
 }
 
-// term parses a number, dimension, percentage, parenthesised sum or math
+// term parses a number, dimension, percentage, parenthesized sum or math
 // function.
 func (p *mathParser) term() (*mathNode, bool) {
 	p.space()
