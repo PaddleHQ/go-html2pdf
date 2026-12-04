@@ -100,3 +100,59 @@ func TestWriteFileErrors(t *testing.T) {
 		onlyFile(t, dir)
 	}
 }
+
+// A conversion that fails after output has started leaves the file as it
+// was, through a symbolic link and where the file must be written in place.
+func TestWriteFileFailsCleanly(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symbolic links and directory permissions")
+	}
+	want, err := newTestDoc().Bytes()
+	require.NoError(t, err)
+	failing := func() *Document {
+		d := New(panicHook(func(stage string) {
+			if stage == "write" {
+				panic("injected after a write")
+			}
+		}))
+		d.AddHTML("<p>x</p>")
+		return d
+	}
+	check := func(path, want string, msg string) {
+		t.Helper()
+		data, err := os.ReadFile(path)
+		require.NoError(t, err, msg)
+		assert.Equal(t, want, string(data), msg)
+	}
+
+	// A symbolic link stays one; its target is replaced.
+	dir, other := t.TempDir(), t.TempDir()
+	target := filepath.Join(other, "real.pdf")
+	require.NoError(t, os.WriteFile(target, []byte("old"), 0o644))
+	link := filepath.Join(dir, "link.pdf")
+	require.NoError(t, os.Symlink(target, link))
+	require.Error(t, failing().WriteFile(link))
+	check(target, "old", "target after a failed conversion")
+	onlyFile(t, other)
+	require.NoError(t, newTestDoc().WriteFile(link))
+	check(target, string(want), "target")
+	fi, err := os.Lstat(link)
+	require.NoError(t, err)
+	assert.NotZero(t, fi.Mode()&fs.ModeSymlink, "link replaced by a file")
+	onlyFile(t, other)
+
+	// In a directory that takes no new file the file is written in place,
+	// only once the conversion has succeeded.
+	if os.Geteuid() == 0 {
+		return
+	}
+	ro := t.TempDir()
+	path := filepath.Join(ro, "out.pdf")
+	require.NoError(t, os.WriteFile(path, []byte("old"), 0o644))
+	require.NoError(t, os.Chmod(ro, 0o555))
+	t.Cleanup(func() { _ = os.Chmod(ro, 0o755) })
+	require.Error(t, failing().WriteFile(path))
+	check(path, "old", "file written in place after a failed conversion")
+	require.NoError(t, newTestDoc().WriteFile(path))
+	check(path, string(want), "file written in place")
+}
