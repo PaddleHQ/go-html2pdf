@@ -126,7 +126,7 @@ func TestContextStopsLayout(t *testing.T) {
 // A contained panic still closes the conversion's idle HTTP connections.
 func TestPanicClosesConnections(t *testing.T) {
 	var open atomic.Int32
-	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
 		_, _ = io.WriteString(w, "<p>x</p>")
 	}))
