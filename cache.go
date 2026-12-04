@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 	"github.com/PaddleHQ/go-html2pdf/internal/font"
 )
 
@@ -75,8 +76,8 @@ const (
 // fragment) within a partition, and a fetch only sees the entries of its own
 // partition. The partition is a hash of everything that can change the
 // response or who may see it: the CustomHeader (when
-// CustomHeaderPropagation sends them to sub-resources), Username and
-// Password, Proxy, BypassProxyFor, client certificate (by path and key
+// CustomHeaderPropagation sends them to sub-resources), HTTPUsername and
+// HTTPPassword, Proxy, BypassProxyFor, client certificate (by path and key
 // password) and BlockPrivateNetworks options, and the identity of the
 // HTTPTransport, so a response fetched with one user's credentials, or
 // without the private network guard, is never handed to a conversion with
@@ -357,7 +358,7 @@ func (l *loader) await(fl *flight) error {
 	case <-l.ctx.Done():
 		return l.ctx.Err() //nolint:wrapcheck // the context's own error, reported unchanged like that of any canceled fetch
 	case <-timeout:
-		return fmt.Errorf("html2pdf: timed out after %v waiting for a shared request: %w", l.client.Timeout, context.DeadlineExceeded)
+		return fmt.Errorf("timed out after %v waiting for a shared request: %w", l.client.Timeout, context.DeadlineExceeded)
 	}
 }
 
@@ -530,7 +531,7 @@ func (c *Cache) freshness(h http.Header, creds bool) (time.Duration, bool) {
 	if _, ok := cc["no-cache"]; ok {
 		return 0, true
 	}
-	if len(cc) == 0 && strings.Contains(strings.ToLower(h.Get("Pragma")), "no-cache") {
+	if len(cc) == 0 && strings.Contains(ascii.ToLower(h.Get("Pragma")), "no-cache") {
 		return 0, true
 	}
 	return c.lifetime(h, cc), true
@@ -555,7 +556,7 @@ func parseCacheControl(h http.Header, cc map[string]string) {
 		for d := range strings.SplitSeq(v, ",") {
 			name, val, _ := strings.Cut(strings.TrimSpace(d), "=")
 			if name != "" {
-				cc[strings.ToLower(name)] = strings.Trim(val, `"`)
+				cc[ascii.ToLower(name)] = strings.Trim(val, `"`)
 			}
 		}
 	}
