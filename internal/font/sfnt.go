@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"sort"
 )
 
 // Bounds-checked big-endian accessors: out-of-range reads yield zero so that
@@ -505,15 +506,7 @@ func cmap4Lookup(b []byte, o int, c uint32) uint16 {
 	if ranges+segX2 > len(b) {
 		return 0 // truncated: the zero reads below would map c to glyph c
 	}
-	lo, hi := 0, segs
-	for lo < hi {
-		m := (lo + hi) / 2
-		if uint32(u16(b, ends+2*m)) < c {
-			lo = m + 1
-		} else {
-			hi = m
-		}
-	}
+	lo := sort.Search(segs, func(m int) bool { return uint32(u16(b, ends+2*m)) >= c })
 	if lo >= segs {
 		return 0
 	}
@@ -540,15 +533,7 @@ func cmap12Lookup(b []byte, o int, c uint32) uint16 {
 	if n < 0 || groups > len(b) || n > (len(b)-groups)/12 {
 		return 0
 	}
-	lo, hi := 0, n
-	for lo < hi {
-		m := (lo + hi) / 2
-		if u32(b, groups+12*m+4) < c {
-			lo = m + 1
-		} else {
-			hi = m
-		}
-	}
+	lo := sort.Search(n, func(m int) bool { return u32(b, groups+12*m+4) >= c })
 	if lo >= n {
 		return 0
 	}
