@@ -9,10 +9,10 @@ import (
 )
 
 var (
-	sizedTags     = wordSet("img table td th col hr canvas iframe embed object video")
-	alignTags     = wordSet("p div h1 h2 h3 h4 h5 h6 td th tr thead tbody tfoot caption col colgroup")
-	valignTags    = wordSet("td th tr thead tbody tfoot col colgroup")
-	bgcolorTags   = wordSet("body table thead tbody tfoot tr td th")
+	sizedTags     = ascii.Words("img table td th col hr canvas iframe embed object video")
+	alignTags     = ascii.Words("p div h1 h2 h3 h4 h5 h6 td th tr thead tbody tfoot caption col colgroup")
+	valignTags    = ascii.Words("td th tr thead tbody tfoot col colgroup")
+	bgcolorTags   = ascii.Words("body table thead tbody tfoot tr td th")
 	fontSizes1to7 = [8]string{"", "10px", "13px", "16px", "18px", "24px", "32px", "48px"}
 )
 
@@ -21,7 +21,7 @@ var (
 func dimAttr(v string) string {
 	v = strings.TrimSpace(v)
 	i := 0
-	for i < len(v) && (isDigit(v[i]) || v[i] == '.') {
+	for i < len(v) && (ascii.IsDigit(v[i]) || v[i] == '.') {
 		i++
 	}
 	// i == 0 (typically an absent attribute) is checked first because a
@@ -55,12 +55,12 @@ func intAttr(v string) (int, bool) {
 // colorAttr normalises a legacy color attribute, adding the '#' that old
 // markup often omits.
 func colorAttr(v string) string {
-	v = lower(strings.TrimSpace(v))
+	v = ascii.ToLower(strings.TrimSpace(v))
 	if len(v) != 3 && len(v) != 6 {
 		return v
 	}
 	for i := 0; i < len(v); i++ {
-		if !isHex(v[i]) {
+		if !ascii.IsHex(v[i]) {
 			return v
 		}
 	}
@@ -111,7 +111,7 @@ func (h *hintList) box(prefix, suffix, value string) {
 
 // hintAttr returns the trimmed, lower-cased value of an attribute.
 func hintAttr(n *dom.Node, name string) string {
-	return lower(strings.TrimSpace(n.Attrs[name]))
+	return ascii.ToLower(strings.TrimSpace(n.Attrs[name]))
 }
 
 // presentationalHints maps legacy HTML presentation attributes of n to
@@ -125,7 +125,7 @@ func presentationalHints(n *dom.Node) []Declaration {
 	h.sizeHints(n)
 	h.colorHints(n)
 	h.alignHints(n.Tag, hintAttr(n, "align"))
-	if valignTags[n.Tag] {
+	if valignTags.Has(n.Tag) {
 		h.valignHints(hintAttr(n, "valign"))
 	}
 	h.tagHints(n)
@@ -202,10 +202,10 @@ func (h *hintList) sizeHints(n *dom.Node) {
 	if n.HasAttr("hidden") {
 		h.add("display", kwNone)
 	}
-	if sizedTags[tag] {
+	if sizedTags.Has(tag) {
 		h.dimHint(n, propWidth)
 	}
-	if sizedTags[tag] || tag == "tr" {
+	if sizedTags.Has(tag) || tag == "tr" {
 		h.dimHint(n, propHeight)
 	}
 }
@@ -247,7 +247,7 @@ func (h *hintList) clearHints(v string) {
 // colorHints adds the bgcolor and body text hints.
 func (h *hintList) colorHints(n *dom.Node) {
 	tag := n.Tag
-	if bgcolorTags[tag] {
+	if bgcolorTags.Has(tag) {
 		if v := colorAttr(n.Attrs["bgcolor"]); v != "" {
 			h.add("background-color", v)
 		}
@@ -265,7 +265,7 @@ func (h *hintList) alignHints(tag, v string) {
 		return
 	}
 	switch {
-	case alignTags[tag]:
+	case alignTags.Has(tag):
 		h.blockAlignHints(v)
 	case tag == tagTable:
 		switch v {
