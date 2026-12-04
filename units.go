@@ -17,13 +17,24 @@ const mm = 72.0 / 25.4 // points per millimeter
 // the page's width and height.
 const landscape = "landscape"
 
+// ErrInvalidOption is wrapped by every error about an option value: a
+// length, page size, orientation or other setting that cannot be used.
+// Options are checked when they are given; Document.Err reports the
+// problems, and converting the document fails with them before any work.
+var ErrInvalidOption = errors.New("html2pdf: invalid option")
+
 var (
-	errInvalidLength      = errors.New("html2pdf: invalid length")
-	errUnknownUnit        = errors.New("html2pdf: unknown unit in")
-	errUnknownPageSize    = errors.New("html2pdf: unknown page size")
-	errUnknownOrientation = errors.New("html2pdf: unknown orientation")
-	errInvalidPageSize    = errors.New("html2pdf: invalid page size")
+	errInvalidLength      = errors.New("invalid length")
+	errUnknownUnit        = errors.New("unknown unit in")
+	errUnknownPageSize    = errors.New("unknown page size")
+	errUnknownOrientation = errors.New("unknown orientation")
+	errInvalidPageSize    = errors.New("invalid page size")
 )
+
+// optionError reports the invalid value of the option name.
+func optionError(name string, err error) error {
+	return fmt.Errorf("%w %s: %w", ErrInvalidOption, name, err)
+}
 
 // parseUnitReal parses wkhtmltopdf's <unitreal>: a number with an optional
 // unit, millimeters by default. The result is in points.
@@ -82,17 +93,37 @@ var pageSizes = map[string][2]float64{
 	"tabloid": {279.4, 431.8},
 }
 
+// pageSize returns the size of a --page-size name in mm.
+func pageSize(name string) ([2]float64, error) {
+	size, ok := pageSizes[ascii.ToLower(or(name, "A4"))]
+	if !ok {
+		return size, fmt.Errorf("%w %q", errUnknownPageSize, name)
+	}
+	return size, nil
+}
+
+// isLandscape parses an --orientation value.
+func isLandscape(o string) (bool, error) {
+	switch ascii.ToLower(o) {
+	case "", "portrait":
+		return false, nil
+	case landscape:
+		return true, nil
+	}
+	return false, fmt.Errorf("%w %q", errUnknownOrientation, o)
+}
+
 // customPageSize applies the PageWidth and PageHeight options to a page
 // size of w by h points.
 func customPageSize(g *globalOptions, w, h float64) (width, height float64, err error) {
 	if g.PageWidth != "" {
 		if w, err = parseUnitReal(g.PageWidth); err != nil {
-			return w, h, err
+			return w, h, optionError("PageWidth", err)
 		}
 	}
 	if g.PageHeight != "" {
 		if h, err = parseUnitReal(g.PageHeight); err != nil {
-			return w, h, err
+			return w, h, optionError("PageHeight", err)
 		}
 	}
 	return w, h, nil
@@ -100,23 +131,23 @@ func customPageSize(g *globalOptions, w, h float64) (width, height float64, err 
 
 // pageGeometry returns the page size in points.
 func pageGeometry(g *globalOptions) (w, h float64, err error) {
-	size, ok := pageSizes[ascii.ToLower(or(g.PageSize, "A4"))]
-	if !ok && (g.PageWidth == "" || g.PageHeight == "") {
-		return 0, 0, fmt.Errorf("%w %q", errUnknownPageSize, g.PageSize)
+	size, err := pageSize(g.PageSize)
+	if err != nil {
+		return 0, 0, optionError("PageSize", err)
 	}
 	w, h = size[0]*mm, size[1]*mm
 	if w, h, err = customPageSize(g, w, h); err != nil {
 		return w, h, err
 	}
-	switch ascii.ToLower(g.Orientation) {
-	case "", "portrait":
-	case landscape:
+	land, err := isLandscape(g.Orientation)
+	if err != nil {
+		return 0, 0, optionError("Orientation", err)
+	}
+	if land {
 		w, h = h, w
-	default:
-		return 0, 0, fmt.Errorf("%w %q", errUnknownOrientation, g.Orientation)
 	}
 	if w <= 0 || h <= 0 {
-		return 0, 0, fmt.Errorf("%w %gx%g", errInvalidPageSize, w, h)
+		return 0, 0, optionError("PageWidth and PageHeight", fmt.Errorf("%w %gx%g", errInvalidPageSize, w, h))
 	}
 	return w, h, nil
 }
