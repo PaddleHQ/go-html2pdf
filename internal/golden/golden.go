@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/layout"
+	"github.com/PaddleHQ/go-html2pdf/internal/pdf"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -112,7 +113,7 @@ func Item(it layout.Item) string {
 	}
 	if it.Tag != 0 { // tagged layouts only
 		fmt.Fprintf(&b, " tag=%d", it.Tag)
-		if it.Kind == layout.IText && it.Level == 1 {
+		if it.RTL {
 			b.WriteString(" rtl")
 		}
 	}
@@ -210,8 +211,8 @@ func Tags(tags []layout.Tag) string {
 	var b strings.Builder
 	for i := 1; i < len(tags); i++ {
 		t := tags[i]
-		typ := t.Type
-		if typ == "" {
+		typ := string(t.Type)
+		if t.Type == pdf.StructGroup {
 			typ = "(group)"
 		}
 		fmt.Fprintf(&b, "# tag %d parent=%d %s", i, t.Parent, typ)
@@ -221,8 +222,8 @@ func Tags(tags []layout.Tag) string {
 		if t.Lang != "" {
 			fmt.Fprintf(&b, " lang=%q", t.Lang)
 		}
-		if t.Scope != "" {
-			b.WriteString(" scope=" + t.Scope)
+		if t.Scope != pdf.ScopeNone {
+			b.WriteString(" scope=" + scopeNames[t.Scope])
 		}
 		if t.RowSpan > 1 || t.ColSpan > 1 {
 			fmt.Fprintf(&b, " span=%dx%d", t.RowSpan, t.ColSpan)
@@ -231,6 +232,8 @@ func Tags(tags []layout.Tag) string {
 	}
 	return b.String()
 }
+
+var scopeNames = [...]string{pdf.ScopeRow: "Row", pdf.ScopeColumn: "Column", pdf.ScopeBoth: "Both"}
 
 func short(u string) string {
 	if len(u) > 40 {

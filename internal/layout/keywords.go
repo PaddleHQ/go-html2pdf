@@ -411,11 +411,3 @@ var flexAlignKeywords = func() keywordTable[FlexAlign] {
 	delete(t, kwAuto)
 	return t
 }()
-
-// PDF standard structure types and table header scopes used by the tagger.
-const (
-	structFigure = "Figure"
-	structDiv    = "Div"
-	scopeColumn  = "Column"
-	scopeRow     = "Row"
-)
