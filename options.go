@@ -457,12 +457,14 @@ func HTTPTransport(rt http.RoundTripper) GlobalOption {
 	return func(g *globalOptions) { g.Transport = rt }
 }
 
-// BlockPrivateNetworks refuses HTTP connections to loopback, private
-// (RFC 1918, RFC 6598 and IPv6 unique local), link-local (including
-// 169.254.169.254) and unspecified addresses, protecting services that
-// convert untrusted HTML against server-side request forgery. The check is
-// made on the resolved address of every connection, including those made
-// for redirects. When a proxy is in use the proxy resolves and connects to
+// BlockPrivateNetworks refuses HTTP connections to addresses that are not
+// globally reachable: loopback, private (RFC 1918, RFC 6598 and IPv6 unique
+// local), link-local (including 169.254.169.254), unspecified, the rest of
+// the IANA special-purpose ranges, multicast and reserved addresses, and IPv6
+// addresses that embed such an IPv4 address (NAT64, 6to4, IPv4-mapped). This
+// protects services that convert untrusted HTML against server-side request
+// forgery. The check is made on the resolved address of every connection,
+// including those made for redirects. When a proxy is in use the proxy resolves and connects to
 // the destination, so only requests whose host is localhost or a blocked IP
 // literal are refused; the proxy must enforce the policy for host names.
 func BlockPrivateNetworks(v bool) GlobalOption {
@@ -782,8 +784,12 @@ func Timeout(d time.Duration) PageOption { return func(p *pageOptions) { p.Timeo
 // URLs, name files relative to the root of fsys; no other file on disk can
 // be reached by a document. The local file access rules still apply:
 // EnableLocalFileAccess lets local documents read any file in fsys and Allow
-// takes folders of fsys. PostFile, the SSL options, DumpOutline and AddFont
-// keep using the operating system's file system.
+// takes folders of fsys, checked by name. PostFile, the SSL options,
+// DumpOutline and AddFont keep using the operating system's file system.
+//
+// fsys decides what its names lead to: an os.DirFS follows symbolic links
+// out of its directory, while the FS of an os.Root stays inside it. Pass
+// (*os.Root).FS to confine documents to a directory on disk.
 func FileSystem(fsys fs.FS) PageOption { return func(p *pageOptions) { p.FS = fsys } }
 
 // ---------------------------------------------------------------------------
