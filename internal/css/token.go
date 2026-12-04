@@ -51,7 +51,9 @@ type token struct {
 	unit  string  // the decoded unit of a dimension
 }
 
-var punctuation = map[byte]tokKind{
+// punctuation maps the single-byte punctuation tokens to their kind; other
+// bytes map to tkEOF.
+var punctuation = [256]tokKind{
 	':': tkColon, ';': tkSemicolon, ',': tkComma, '(': tkOpenParen, ')': tkCloseParen,
 	'[': tkOpenSquare, ']': tkCloseSquare, '{': tkOpenCurly, '}': tkCloseCurly,
 }
@@ -83,7 +85,7 @@ func skipComments(s string, i int) int {
 
 func consumeToken(s string, i int) (t token, next int) {
 	c := s[i]
-	if k, ok := punctuation[c]; ok {
+	if k := punctuation[c]; k != tkEOF {
 		return token{kind: k}, i + 1
 	}
 	switch {
