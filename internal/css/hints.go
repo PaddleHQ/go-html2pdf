@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 	"github.com/PaddleHQ/go-html2pdf/internal/dom"
 )
 
@@ -11,7 +12,7 @@ import (
 func intAttr(v string) (int, bool) {
 	v = strings.TrimSpace(v)
 	i := 0
-	for i < len(v) && i < 6 && isDigit(v[i]) {
+	for i < len(v) && i < 6 && ascii.IsDigit(v[i]) {
 		i++
 	}
 	if i == 0 {
