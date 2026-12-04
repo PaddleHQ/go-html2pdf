@@ -3,6 +3,8 @@ package css
 import (
 	"strings"
 	"unicode"
+
+	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 )
 
 // FontFace describes one @font-face rule.
@@ -82,7 +84,7 @@ func (p *parser) rules(depth int) {
 				return
 			}
 		case tkAtKeyword:
-			p.atRule(lower(t.value), j, depth)
+			p.atRule(ascii.ToLower(t.value), j, depth)
 		default:
 			p.noImports = true
 			prelude, term := p.prelude(false, depth > 0)
@@ -171,7 +173,7 @@ func (p *parser) addRule(prelude, block string) {
 	if !ok {
 		return
 	}
-	decls := parseDecls(block, p.o.BaseURL)
+	decls := ParseDeclarations(block, p.o.BaseURL)
 	if len(decls) == 0 {
 		return
 	}
@@ -188,7 +190,7 @@ func (p *parser) importRule(prelude string) {
 	if u = strings.TrimSpace(u); !ok || u == "" || !matchMedia(s[end:], p.o) {
 		return
 	}
-	p.sheet.Imports = append(p.sheet.Imports, resolveURL(p.o.BaseURL, u))
+	p.sheet.Imports = append(p.sheet.Imports, ResolveURL(p.o.BaseURL, u))
 }
 
 // urlAt reads the url(...) at s[i], quoted or not, returning the unescaped
@@ -233,7 +235,7 @@ func (p *parser) fontFace(block string) {
 // fontFaceItalic reports whether a font-style descriptor is italic or
 // oblique.
 func fontFaceItalic(v string) bool {
-	v = lower(v)
+	v = ascii.ToLower(v)
 	return strings.HasPrefix(v, "italic") || strings.HasPrefix(v, "oblique")
 }
 
@@ -249,7 +251,7 @@ func fontFaceFamily(v string) string {
 // fontFaceWeight parses the font-weight descriptor of @font-face: one
 // weight or two (a range), each a number from 1 to 1000 or normal or bold.
 func fontFaceWeight(v string) (lo, hi int, ok bool) {
-	fields := strings.Fields(lower(v))
+	fields := strings.Fields(ascii.ToLower(v))
 	if len(fields) == 0 || len(fields) > 2 {
 		return 0, 0, false
 	}
@@ -330,7 +332,7 @@ func unicodeRangeBound(s string, wild bool) (lo, hi rune, ok bool) {
 			lo, hi = lo<<4, hi<<4|0xF
 			continue
 		}
-		if q > 0 || !isHex(c) {
+		if q > 0 || !ascii.IsHex(c) {
 			return 0, 0, false // not a hex digit, or a digit after a '?'
 		}
 		d := rune(hexDigit(c))
@@ -351,7 +353,7 @@ func (p *parser) fontSources(v string) []string {
 		}
 		switch fontFormat(part[end:]) {
 		case "", "truetype", "opentype", "ttf", "otf", "woff", "woff2":
-			out = append(out, resolveURL(p.o.BaseURL, u))
+			out = append(out, ResolveURL(p.o.BaseURL, u))
 		}
 	}
 	return out
@@ -367,7 +369,7 @@ func fontFormat(s string) string {
 			return ""
 		case t.kind == tkFunction && strings.EqualFold(t.value, "format"):
 			a, _ := nextToken(s, spaceEnd(s, j))
-			return lower(a.value)
+			return ascii.ToLower(a.value)
 		}
 		i = skipBlockAt(s, t, j)
 	}
