@@ -278,12 +278,23 @@ func (p *Page) SetMiterLimit(limit float64) {
 	p.opNums("M", limit)
 }
 
-// SetTextRenderMode selects how DrawText paints glyphs: 0 fill (the
-// default), 1 stroke, 2 fill then stroke, 3 invisible. The mode is part of
-// the graphics state, so Restore undoes it.
-func (p *Page) SetTextRenderMode(mode int) {
-	if mode < 0 || mode > 3 {
-		mode = 0
+// TextRenderMode is how DrawText paints glyphs.
+type TextRenderMode uint8
+
+// Text render modes, numbered as the Tr operator takes them.
+const (
+	TextFill TextRenderMode = iota // the default
+	TextStroke
+	TextFillStroke
+	TextInvisible
+)
+
+// SetTextRenderMode selects how DrawText paints glyphs. The mode is part of
+// the graphics state, so Restore undoes it. An undefined mode is written as
+// TextFill.
+func (p *Page) SetTextRenderMode(mode TextRenderMode) {
+	if mode > TextInvisible {
+		mode = TextFill
 	}
 	p.end(append(p.begin(4, true), byte('0'+mode), ' ', 'T', 'r'))
 }
