@@ -171,13 +171,17 @@ func (t *transports) get(g *globalOptions, opts *pageOptions) (http.RoundTripper
 }
 
 // close closes the idle connections of the transports cloned for the
-// conversion. Every *http.Transport in t is such a clone; any other
-// RoundTripper is shared with the rest of the program and left alone.
+// conversion. Every *http.Transport in t, guarded or not, is such a clone;
+// any other RoundTripper is shared with the rest of the program and left
+// alone.
 func (t *transports) close() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for _, rt := range t.m {
-		if tr, ok := rt.(*http.Transport); ok {
+		switch tr := rt.(type) {
+		case *http.Transport:
+			tr.CloseIdleConnections()
+		case *guardedTransport:
 			tr.CloseIdleConnections()
 		}
 	}
@@ -208,9 +212,11 @@ func newTransport(g *globalOptions, opts *pageOptions) (http.RoundTripper, error
 		return nil, err
 	}
 	if g.BlockPrivateNetworks {
-		if err := guardTransport(tr, g.Transport != nil, g.BlockedAddr); err != nil {
+		gt, err := guardTransport(tr, g.Transport != nil, g.BlockedAddr)
+		if err != nil {
 			return nil, optionError("HTTPTransport", err)
 		}
+		return gt, nil
 	}
 	return tr, nil
 }
