@@ -34,7 +34,7 @@ type Box struct {
 	flexItem   bool
 	// parentAlign is the parent's text-align when that was -webkit-left,
 	// -webkit-right or -webkit-center, which also align this block.
-	parentAlign string
+	parentAlign TextAlign
 
 	// layout scratch
 	bx, bw float64 // border box x and width of the last layout
@@ -57,31 +57,32 @@ func (b *Box) isFlex() bool {
 }
 
 func (b *Box) outOfFlow() bool {
-	return b.Kind != KText && b.Kind != KBreak && (b.St.Float != kwNone || b.St.Position == kwAbsolute)
+	return b.Kind != KText && b.Kind != KBreak && (b.St.Float != floatNone || b.St.Position == posAbsolute)
 }
 
 func (b *Box) isTable() bool {
 	return b.Kind == KBlock && (b.St.Display == displayTable || b.St.Display == displayInlineTable)
 }
 
-func tableInternal(d string) bool {
+func tableInternal(d Display) bool {
 	switch d {
 	case displayTableRow, displayTableCell, displayTableRowGroup, displayTableHeaderGroup, displayTableFooterGroup, displayTableCaption:
 		return true
+	default:
+		return false
 	}
-	return false
 }
 
 // isBFC reports whether the box establishes a new block formatting context.
 func (b *Box) isBFC() bool {
 	st := b.St
-	return b.Node != nil && b.Node.Tag == elemHTML || st.Float != kwNone || st.Position == kwAbsolute || st.Clip ||
+	return b.Node != nil && b.Node.Tag == elemHTML || st.Float != floatNone || st.Position == posAbsolute || st.Clip ||
 		bfcDisplay(st.Display) || b.isTable() || b.isFlex() || b.flexItem
 }
 
 // bfcDisplay reports whether a box of the given display (other than a
 // table or flex container) establishes a block formatting context.
-func bfcDisplay(d string) bool {
+func bfcDisplay(d Display) bool {
 	return d == displayInlineBlock || d == displayTableCell || d == displayTableCaption
 }
 
@@ -111,7 +112,7 @@ func (c *ctx) build(n *dom.Node, ps *Style, env buildEnv) *Box {
 func (c *ctx) buildElement(n *dom.Node, ps *Style, env buildEnv) *Box {
 	decl := c.cfg.Cascade.Compute(n)
 	st, vars := c.styleEnv(decl, ps, env.vars)
-	if st.Display == kwNone {
+	if st.Display == displayNone {
 		return nil
 	}
 	b := &Box{Node: n, St: st, Link: env.link, Center: env.center, bgIdx: -1}
@@ -136,12 +137,14 @@ func (c *ctx) buildElement(n *dom.Node, ps *Style, env buildEnv) *Box {
 // vertical-align.
 func vAlignShift(env *buildEnv, st, ps *Style) {
 	switch st.VAlign {
-	case kwSuper:
+	case valignSuper:
 		env.shift += ps.FontSize * 0.33
-	case kwSub:
+	case valignSub:
 		env.shift -= ps.FontSize * 0.2
 	case valignLength:
 		env.shift += st.VAlignLen
+	case valignBaseline, valignTop, valignBottom, valignMiddle, valignTextTop, valignTextBottom:
+		// aligned when the line box is laid out
 	}
 }
 
