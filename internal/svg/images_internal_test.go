@@ -220,7 +220,6 @@ func TestInlineHTML(t *testing.T) {
 	if assert.NotNil(t, c.line, "circle line style") {
 		assert.InDelta(t, 6, c.line.width, 1e-9, "circle stroke width")
 	}
-	// The HTML parser turns <image> into <img>.
 	images := allLeaves(im)
 	require.Len(t, images, 4, "leaves")
 	assert.IsType(t, &imageLeaf{}, images[3].leaf, "image kind")
