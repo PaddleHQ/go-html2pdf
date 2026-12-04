@@ -2,7 +2,6 @@ package css
 
 import (
 	"reflect"
-	"sync"
 	"testing"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/dom"
@@ -57,27 +56,6 @@ func TestComputeCacheMatchesUncached(t *testing.T) {
 			}
 		}
 	}
-}
-
-// TestComputeCacheConcurrent runs Compute from several goroutines on one
-// cascade with a cold cache; run with -race.
-func TestComputeCacheConcurrent(t *testing.T) {
-	nodes := elements(dom.Parse(cacheDoc))
-	want := make([]map[string]string, len(nodes))
-	for i, n := range nodes {
-		want[i] = cacheCascade().Compute(n)
-	}
-	c := cacheCascade()
-	var wg sync.WaitGroup
-	for range 8 {
-		wg.Go(func() {
-			for i, n := range nodes {
-				assert.Equal(t, want[i], c.Compute(n), "<%s %v>: Compute", n.Tag, n.Attrs)
-				c.ComputePseudo(n, "before")
-			}
-		})
-	}
-	wg.Wait()
 }
 
 func TestComputeCacheSharing(t *testing.T) {

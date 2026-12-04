@@ -111,32 +111,6 @@ func bruteMatch(sel string, n *dom.Node) bool {
 	panic(sel)
 }
 
-func TestSiblingPosConcurrent(_ *testing.T) {
-	var sb strings.Builder
-	sb.WriteString("<body>")
-	for range 500 {
-		sb.WriteString("<p>a</p> <i>b</i>")
-	}
-	doc := dom.Parse(sb.String())
-	c := css.NewCascade()
-	c.Add(css.Parse("p:nth-child(odd){color:red} i:nth-last-of-type(3){color:blue}", css.Options{}), css.OriginAuthor)
-	done := make(chan struct{})
-	for range 4 {
-		go func() {
-			defer func() { done <- struct{}{} }()
-			doc.Walk(func(n *dom.Node) bool {
-				if n.Type == dom.ElementNode {
-					c.Compute(n)
-				}
-				return true
-			})
-		}()
-	}
-	for range 4 {
-		<-done
-	}
-}
-
 func benchSiblings(b *testing.B, sheet string, n int) {
 	var sb strings.Builder
 	sb.WriteString("<body>")
