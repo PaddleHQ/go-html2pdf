@@ -663,7 +663,7 @@ func (r *reader) object(n int) (rObj, error) {
 				ol := &lexer{b: data, pos: first + off}
 				v, err := ol.value()
 				if err != nil {
-					return rObj{}, fmt.Errorf("object %d in stream %d: %v", n, stmN, err)
+					return rObj{}, fmt.Errorf("object %d in stream %d: %w", n, stmN, err)
 				}
 				o = rObj{val: v, inObjStm: true}
 			}
