@@ -415,7 +415,7 @@ func TestTextStateRandom(t *testing.T) {
 						p.BeginTagged(elems[r.IntN(len(elems))], []string{"", "ab(c)"}[r.IntN(2)])
 						marked = append(marked, depth)
 					case k == 1:
-						p.BeginArtifact([]string{"", "Header"}[r.IntN(2)])
+						p.BeginArtifact([]ArtifactKind{ArtifactPlain, ArtifactHeader}[r.IntN(2)])
 						marked = append(marked, depth)
 					case len(marked) > 0 && marked[len(marked)-1] == depth:
 						p.EndMarked()
