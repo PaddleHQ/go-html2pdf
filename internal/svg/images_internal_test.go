@@ -45,14 +45,19 @@ func TestImageLoadedOncePerHref(t *testing.T) {
 }
 
 func TestImageRegisteredOncePerDraw(t *testing.T) {
-	im := mustParse(t, fanOutImage("<image href='"+checkerURI+"' width='1' height='1'/>", 10))
-	doc := pdf.New()
-	doc.SetCompression(false)
-	pg := doc.AddPage(100, 100)
-	d := &drawer{doc: doc, pg: pg}
-	d.node(im.root, pdf.Identity, 1, 0)
-	assert.Len(t, d.images, 1, "images registered by one draw of 1024 instances")
-	assert.Greater(t, len(allLeaves(im)), 1000, "instances")
+	image := "<image href='" + checkerURI + "' width='1' height='1'/>"
+	images := func(src string) int {
+		doc := pdf.New()
+		doc.SetCompression(false)
+		mustParse(t, src).Draw(doc, doc.AddPage(100, 100), 0, 0, 10, 10)
+		var buf bytes.Buffer
+		_, err := doc.WriteTo(&buf)
+		require.NoError(t, err)
+		return bytes.Count(buf.Bytes(), []byte("/Subtype /Image"))
+	}
+	one := images("<svg width='10' height='10'>" + image + "</svg>")
+	require.Positive(t, one, "image XObjects of one instance")
+	assert.Equal(t, one, images(fanOutImage(image, 10)), "image XObjects of 1024 instances")
 }
 
 func TestImageRegisteredOncePerDocument(t *testing.T) {
