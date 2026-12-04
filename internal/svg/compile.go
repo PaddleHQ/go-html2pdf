@@ -160,7 +160,7 @@ func (c *compiler) byID(id string) *dom.Node {
 func (c *compiler) newNode() *node {
 	c.nodes++
 	c.work++
-	return &node{m: identity, opacity: 1}
+	return &node{m: pdf.Identity, opacity: 1}
 }
 
 // coord resolves a geometry attribute; ref is what a percentage refers to.
@@ -309,7 +309,7 @@ func (c *compiler) clipped(out *node, value string, vp viewport, depth int) (*no
 	if len(clips) > 0 {
 		// Clips live in the element's user space, which excludes any
 		// matrix the node carries for its own content.
-		if out.m != identity {
+		if out.m != pdf.Identity {
 			out = c.wrap(out)
 		}
 		out.clips = append(out.clips, clips...)
@@ -548,15 +548,15 @@ func (s *style) line() *lineStyle {
 // space the node is placed in (strokes are not included).
 func contentBounds(n *node) (rect, bool) {
 	var b bounds
-	addBounds(&b, n, identity, 0)
+	addBounds(&b, n, pdf.Identity, 0)
 	return b.rect(), b.ok
 }
 
-func addBounds(b *bounds, n *node, m matrix, depth int) {
+func addBounds(b *bounds, n *node, m pdf.Matrix, depth int) {
 	if depth > maxDepth {
 		return
 	}
-	m = n.m.mul(m)
+	m = n.m.Mul(m)
 	if s, ok := n.leaf.(*shapeLeaf); ok {
 		b.addPath(s.path, m)
 	}
@@ -603,17 +603,17 @@ func (c *compiler) clipPaths(value string, bbox func() (rect, bool), vp viewport
 // clipBase maps the content of the clipPath element cp to the user space
 // of the clipped element; ok is false for bounding-box units with an
 // empty box.
-func clipBase(cp *dom.Node, p props, bbox func() (rect, bool)) (matrix, bool) {
-	base := identity
-	if strings.EqualFold(cp.Attrs["clippathunits"], "objectBoundingBox") {
+func clipBase(cp *dom.Node, p props, bbox func() (rect, bool)) (pdf.Matrix, bool) {
+	base := pdf.Identity
+	if strings.EqualFold(cp.Attr("clippathunits"), "objectBoundingBox") {
 		bb, ok := bbox()
 		if !ok || bb.empty() {
-			return identity, false
+			return pdf.Identity, false
 		}
-		base = matrix{bb.w, 0, 0, bb.h, bb.x, bb.y}
+		base = pdf.Matrix{bb.w, 0, 0, bb.h, bb.x, bb.y}
 	}
 	if t, ok := parseTransform(p.get("transform")); ok {
-		base = t.mul(base)
+		base = t.Mul(base)
 	}
 	return base, true
 }
@@ -627,7 +627,7 @@ type clipPart struct {
 
 // clipShapes appends the outlines of clipPath content n, mapped through m.
 // Only geometry matters: paint, opacity and text play no part in a clip.
-func (c *compiler) clipShapes(n *dom.Node, st *style, vp viewport, m matrix, depth int, out *[]clipPart) {
+func (c *compiler) clipShapes(n *dom.Node, st *style, vp viewport, m pdf.Matrix, depth int, out *[]clipPart) {
 	c.work++
 	if n.Type != dom.ElementNode || depth > maxDepth || c.work >= maxWork {
 		return
@@ -640,7 +640,7 @@ func (c *compiler) clipShapes(n *dom.Node, st *style, vp viewport, m matrix, dep
 	if !ok {
 		return
 	}
-	m, st = t.mul(m), computeStyle(st, p, vp)
+	m, st = t.Mul(m), computeStyle(st, p, vp)
 	switch tag := tagOf(n); tag {
 	case "use":
 		c.clipUse(n, st, vp, m, depth, out)
@@ -650,7 +650,7 @@ func (c *compiler) clipShapes(n *dom.Node, st *style, vp viewport, m matrix, dep
 }
 
 // clipUse appends the outlines of the element a <use> in a clipPath points at.
-func (c *compiler) clipUse(n *dom.Node, st *style, vp viewport, m matrix, depth int, out *[]clipPart) {
+func (c *compiler) clipUse(n *dom.Node, st *style, vp viewport, m pdf.Matrix, depth int, out *[]clipPart) {
 	target := c.byID(fragment(href(n)))
 	if target == nil || c.active[target] {
 		return
@@ -658,12 +658,12 @@ func (c *compiler) clipUse(n *dom.Node, st *style, vp viewport, m matrix, depth 
 	c.active[target] = true
 	defer delete(c.active, target)
 	shift := translate(coord(n, "x", vp.w, st, 0), coord(n, "y", vp.h, st, 0))
-	c.clipShapes(target, st, vp, shift.mul(m), depth+1, out)
+	c.clipShapes(target, st, vp, shift.Mul(m), depth+1, out)
 }
 
 // clipShape appends the outline of one shape of a clipPath, with the clips
 // of its own clip-path property.
-func (c *compiler) clipShape(n *dom.Node, tag string, p props, st *style, vp viewport, m matrix, depth int, out *[]clipPart) {
+func (c *compiler) clipShape(n *dom.Node, tag string, p props, st *style, vp viewport, m pdf.Matrix, depth int, out *[]clipPart) {
 	geom := c.geometry(n, tag, st, vp)
 	if len(geom) < 2 {
 		return
@@ -673,7 +673,7 @@ func (c *compiler) clipShape(n *dom.Node, tag string, p props, st *style, vp vie
 	if v := p.get("clip-path"); v != "" && !strings.EqualFold(v, keywordNone) {
 		bbox := func() (rect, bool) {
 			var b bounds
-			b.addPath(geom, identity)
+			b.addPath(geom, pdf.Identity)
 			return b.rect(), b.ok
 		}
 		extra, ok := c.clipPaths(v, bbox, vp, depth+1)

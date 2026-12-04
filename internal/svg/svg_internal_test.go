@@ -688,7 +688,7 @@ func TestClipPaths(t *testing.T) {
 	require.Len(t, kids, 7, "top-level nodes (the empty clip hides its element)")
 	clipBox := func(c clip) rect {
 		var b bounds
-		b.addPath(c.p, identity)
+		b.addPath(c.p, pdf.Identity)
 		return b.rect()
 	}
 	a := kids[0]
@@ -729,7 +729,7 @@ func TestClipPaths(t *testing.T) {
 	if assert.Len(t, h.clips, 1, "clip on use") {
 		assert.Equal(t, rect{10, 10, 20, 20}, clipBox(h.clips[0]), "clip on use bounds")
 	}
-	assert.Equal(t, identity, h.m, "clip on use matrix")
+	assert.Equal(t, pdf.Identity, h.m, "clip on use matrix")
 }
 
 func TestClipPathChildClipPath(t *testing.T) {
@@ -748,9 +748,9 @@ func TestClipPathChildClipPath(t *testing.T) {
 	walk(im.root)
 	require.Len(t, clips, 2, "the child's outline and its own clip")
 	var b bounds
-	b.addPath(clips[0].p, identity)
+	b.addPath(clips[0].p, pdf.Identity)
 	assert.Equal(t, rect{0, 0, 100, 100}, b.rect(), "child outline")
 	b = bounds{}
-	b.addPath(clips[1].p, identity)
+	b.addPath(clips[1].p, pdf.Identity)
 	assert.Equal(t, rect{0, 0, 10, 10}, b.rect(), "child clip-path")
 }
