@@ -135,7 +135,8 @@ type style struct {
 	rootFontSize  float64  // the root element's font size, for rem
 	outer         viewport // the outermost viewport, for vw and vh
 	rootNext      bool     // the element computed next is the root
-	bold, italic  bool
+	weight        int
+	italic        bool
 	anchor        int
 	baseline      int
 	letterSpacing float64
@@ -184,7 +185,7 @@ func computeStyle(parent *style, p props, vp viewport) *style {
 	r.flag("visibility", &s.visible, isVisible)
 
 	r.families(&s.fontFamily)
-	r.fontWeight(&s.bold)
+	r.fontWeight(&s.weight)
 	r.flag("font-style", &s.italic, isItalic)
 	readKeyword(&r, "text-anchor", textAnchors, &s.anchor)
 	readKeyword(&r, "dominant-baseline", baselines, &s.baseline)
@@ -379,27 +380,22 @@ func (r *styleReader) paintOrder(dst *bool) {
 
 // families sets dst from font-family, parsed with its case preserved.
 func (r *styleReader) families(dst *[]string) {
-	if _, ok := r.get("font-family"); ok {
-		if fams := parseFamilies(r.p.get("font-family")); len(fams) > 0 {
+	if v, ok := r.raw("font-family"); ok {
+		if fams := css.SplitFamilies(v); len(fams) > 0 {
 			*dst = fams
 		}
 	}
 }
 
-func (r *styleReader) fontWeight(dst *bool) {
+// fontWeight sets dst from font-weight, where dst holds the parent weight
+// that bolder and lighter step from.
+func (r *styleReader) fontWeight(dst *int) {
 	v, ok := r.get("font-weight")
 	if !ok {
 		return
 	}
-	switch v {
-	case "normal", "lighter":
-		*dst = false
-	case "bold", "bolder":
-		*dst = true
-	default:
-		if f, ok := parseNumber(v); ok {
-			*dst = f >= 600
-		}
+	if w, ok := css.FontWeight(v, *dst); ok {
+		*dst = w
 	}
 }
 
@@ -440,19 +436,4 @@ func parseDashes(v string, ref float64, b lengthBase) ([]float64, bool) {
 		return nil, true
 	}
 	return out, true
-}
-
-// parseFamilies splits a font-family list, dropping quotes.
-func parseFamilies(v string) []string {
-	var out []string
-	for rest, more := v, true; more; {
-		var f string
-		f, rest, more = strings.Cut(rest, ",")
-		f = strings.TrimSpace(f)
-		f = strings.TrimSpace(strings.Trim(f, `"'`))
-		if f != "" {
-			out = append(out, f)
-		}
-	}
-	return out
 }
