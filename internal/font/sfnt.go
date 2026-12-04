@@ -31,8 +31,8 @@ func u32(b []byte, i int) uint32 {
 	return binary.BigEndian.Uint32(b[i:])
 }
 
-// reader is a big-endian cursor over a table. The first read past the end
-// sets a sticky error and every read after it yields zero.
+// reader is a big-endian cursor over a table or a WOFF2 stream. The first
+// read past the end sets a sticky error and every read after it yields zero.
 type reader struct {
 	b   []byte
 	pos int
@@ -43,14 +43,35 @@ func newReader(b []byte) *reader { return &reader{b: b} }
 
 func (r *reader) advance(n int) bool {
 	if r.bad || n < 0 || n > len(r.b)-r.pos {
-		r.bad = true
+		r.fail()
 		return false
 	}
 	r.pos += n
 	return true
 }
 
+// fail sets the sticky error and leaves nothing to read.
+func (r *reader) fail() {
+	r.bad = true
+	r.pos = len(r.b)
+}
+
 func (r *reader) skip(n int) { r.advance(n) }
+
+// bytes returns the next n bytes, or nil past the end.
+func (r *reader) bytes(n int) []byte {
+	if !r.advance(n) {
+		return nil
+	}
+	return r.b[r.pos-n : r.pos]
+}
+
+func (r *reader) u8() uint8 {
+	if !r.advance(1) {
+		return 0
+	}
+	return r.b[r.pos-1]
+}
 
 func (r *reader) u16() uint16 {
 	if !r.advance(2) {

@@ -663,7 +663,7 @@ func TestWOFF2Transforms(t *testing.T) {
 	// transform: no table is stored as is.
 	for _, lsb := range []int{0, 5} {
 		w := encodeWOFF2(t, richFont(lsb), true, storedBrotli)
-		r := &woff2Reader{b: w, pos: 48}
+		r := &reader{b: w, pos: 48}
 		var transformed []string
 		for i := 0; i < int(u16(w, 12)); i++ {
 			f := r.u8()
