@@ -197,6 +197,18 @@ func TestFlexKeywords(t *testing.T) {
 	assert.Equal(t, "space-between", flexSpaceBetween.String())
 }
 
+func TestBorderRadii(t *testing.T) {
+	c := &ctx{cfg: Config{Width: 800}, remSize: 16}
+	root := c.computeStyle(nil, nil)
+	s := c.computeStyle(cascaded(map[string]string{
+		"border-top-left-radius": "50%", "border-top-right-radius": "10px 20%",
+		"border-bottom-right-radius": "1em", "border-bottom-left-radius": "-1px",
+	}), root)
+	assert.True(t, s.rounded())
+	assert.Equal(t, [4][2]float64{{20, 10}, {10, 4}, {16, 16}, {}}, s.radii(40, 20))
+	assert.False(t, root.rounded())
+}
+
 // opacity: inherit takes the parent's own opacity, which then multiplies
 // with the parent's effective one, as nested opacity groups do.
 func TestOpacityInherit(t *testing.T) {
