@@ -9,13 +9,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"iter"
 	"mime"
 	"mime/multipart"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -236,35 +237,59 @@ func (l *loader) localAllowed(name string) bool {
 	if l.opts.EnableLocalFileAccess {
 		return true
 	}
-	return l.osAllowed(name)
-}
-
-// osAllowed reports whether Allow lets a page read the named local file.
-func (l *loader) osAllowed(name string) bool {
-	abs, err := filepath.Abs(name)
-	if err != nil {
-		return false
-	}
-	for _, dir := range l.opts.Allow {
-		d, err := filepath.Abs(dir)
-		if err != nil {
-			continue
-		}
-		d = strings.TrimSuffix(d, string(filepath.Separator)) + string(filepath.Separator)
-		if hasPathPrefix(abs+string(filepath.Separator), d) {
-			return true
-		}
+	for range l.allowedRoots(name) {
+		return true
 	}
 	return false
 }
 
-// hasPathPrefix reports whether path starts with prefix. Windows file names
-// are case-insensitive, so the comparison ignores case there.
-func hasPathPrefix(name, prefix string) bool {
-	if runtime.GOOS == "windows" {
-		return len(name) >= len(prefix) && strings.EqualFold(name[:len(prefix)], prefix)
+// allowedRoots yields each Allow folder whose tree names the local file,
+// with the file's name relative to it. The check is lexical; openLocal opens
+// the file through an os.Root of the folder.
+func (l *loader) allowedRoots(name string) iter.Seq2[string, string] {
+	return func(yield func(dir, rel string) bool) {
+		abs, err := filepath.Abs(name)
+		if err != nil {
+			return
+		}
+		for _, dir := range l.opts.Allow {
+			d, err := filepath.Abs(dir)
+			if err != nil {
+				continue
+			}
+			rel, err := filepath.Rel(d, abs)
+			if err != nil || !filepath.IsLocal(rel) {
+				continue
+			}
+			if !yield(d, rel) {
+				return
+			}
+		}
 	}
-	return strings.HasPrefix(name, prefix)
+}
+
+// openLocal opens a local file for a fetch. Main documents, and any file of
+// a local document when EnableLocalFileAccess is set, open directly. Other
+// files must be in an Allow folder and open through an os.Root of it, so
+// that a symbolic link or ".." inside the folder cannot lead out of it.
+func (l *loader) openLocal(name string, main bool) (*os.File, error) {
+	if !main && !l.localAllowed(name) {
+		return nil, errBlocked
+	}
+	if main || l.opts.EnableLocalFileAccess {
+		return os.Open(name) //nolint:gosec,wrapcheck // G304: the page itself, or local file access is enabled; the PathError names the file
+	}
+	err := errBlocked
+	for dir, rel := range l.allowedRoots(name) {
+		f, rerr := os.OpenInRoot(dir, rel)
+		if rerr == nil {
+			return f, nil
+		}
+		if errors.Is(rerr, fs.ErrNotExist) {
+			err = rerr
+		}
+	}
+	return nil, err
 }
 
 // fetch loads a URL. main marks documents named explicitly by the caller
@@ -347,10 +372,7 @@ func (l *loader) fetchFile(u *url.URL, rawURL string, main bool) *resource {
 	if u.Scheme == "" {
 		name = rawURL
 	}
-	if !main && !l.localAllowed(name) {
-		return &resource{err: errBlocked}
-	}
-	f, err := os.Open(name) //nolint:gosec // G304: the page itself, or a file local file access allows (checked above)
+	f, err := l.openLocal(name, main)
 	if err != nil {
 		return &resource{err: err}
 	}

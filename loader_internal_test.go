@@ -1,8 +1,11 @@
 package html2pdf
 
 import (
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/datauri"
@@ -48,4 +51,45 @@ func TestHTTPError(t *testing.T) {
 	require.ErrorAs(t, r.err, &he)
 	assert.Equal(t, &HTTPError{StatusCode: http.StatusNotFound, URL: srv.URL + "/gone"}, he)
 	assert.EqualError(t, r.err, "HTTP status 404 Not Found")
+}
+
+// A file in an Allow folder is opened through an os.Root of the folder, so a
+// symbolic link inside it cannot reach a file outside it.
+func TestAllowFollowsNoLinkOut(t *testing.T) {
+	root := t.TempDir()
+	allowed := filepath.Join(root, "assets")
+	require.NoError(t, os.MkdirAll(filepath.Join(allowed, "img"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "secret.txt"), []byte("secret"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(allowed, "img", "a.txt"), []byte("a"), 0o600))
+	if err := os.Symlink(filepath.Join(root, "secret.txt"), filepath.Join(allowed, "out.txt")); err != nil {
+		t.Skip("cannot create symbolic links:", err)
+	}
+	require.NoError(t, os.Symlink(filepath.Join("img", "a.txt"), filepath.Join(allowed, "in.txt")))
+	require.NoError(t, os.Symlink(root, filepath.Join(allowed, "up")))
+
+	l, err := newLoader(t.Context(), &pageOptions{Allow: []string{allowed}}, nil)
+	require.NoError(t, err)
+	l.local = true
+	for name, want := range map[string]string{"in.txt": "a", filepath.Join("img", "a.txt"): "a"} {
+		r := l.fetch(fileURL(filepath.Join(allowed, name)), false)
+		require.NoError(t, r.err, name)
+		assert.Equal(t, want, string(r.data), name)
+	}
+	for _, name := range []string{"out.txt", filepath.Join("up", "secret.txt")} {
+		r := l.fetch(fileURL(filepath.Join(allowed, name)), false)
+		assert.ErrorIs(t, r.err, errBlocked, name)
+		assert.Empty(t, r.data, name)
+	}
+	r := l.fetch(fileURL(filepath.Join(allowed, "missing.txt")), false)
+	assert.ErrorIs(t, r.err, fs.ErrNotExist)
+
+	// The page itself, and local file access, are not confined.
+	l.cache = map[string]*cacheEntry{}
+	r = l.fetch(fileURL(filepath.Join(allowed, "out.txt")), true)
+	require.NoError(t, r.err)
+	assert.Equal(t, "secret", string(r.data))
+	l.opts.EnableLocalFileAccess = true
+	l.cache = map[string]*cacheEntry{}
+	r = l.fetch(fileURL(filepath.Join(allowed, "up", "secret.txt")), false)
+	require.NoError(t, r.err)
 }
