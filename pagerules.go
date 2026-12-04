@@ -11,7 +11,8 @@ import (
 // applyPageRules applies CSSPageRules: the page size and margins declared by
 // the @page rules of the first page or cover object that declares either,
 // for whatever the caller left unset. Explicit PageSize, PageWidth,
-// PageHeight, Orientation and Margin* options always win. The whole
+// PageHeight, Orientation and Margin* options always win. A size and margins
+// that leave no room for content are ignored. The whole
 // document keeps one page size. Only rules for every page count: @page
 // :first, :left and :right rules are parsed but not applied.
 //
@@ -45,10 +46,16 @@ func (r *run) applyPageRules() {
 		if !sizeOK && margins == [4]string{} {
 			continue
 		}
+		saved := [6]float64{r.pw, r.ph, r.mt, r.mr, r.mb, r.ml}
 		if sizeOK {
 			r.applyPageSize(size)
 		}
 		r.applyPageMargins(margins)
+		if r.noContentArea() {
+			// ignored, as an invalid @page size is: the document cannot
+			// make an option invalid
+			r.pw, r.ph, r.mt, r.mr, r.mb, r.ml = saved[0], saved[1], saved[2], saved[3], saved[4], saved[5]
+		}
 		return
 	}
 }
