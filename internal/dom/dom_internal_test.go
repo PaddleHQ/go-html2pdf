@@ -267,11 +267,14 @@ func TestNodeAPI(t *testing.T) {
 	doc := Parse(`<div id=main class="  a b-c  d "><p>one <b>two</b></p><p>three</p><!--c--></div><span>s</span>`)
 	div := doc.Find("div")
 	require.NotNil(t, div, "Find(div)")
-	require.Equal(t, "main", div.ID())
+	require.Equal(t, "main", div.Attr("id"))
 	assert.Equal(t, []string{"a", "b-c", "d"}, div.Classes())
 	for c, want := range map[string]bool{"a": true, "b-c": true, "d": true, "b": false, "": false, "a b-c": false, "c": false} {
 		assert.Equal(t, want, div.HasClass(c), "HasClass(%q)", c)
 	}
+	nbsp := Parse("<p class=\"a\u00a0b c\">").Find("p")
+	assert.Equal(t, []string{"a\u00a0b", "c"}, nbsp.Classes(), "only ASCII whitespace separates classes")
+	assert.False(t, nbsp.HasClass("a"))
 	assert.True(t, div.HasAttr("id"))
 	assert.False(t, div.HasAttr("nope"))
 	assert.Empty(t, div.Attr("nope"))
@@ -295,8 +298,8 @@ func TestNodeAPI(t *testing.T) {
 	require.Equal(t, "ul", ul.Tag)
 	require.NotNil(t, ul.Attrs)
 	a, b, c := NewElement("li"), NewElement("li"), NewText("t")
-	a.SetAttr("ID", "a")
-	b.SetAttr("id", "b")
+	a.Attrs["id"] = "a"
+	b.Attrs["id"] = "b"
 	ul.AppendChild(a)
 	ul.AppendChild(c)
 	ul.InsertBefore(b, a)
