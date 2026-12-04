@@ -1,6 +1,7 @@
 package html2pdf
 
 import (
+	"encoding/base64"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -64,4 +65,19 @@ func TestAddFontReadsOnce(t *testing.T) {
 	d.AddHTML(`<p>x</p>`)
 	_, err = d.Bytes()
 	assert.NoError(t, err)
+}
+
+// An @font-face rule applies to the object that declares it only, as each
+// object is a page of its own in wkhtmltopdf.
+func TestFontFaceScopedToObject(t *testing.T) {
+	data, err := os.ReadFile("internal/font/testdata/rich.woff2")
+	require.NoError(t, err)
+	d := New()
+	d.newFonts = font.NewEmptyCollection
+	d.AddHTML(`<style>@font-face { font-family: Web; src: url(data:font/woff2;base64,` +
+		base64.StdEncoding.EncodeToString(data) + `) }</style><p style="font-family: Web">first</p>`)
+	d.AddHTML(`<p style="font-family: Web">second</p>`)
+	r := render(t, d)
+	assert.Equal(t, "Rich-Regular", textItem(t, r.objs[0], "first").Face.PostScriptName())
+	assert.NotEqual(t, "Rich-Regular", textItem(t, r.objs[1], "second").Face.PostScriptName())
 }
