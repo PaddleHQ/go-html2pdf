@@ -65,10 +65,10 @@ func TestResolvePending(t *testing.T) {
 		"--m": "1px 2px", "--w": "3px", "--c": "blue", "--font": "bold 12px/1.5 serif",
 		"--bad": "1px 2px 3px 4px 5px",
 	}
-	decls := func(s string) map[string]string {
-		m := map[string]string{}
+	decls := func(s string) map[string]Declaration {
+		m := map[string]Declaration{}
 		for _, d := range ParseDeclarations(s, "") {
-			m[d.Name] = d.Value
+			m[d.Name] = d
 		}
 		return m
 	}
@@ -93,18 +93,19 @@ func TestResolvePending(t *testing.T) {
 		{"padding: var(--x, inherit)", "padding-right", "inherit", true},
 	}
 	for _, tt := range tests {
-		v, ok := decls(tt.decl)[tt.prop]
-		if !assert.True(t, ok && IsPending(v), "%s: %s = %q, want a pending value", tt.decl, tt.prop, v) {
+		d, ok := decls(tt.decl)[tt.prop]
+		if !assert.True(t, ok && d.Pending != "", "%s: %s = %+v, want a pending declaration", tt.decl, tt.prop, d) {
 			continue
 		}
-		got, ok := ResolvePending(tt.prop, v, lookupIn(vars))
+		c := &Computed{Decls: map[string]string{tt.prop: d.Value}, Pending: map[string]string{tt.prop: d.Pending}}
+		got, ok := c.Resolve(tt.prop, lookupIn(vars))
 		assert.Equal(t, tt.want, got, "%s: %s", tt.decl, tt.prop)
 		assert.Equal(t, tt.ok, ok, "%s: %s ok", tt.decl, tt.prop)
 	}
 	// A longhand declared after a shorthand with var() still wins.
 	d := decls("margin: var(--m); margin-top: 9px")
-	assert.Equal(t, "9px", d["margin-top"], "cascade order lost")
-	assert.True(t, IsPending(d["margin-left"]), "cascade order lost: margin-left not pending")
+	assert.Equal(t, Declaration{Name: "margin-top", Value: "9px"}, d["margin-top"], "cascade order lost")
+	assert.Equal(t, "margin", d["margin-left"].Pending, "cascade order lost: margin-left not pending")
 }
 
 func TestCustomPropertyCascade(t *testing.T) {
@@ -124,13 +125,26 @@ func TestCustomPropertyCascade(t *testing.T) {
 	}
 	assert.Equal(t, "1px", c.Compute(doc.Find("html")).Decls["--root"], ":root --root")
 	assert.Equal(t, "u", c.Compute(findID(t, doc, "p")).Decls["--user"], "user sheet --user")
-	b := c.ComputePseudo(findID(t, doc, "a"), "before").Decls
-	assert.Equal(t, `"b"`, b["--label"], "::before --label")
-	assert.True(t, IsPending(b["content"]), "::before content is not pending")
+	b := c.ComputePseudo(findID(t, doc, "a"), "before")
+	assert.Equal(t, `"b"`, b.Decls["--label"], "::before --label")
+	assert.Equal(t, map[string]string{"content": "content"}, b.Pending, "::before content is not pending")
 }
 
-func TestPendingNotForged(t *testing.T) {
-	for _, s := range []string{"width: \x01height:5px", "width:\x01width:var(--nope, 7px)", "--x: a\x01width:1px"} {
-		assert.Empty(t, ParseDeclarations(s, ""), "%q", s)
+// TestResolve checks Computed.Resolve on a cascaded result, where a later
+// plain declaration overrides an earlier pending one and vice versa.
+func TestResolve(t *testing.T) {
+	c := NewCascade()
+	c.Add(Parse(`p { margin: var(--m); margin-top: 9px; color: red } #t { color: var(--c, green) }`, Options{}), OriginAuthor)
+	r := c.Compute(findID(t, dom.Parse(`<p id=t>`), "t"))
+	assert.Equal(t, map[string]string{"margin-right": "margin", "margin-bottom": "margin", "margin-left": "margin", "color": "color"}, r.Pending)
+	lookup := lookupIn(map[string]string{"--m": "1px 2px"})
+	for prop, want := range map[string]string{"margin-top": "9px", "margin-left": "2px", "color": "green"} {
+		got, ok := r.Resolve(prop, lookup)
+		assert.True(t, ok, prop)
+		assert.Equal(t, want, got, prop)
 	}
+	_, ok := r.Resolve("width", lookup)
+	assert.False(t, ok, "undeclared")
+	_, ok = r.Resolve("margin-left", lookupIn(nil))
+	assert.False(t, ok, "missing variable")
 }
