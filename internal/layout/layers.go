@@ -44,13 +44,18 @@ func (c *ctx) clip(idx int, b *Box, x, y, w, h float64) {
 }
 
 // ellipsis implements text-overflow: ellipsis for the text items emitted
-// since from: the first run crossing right is cut short and ends with an
-// ellipsis, and the runs after it are dropped.
+// since from, line by line: on each baseline the first run crossing right
+// is cut short and ends with an ellipsis, and the runs after it on that
+// baseline are dropped.
 func (c *ctx) ellipsis(from int, right float64) {
-	cut := c.overflowingText(from, right)
-	if cut == nil {
-		return
+	for _, cut := range c.overflowingText(from, right) {
+		c.cutRun(from, cut, right)
 	}
+}
+
+// cutRun ends the text item cut with an ellipsis before right and drops the
+// text items after it on its baseline.
+func (c *ctx) cutRun(from int, cut *Item, right float64) {
 	mark := []rune("…")
 	if !cut.Face.Has(mark[0]) {
 		mark = []rune("...")
@@ -67,24 +72,28 @@ func (c *ctx) ellipsis(from int, right float64) {
 	}
 	cut.Text = string(append(rs[:n:n], mark...))
 	cut.W = w + mw
-	x := cut.X
+	x, base := cut.X, cut.Base
 	for i := from; i < len(c.items); i++ {
-		if it := &c.items[i]; it != cut && it.Kind == IText && it.X >= x {
+		if it := &c.items[i]; it != cut && it.Kind == IText && it.Base == base && it.X >= x {
 			*it = Item{}
 		}
 	}
 }
 
-// overflowingText returns the leftmost text item emitted since from that
-// crosses right, or nil.
-func (c *ctx) overflowingText(from int, right float64) *Item {
-	var cut *Item
+// overflowingText returns, for each baseline of the text items emitted
+// since from, the leftmost one that crosses right.
+func (c *ctx) overflowingText(from int, right float64) map[float64]*Item {
+	cuts := map[float64]*Item{}
 	for i := from; i < len(c.items); i++ {
-		if it := &c.items[i]; it.Kind == IText && it.Face != nil && it.X+it.W > right+eps && (cut == nil || it.X < cut.X) {
-			cut = it
+		it := &c.items[i]
+		if it.Kind != IText || it.Face == nil || !(it.X+it.W > right+eps) {
+			continue
+		}
+		if cut, ok := cuts[it.Base]; !ok || it.X < cut.X {
+			cuts[it.Base] = it
 		}
 	}
-	return cut
+	return cuts
 }
 
 // textAdvance is the advance of r in the text item it, with its letter
