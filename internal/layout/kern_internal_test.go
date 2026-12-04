@@ -46,13 +46,13 @@ func TestWebkitTextAlign(t *testing.T) {
 	root := c.computeStyle(nil, nil)
 	for _, tc := range []struct {
 		decl      string
-		align     string
+		align     TextAlign
 		blockWide bool
 	}{
-		{"-webkit-center", kwCenter, true},
-		{"-webkit-left", kwLeft, true},
-		{"-webkit-right", kwRight, true},
-		{"center", kwCenter, false},
+		{"-webkit-center", alignCenter, true},
+		{"-webkit-left", alignLeft, true},
+		{"-webkit-right", alignRight, true},
+		{"center", alignCenter, false},
 	} {
 		p := c.computeStyle(cascaded(map[string]string{"text-align": tc.decl}), root)
 		assert.Equal(t, tc.align, p.TextAlign, "text-align: %s", tc.decl)
