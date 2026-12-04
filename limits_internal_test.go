@@ -5,10 +5,14 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -117,4 +121,34 @@ func TestContextStopsLayout(t *testing.T) {
 	err := d.WriteContext(ctx, io.Discard)
 	assert.ErrorIs(t, err, context.DeadlineExceeded, "deadline")
 	assert.LessOrEqual(t, time.Since(start), bound, "deadline of 50ms stopped the conversion late (bound is 4 x %v, the time to stop a canceled one)", baseline)
+}
+
+// A contained panic still closes the conversion's idle HTTP connections.
+func TestPanicClosesConnections(t *testing.T) {
+	var open atomic.Int32
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = io.WriteString(w, "<p>x</p>")
+	}))
+	srv.Config.ConnState = func(_ net.Conn, s http.ConnState) {
+		switch s {
+		case http.StateNew:
+			open.Add(1)
+		case http.StateClosed, http.StateHijacked:
+			open.Add(-1)
+		}
+	}
+	srv.Start()
+	defer srv.Close()
+	for _, stage := range []string{"paint", "write"} {
+		d := New(panicHook(func(s string) {
+			if s == stage {
+				panic("boom")
+			}
+		}))
+		d.AddPage(srv.URL)
+		require.ErrorAs(t, d.Write(io.Discard), new(*PanicError), stage)
+		assert.Eventually(t, func() bool { return open.Load() == 0 }, 5*time.Second, 10*time.Millisecond,
+			"%s: a connection stayed open", stage)
+	}
 }
