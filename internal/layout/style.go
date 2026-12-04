@@ -800,19 +800,21 @@ func (sc *styleComputer) paging() {
 	sc.lineCount("widows", &s.Widows)
 }
 
-// lineCount reads the orphans or widows property into dst.
+// lineCount reads the orphans or widows property into dst. inherit, unset
+// and revert keep the inherited count.
 func (sc *styleComputer) lineCount(name string, dst *int) {
-	v, ok := sc.val(name)
-	if !ok {
-		if sc.decl[name] == kwInitial {
-			*dst = 0
-		}
+	if sc.decl == nil {
 		return
 	}
-	if n, err := strconv.Atoi(v); err == nil && n > 0 {
-		*dst = n
-	} else if v == kwAuto {
+	v, ok := sc.decl.Resolve(name, sc.env.lookup)
+	switch {
+	case !ok:
+	case v == kwInitial || v == kwAuto:
 		*dst = 0
+	default:
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			*dst = n
+		}
 	}
 }
 
