@@ -123,7 +123,7 @@ func (d *Document) add(kind objectKind, input, html string, hasHTML bool, opts [
 	for _, f := range opts {
 		f.applyObject(o)
 	}
-	d.err = errors.Join(d.err, o.opts.Err)
+	d.err = errors.Join(d.err, o.opts.Err, o.toc.Err)
 	d.objects = append(d.objects, o)
 }
 
