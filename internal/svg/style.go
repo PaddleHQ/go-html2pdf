@@ -4,6 +4,7 @@ import (
 	"math"
 	"strings"
 
+	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 	"github.com/PaddleHQ/go-html2pdf/internal/css"
 	"github.com/PaddleHQ/go-html2pdf/internal/dom"
 )
@@ -34,7 +35,7 @@ type paintSpec struct {
 
 func parsePaint(s string) (paintSpec, bool) {
 	s = strings.TrimSpace(s)
-	switch strings.ToLower(s) {
+	switch ascii.ToLower(s) {
 	case keywordNone:
 		return paintSpec{}, true
 	case "currentcolor":
@@ -112,7 +113,7 @@ func (r *styleReader) get(name string) (string, bool) {
 		return "", false
 	}
 	r.changed = true
-	return strings.ToLower(v), true
+	return ascii.ToLower(v), true
 }
 
 // fontSize sets dst from font-size, where em is the parent's font size.
