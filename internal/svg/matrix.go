@@ -55,7 +55,7 @@ func parseTransform(s string) (m pdf.Matrix, ok bool) {
 			break
 		}
 		s = rest
-		t, valid := transformFunc(name, args)
+		t, valid := buildTransform(name, args)
 		if !valid {
 			return m, ok
 		}
@@ -86,14 +86,34 @@ func nextTransform(s string) (name string, args []float64, rest string, ok bool)
 	return name, args, rest, ok
 }
 
-// transformFunc builds the matrix of one transform function; ok is false
+// transformFunc is one transform function: the argument counts it takes,
+// as bits (1<<n allows n arguments), and how to build its matrix.
+type transformFunc struct {
+	arity uint8
+	build func(args []float64) pdf.Matrix
+}
+
+var transformFuncs = map[string]transformFunc{
+	"matrix":     {1 << 6, func(a []float64) pdf.Matrix { return pdf.Matrix(a) }},
+	"translate":  {1<<1 | 1<<2, func(a []float64) pdf.Matrix { return translate(a[0], argOr(a, 1, 0)) }},
+	"translatex": {1 << 1, func(a []float64) pdf.Matrix { return translate(a[0], 0) }},
+	"translatey": {1 << 1, func(a []float64) pdf.Matrix { return translate(0, a[0]) }},
+	"scale":      {1<<1 | 1<<2, func(a []float64) pdf.Matrix { return pdf.Matrix{a[0], 0, 0, argOr(a, 1, a[0]), 0, 0} }},
+	"scalex":     {1 << 1, func(a []float64) pdf.Matrix { return pdf.Matrix{a[0], 0, 0, 1, 0, 0} }},
+	"scaley":     {1 << 1, func(a []float64) pdf.Matrix { return pdf.Matrix{1, 0, 0, a[0], 0, 0} }},
+	"rotate":     {1<<1 | 1<<3, rotateAbout},
+	"skewx":      {1 << 1, func(a []float64) pdf.Matrix { return pdf.Matrix{1, 0, math.Tan(a[0] * math.Pi / 180), 1, 0, 0} }},
+	"skewy":      {1 << 1, func(a []float64) pdf.Matrix { return pdf.Matrix{1, math.Tan(a[0] * math.Pi / 180), 0, 1, 0, 0} }},
+}
+
+// buildTransform builds the matrix of one transform function; ok is false
 // for an unknown function or a wrong number of arguments.
-func transformFunc(name string, args []float64) (pdf.Matrix, bool) {
-	fn := transformFuncs[name]
-	if fn == nil {
+func buildTransform(name string, args []float64) (pdf.Matrix, bool) {
+	fn, ok := transformFuncs[name]
+	if !ok || fn.arity&(1<<len(args)) == 0 {
 		return pdf.Identity, false
 	}
-	return fn(args)
+	return fn.build(args), true
 }
 
 // argOr returns args[i], or def when there are fewer arguments.
@@ -104,72 +124,12 @@ func argOr(args []float64, i int, def float64) float64 {
 	return def
 }
 
-// transformFuncs builds the matrix of each transform function from its
-// arguments; ok is false for a wrong number of arguments.
-var transformFuncs = map[string]func(args []float64) (t pdf.Matrix, ok bool){
-	"matrix": func(args []float64) (pdf.Matrix, bool) {
-		if len(args) != 6 {
-			return pdf.Identity, false
-		}
-		return pdf.Matrix(args), true
-	},
-	"translate": func(args []float64) (pdf.Matrix, bool) {
-		if len(args) != 1 && len(args) != 2 {
-			return pdf.Identity, false
-		}
-		return translate(args[0], argOr(args, 1, 0)), true
-	},
-	"translatex": func(args []float64) (pdf.Matrix, bool) {
-		if len(args) != 1 {
-			return pdf.Identity, false
-		}
-		return translate(args[0], 0), true
-	},
-	"translatey": func(args []float64) (pdf.Matrix, bool) {
-		if len(args) != 1 {
-			return pdf.Identity, false
-		}
-		return translate(0, args[0]), true
-	},
-	"scale": func(args []float64) (pdf.Matrix, bool) {
-		if len(args) != 1 && len(args) != 2 {
-			return pdf.Identity, false
-		}
-		return pdf.Matrix{args[0], 0, 0, argOr(args, 1, args[0]), 0, 0}, true
-	},
-	"scalex": func(args []float64) (pdf.Matrix, bool) {
-		if len(args) != 1 {
-			return pdf.Identity, false
-		}
-		return pdf.Matrix{args[0], 0, 0, 1, 0, 0}, true
-	},
-	"scaley": func(args []float64) (pdf.Matrix, bool) {
-		if len(args) != 1 {
-			return pdf.Identity, false
-		}
-		return pdf.Matrix{1, 0, 0, args[0], 0, 0}, true
-	},
-	"rotate": func(args []float64) (pdf.Matrix, bool) {
-		switch len(args) {
-		case 1:
-			return rotate(args[0]), true
-		case 3:
-			return translate(-args[1], -args[2]).Mul(rotate(args[0])).Mul(translate(args[1], args[2])), true
-		}
-		return pdf.Identity, false
-	},
-	"skewx": func(args []float64) (pdf.Matrix, bool) {
-		if len(args) != 1 {
-			return pdf.Identity, false
-		}
-		return pdf.Matrix{1, 0, math.Tan(args[0] * math.Pi / 180), 1, 0, 0}, true
-	},
-	"skewy": func(args []float64) (pdf.Matrix, bool) {
-		if len(args) != 1 {
-			return pdf.Identity, false
-		}
-		return pdf.Matrix{1, math.Tan(args[0] * math.Pi / 180), 0, 1, 0, 0}, true
-	},
+// rotateAbout builds rotate(a) or rotate(a, cx, cy).
+func rotateAbout(args []float64) pdf.Matrix {
+	if len(args) == 3 {
+		return translate(-args[1], -args[2]).Mul(rotate(args[0])).Mul(translate(args[1], args[2]))
+	}
+	return rotate(args[0])
 }
 
 // transformArgs parses the arguments of a transform function. CSS units are
