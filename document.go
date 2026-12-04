@@ -57,11 +57,6 @@ func (e *PanicError) Unwrap() error {
 	return err
 }
 
-// testPanicHook, when set by a test, runs at the start of every conversion,
-// before each page is painted and after each write of the PDF, to inject
-// panics.
-var testPanicHook func(stage string)
-
 // Errors of invalid documents and options. Their text is part of the
 // behavior callers see; the variables only let them be wrapped.
 var (
@@ -152,26 +147,32 @@ func (d *Document) AddCoverHTML(html string, opts ...PageOption) {
 func (d *Document) Write(w io.Writer) error { return d.WriteContext(context.Background(), w) }
 
 // Bytes converts the document and returns the PDF.
-func (d *Document) Bytes() ([]byte, error) {
+func (d *Document) Bytes() ([]byte, error) { return d.BytesContext(context.Background()) }
+
+// BytesContext converts the document within ctx, as WriteContext does, and
+// returns the PDF.
+func (d *Document) BytesContext(ctx context.Context) ([]byte, error) {
 	var buf bytes.Buffer
-	if err := d.Write(&buf); err != nil {
+	if err := d.WriteContext(ctx, &buf); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil
 }
 
-// FromHTML converts a single HTML string with default options.
-func FromHTML(html string) ([]byte, error) {
-	d := New()
+// FromHTML converts a single HTML string within ctx. opts are the options of
+// New: global options, and page options for the page.
+func FromHTML(ctx context.Context, html string, opts ...Option) ([]byte, error) {
+	d := New(opts...)
 	d.AddHTML(html)
-	return d.Bytes()
+	return d.BytesContext(ctx)
 }
 
-// FromURL converts a single URL or local file with default options.
-func FromURL(input string) ([]byte, error) {
-	d := New()
+// FromURL converts a single URL or local file within ctx. opts are the
+// options of New: global options, and page options for the page.
+func FromURL(ctx context.Context, input string, opts ...Option) ([]byte, error) {
+	d := New(opts...)
 	d.AddPage(input)
-	return d.Bytes()
+	return d.BytesContext(ctx)
 }
 
 // The attributes of log messages.
@@ -237,7 +238,7 @@ func (r *run) stop() error {
 // the context's error.
 //
 // Every conversion entry point (Write, Bytes, WriteFile, WriteFileContext,
-// FromHTML, FromURL) runs through WriteContext. A panic during the conversion is returned as a
+// BytesContext, FromHTML, FromURL) runs through WriteContext. A panic during the conversion is returned as a
 // *PanicError instead of crashing the caller's goroutine.
 func (d *Document) WriteContext(ctx context.Context, w io.Writer) (err error) {
 	defer func() {
@@ -252,8 +253,9 @@ func (d *Document) WriteContext(ctx context.Context, w io.Writer) (err error) {
 // ctxWriter fails writes once its context is done, which stops PDF
 // serialization promptly.
 type ctxWriter struct {
-	ctx context.Context //nolint:containedctx // the writer exists to fail writes once this context is done
-	w   io.Writer
+	ctx  context.Context //nolint:containedctx // the writer exists to fail writes once this context is done
+	w    io.Writer
+	hook func(stage string) // globalOptions.PanicHook
 }
 
 func (c ctxWriter) Write(p []byte) (int, error) {
@@ -261,8 +263,8 @@ func (c ctxWriter) Write(p []byte) (int, error) {
 		return 0, err //nolint:wrapcheck // an io.Writer returns the error that stopped it; writeContext adds the context
 	}
 	n, err := c.w.Write(p)
-	if testPanicHook != nil {
-		testPanicHook("write")
+	if c.hook != nil {
+		c.hook("write")
 	}
 	return n, err //nolint:wrapcheck // an io.Writer passes on its destination's error; writeContext adds the context
 }
@@ -272,7 +274,8 @@ func (d *Document) writeContext(ctx context.Context, w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if _, err := r.pdf.WriteTo(ctxWriter{ctx, w}); err != nil {
+	defer r.transports.close()
+	if _, err := r.pdf.WriteTo(ctxWriter{ctx, w, d.opts.PanicHook}); err != nil {
 		if ctx.Err() != nil {
 			return fmt.Errorf("html2pdf: conversion stopped: %w", ctx.Err())
 		}
@@ -290,15 +293,15 @@ func (d *Document) render(ctx context.Context) (*run, error) {
 	if len(d.objects) == 0 {
 		return nil, errNoObjects
 	}
-	if testPanicHook != nil {
-		testPanicHook("render")
+	if d.opts.PanicHook != nil {
+		d.opts.PanicHook("render")
 	}
 	r := &run{d: d, ctx: ctx, g: &d.opts, log: d.opts.Logger, svgs: map[string]*svg.Image{}}
 	if r.log == nil {
 		r.log = slog.New(slog.DiscardHandler)
 	}
-	defer r.transports.close()
 	if err := r.convert(); err != nil {
+		r.transports.close()
 		return nil, err
 	}
 	return r, nil
@@ -987,8 +990,8 @@ func (r *run) drawJob(j pageJob, c int) error {
 	if err := r.stop(); err != nil {
 		return err
 	}
-	if testPanicHook != nil {
-		testPanicHook("paint")
+	if r.g.PanicHook != nil {
+		r.g.PanicHook("paint")
 	}
 	pg := r.pdf.AddPage(r.pw, r.ph)
 	r.paintPage(pg, j.st, j.local, c == 0)
