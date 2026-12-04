@@ -274,3 +274,30 @@ func TestPrefetchCancel(t *testing.T) {
 	r := l.fetch(urls[len(urls)-1], false)
 	assert.ErrorIs(t, r.err, context.Canceled)
 }
+
+// Concurrent prefetches share MaxTotalResourceSize: together they read at
+// most one bounded read each past it, not the whole budget each.
+func TestPrefetchSharesMaxTotalResourceSize(t *testing.T) {
+	const size, total = 256 << 10, 300 << 10
+	body := bytes.Repeat([]byte("x"), size)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(body)
+	}))
+	defer srv.Close()
+	l, err := newLoader(t.Context(), &globalOptions{MaxTotalResourceSize: total}, &pageOptions{}, nil)
+	require.NoError(t, err)
+	urls := make([]string, defaultPrefetchWorkers)
+	for i := range urls {
+		urls[i] = fmt.Sprintf("%s/r%d", srv.URL, i)
+	}
+	l.prefetch(ofKind(0, urls))
+	assert.LessOrEqual(t, l.fetched.Load(), int64(total+defaultPrefetchWorkers*maxCountedRead), "bytes read")
+	failed := 0
+	for _, u := range urls {
+		if r := l.fetch(u, false); r.err != nil {
+			require.ErrorIs(t, r.err, ErrLimitExceeded)
+			failed++
+		}
+	}
+	assert.GreaterOrEqual(t, failed, defaultPrefetchWorkers-1, "loads over the limit")
+}
