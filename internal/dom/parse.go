@@ -79,7 +79,7 @@ func Parse(src string) *Node {
 	}
 	p := &parser{
 		src:  src,
-		doc:  &Node{Type: DocumentNode},
+		doc:  &Node{Type: DocumentNode, quirks: true},
 		html: NewElement(tagHTML),
 		head: NewElement(tagHead),
 		body: NewElement(tagBody),
@@ -103,6 +103,7 @@ type parser struct {
 	stack                 []*Node    // open elements below body (or foster-parented)
 	index                 stackIndex // positions in stack by tag and class
 	inBody                bool       // false until the first body content is seen
+	started               bool       // a tag or text was seen: a DOCTYPE no longer counts
 	skipLF                bool       // drop a newline directly after <pre>
 
 	// afe is the list of active formatting elements of the HTML standard,
@@ -172,8 +173,7 @@ func (p *parser) markup() {
 	case strings.HasPrefix(rest, "<![CDATA[") && p.inForeign():
 		p.markupCDATA(rest)
 	case rest[1] == '!' || rest[1] == '?':
-		// Doctype, processing instruction or bogus comment: dropped.
-		p.skipPast('>')
+		p.declaration(rest)
 	case rest[1] == '/':
 		p.markupEndTag(rest)
 	default:
@@ -182,6 +182,21 @@ func (p *parser) markup() {
 			p.startTag(name, attrs, selfClosing)
 		}
 	}
+}
+
+// declaration consumes the doctype, processing instruction or bogus comment
+// that starts rest, dropping it. A doctype before any tag or text sets the
+// document's mode.
+func (p *parser) declaration(rest string) {
+	if !p.started && len(rest) >= 9 && strings.EqualFold(rest[2:9], "doctype") {
+		end := strings.IndexByte(rest, '>')
+		if end < 0 {
+			end = len(rest)
+		}
+		p.doc.quirks = doctypeQuirks(rest[9:end])
+		p.started = true
+	}
+	p.skipPast('>')
 }
 
 // markupComment consumes the comment that starts rest, the source from p.pos.
@@ -464,6 +479,7 @@ func (p *parser) text(s string) {
 			return
 		}
 		p.inBody = true
+		p.started = true
 	}
 	if space && p.fosterTarget() != nil {
 		p.addText(p.top(), nil, s) // white space stays inside table structure
@@ -656,6 +672,7 @@ func (p *parser) tableCell(ti int) {
 
 func (p *parser) startTag(name string, attrs map[string]string, selfClosing bool) {
 	p.skipLF = false
+	p.started = true
 	name = p.htmlName(name)
 	switch name {
 	case tagHTML, tagHead, tagBody:
@@ -857,6 +874,7 @@ func (p *parser) opens(el *Node, selfClosing, foreign bool) bool {
 
 func (p *parser) endTag(name string) {
 	p.skipLF = false
+	p.started = true
 	if p.endTagRoot(name) || !p.inBody {
 		return
 	}

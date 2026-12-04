@@ -32,7 +32,14 @@ type Node struct {
 	// childPos lazily caches the element-child positions of this node; see
 	// ChildPos. InsertBefore and RemoveChild discard it.
 	childPos atomic.Pointer[map[*Node]SiblingPos]
+
+	quirks bool // a DocumentNode parsed in quirks mode
 }
+
+// Quirks reports whether n is a document parsed in quirks mode: one without
+// a DOCTYPE, or with a legacy one, as browsers decide it. WebKit then
+// applies extra user-agent rules (css.QuirksUA).
+func (n *Node) Quirks() bool { return n.quirks }
 
 // SiblingPos holds the 1-based position of an element among its element
 // siblings: counted from the start and the end of the parent's children, and
