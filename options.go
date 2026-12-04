@@ -600,23 +600,38 @@ func Permissions(p Permission) GlobalOption {
 }
 
 // Cipher selects the encryption algorithm.
-type Cipher int
+type Cipher uint8
 
 const (
-	// AES256 is AES with 256-bit keys (PDF 2.0 / Adobe extension level 8,
-	// security handler revision 6), written as PDF 1.7. It is the default
-	// and is supported by Acrobat 9 and later and current viewers.
-	AES256 Cipher = iota
-	// AES128 is AES with 128-bit keys (PDF 1.6, revision 4), for older
-	// viewers. Its passwords are limited to 32 characters of
+	// CipherAES256 is AES with 256-bit keys (PDF 2.0 / Adobe extension
+	// level 8, security handler revision 6), written as PDF 1.7. It is the
+	// default and is supported by Acrobat 9 and later and current viewers.
+	CipherAES256 Cipher = iota
+	// CipherAES128 is AES with 128-bit keys (PDF 1.6, revision 4), for
+	// older viewers. Its passwords are limited to 32 characters of
 	// PDFDocEncoding (Latin-1, roughly).
-	AES128
+	CipherAES128
 )
 
+func (c Cipher) String() string {
+	switch c {
+	case CipherAES256:
+		return "AES-256"
+	case CipherAES128:
+		return "AES-128"
+	}
+	return "Cipher(" + strconv.Itoa(int(c)) + ")"
+}
+
 // EncryptionCipher selects the cipher used when the PDF is encrypted (by
-// UserPassword, OwnerPassword or Permissions). RC4 is not supported.
+// UserPassword, OwnerPassword or Permissions). RC4 is not supported; an
+// unknown cipher is an invalid option.
 func EncryptionCipher(c Cipher) GlobalOption {
-	return func(g *globalOptions) { g.security.cipher = c }
+	var err error
+	if c > CipherAES128 {
+		err = fmt.Errorf("%w %d", errUnknownCipher, c)
+	}
+	return func(g *globalOptions) { g.security.cipher = c; g.fail("EncryptionCipher", err) }
 }
 
 // CompactPDF writes a smaller PDF 1.5 file: objects other than streams are
