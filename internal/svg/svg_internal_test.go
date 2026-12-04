@@ -250,7 +250,7 @@ func TestInheritanceAndPainting(t *testing.T) {
 	assert.InDelta(t, 0.5, p.fill.c.A, 1e-9, "path fill alpha")
 	assert.InDelta(t, 0.25, p.stroke.c.A, 1e-9, "path stroke alpha")
 	assert.True(t, p.evenOdd, "path evenOdd")
-	wantLine := lineStyle{width: 4, cap: 1, join: 2, miterLimit: 7, dash: []float64{1, 2, 3}, dashOffset: 5}
+	wantLine := lineStyle{width: 4, cap: pdf.CapRound, join: pdf.JoinBevel, miterLimit: 7, dash: []float64{1, 2, 3}, dashOffset: 5}
 	if assert.NotNil(t, p.line, "path line style") {
 		assert.InDelta(t, wantLine.width, p.line.width, 1e-9, "path line width")
 		assert.Equal(t, wantLine.cap, p.line.cap, "path line cap")
