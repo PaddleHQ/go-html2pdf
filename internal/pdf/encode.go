@@ -90,13 +90,22 @@ func textString(s string) string {
 	return sb.String()
 }
 
+// delimiters are the PDF delimiter characters (ISO 32000-1, 7.2.2).
+const delimiters = "()<>[]{}/%"
+
+// needsNameEscape reports whether c must be written as #xx in a name: white
+// space, delimiters, '#' itself and bytes outside printable ASCII.
+func needsNameEscape(c byte) bool {
+	return c <= 32 || c > 126 || c == '#' || strings.IndexByte(delimiters, c) >= 0
+}
+
 // name returns s as a PDF name object, escaping irregular characters.
 func name(s string) string {
 	var sb strings.Builder
 	sb.WriteByte('/')
 	for i := 0; i < len(s); i++ {
 		c := s[i]
-		if c <= 32 || c > 126 || strings.IndexByte("()<>[]{}/%#", c) >= 0 {
+		if needsNameEscape(c) {
 			fmt.Fprintf(&sb, "#%02X", c)
 		} else {
 			sb.WriteByte(c)
