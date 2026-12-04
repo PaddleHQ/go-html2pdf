@@ -1,6 +1,7 @@
 package font
 
 import (
+	"os"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -139,4 +140,17 @@ func TestParseOS2Lengths(t *testing.T) {
 	assert.True(t, o.hasHeights)
 	assert.Equal(t, int16(5), o.xHeight)
 	assert.Equal(t, int16(6), o.capHeight)
+}
+
+func TestIsFont(t *testing.T) {
+	for _, file := range []string{"rich.woff2", "rich.woff", "synth-cff.otf", "synth-kern.otf"} {
+		data, err := os.ReadFile("testdata/" + file)
+		require.NoError(t, err)
+		assert.True(t, IsFont(data), file)
+	}
+	for _, data := range []string{"", "OTT", "<html>", "\x00\x01\x00"} {
+		assert.False(t, IsFont([]byte(data)), "%q", data)
+	}
+	assert.True(t, IsFont([]byte("true")), "Apple TrueType signature")
+	assert.True(t, IsFont([]byte("ttcf")), "collection signature")
 }
