@@ -1130,7 +1130,7 @@ func (r *run) svgOptions(ld *loader, base string) svg.Options {
 			if from == "" {
 				from = base
 			}
-			res := ld.fetch(css.ResolveURL(from, ref.Href), false)
+			res := ld.fetchKind(css.ResolveURL(from, ref.Href), CacheImages)
 			return res.data, res.err
 		},
 		Warn: func(err error) {

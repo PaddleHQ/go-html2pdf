@@ -238,17 +238,17 @@ type sharedEntry struct {
 // finished, whether or not it stored anything.
 type flight struct{ done chan struct{} }
 
-// cachePartitionOf returns the partition of a loader with options o, or
-// false if its fetches cannot be cached.
-func cachePartitionOf(o *pageOptions) (cachePartition, bool) {
+// cachePartitionOf returns the partition of a loader with options g and o,
+// or false if its fetches cannot be cached.
+func cachePartitionOf(g *globalOptions, o *pageOptions) (cachePartition, bool) {
 	var p cachePartition
-	if o.Transport != nil {
+	if g.Transport != nil {
 		// Pointers are comparable and identify the transport; other
 		// RoundTripper values (a func type, a struct) may not be either.
-		if reflect.TypeOf(o.Transport).Kind() != reflect.Pointer {
+		if reflect.TypeOf(g.Transport).Kind() != reflect.Pointer {
 			return p, false
 		}
-		p.rt = o.Transport
+		p.rt = g.Transport
 	}
 	h := sha256.New()
 	str := func(s string) {
@@ -265,8 +265,8 @@ func cachePartitionOf(o *pageOptions) (cachePartition, bool) {
 		}
 	}
 	str("v1")
-	str(o.Username)
-	str(o.Password)
+	str(o.HTTPUsername)
+	str(o.HTTPPassword)
 	if o.CustomHeaderPropagation {
 		pairs(o.CustomHeaders)
 	} else {
@@ -277,17 +277,17 @@ func cachePartitionOf(o *pageOptions) (cachePartition, bool) {
 	str(o.SSLCrtPath)
 	str(o.SSLKeyPath)
 	str(o.SSLKeyPassword)
-	str(strconv.FormatBool(o.BlockPrivateNetworks))
+	str(strconv.FormatBool(g.BlockPrivateNetworks))
 	h.Sum(p.sum[:0])
 	return p, true
 }
 
-// hasCredentials reports whether the requests of a loader with options o
-// may identify a user, which keeps Cache-Control private responses out of
+// hasCredentials reports whether the requests of a loader with options g and
+// o may identify a user, which keeps Cache-Control private responses out of
 // the cache.
-func hasCredentials(o *pageOptions) bool {
-	return o.Username != "" || (o.CustomHeaderPropagation && len(o.CustomHeaders) > 0) ||
-		o.SSLCrtPath != "" || o.SSLKeyPath != "" || o.Transport != nil
+func hasCredentials(g *globalOptions, o *pageOptions) bool {
+	return o.HTTPUsername != "" || (o.CustomHeaderPropagation && len(o.CustomHeaders) > 0) ||
+		o.SSLCrtPath != "" || o.SSLKeyPath != "" || g.Transport != nil
 }
 
 // fetchCached fetches u over HTTP through the loader's Cache.
