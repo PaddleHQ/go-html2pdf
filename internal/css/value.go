@@ -265,7 +265,7 @@ func (w *normWriter) function(v string, t token, i int, base string) int {
 	return i
 }
 
-// tokens splits a normalised value into its top-level space-separated
+// tokens splits a normalized value into its top-level space-separated
 // fields, keeping strings and blocks intact. With slash set, a top-level '/'
 // also separates fields and is a field of its own.
 func tokens(v string, slash bool) []string {
