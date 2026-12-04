@@ -350,3 +350,16 @@ func circular(r float64) [4][2]float64 {
 	c := [2]float64{r, r}
 	return [4][2]float64{c, c, c, c}
 }
+
+func TestBackgroundImageOpacityEndsWithItsClip(t *testing.T) {
+	pt := newPaintTest(t)
+	pt.p.Vector = func(string) func(x, y, w, h float64) { return func(_, _, _, _ float64) {} }
+	half := Color{R: 1, A: 0.5}
+	got := pt.content(
+		Item{Kind: IRect, W: 40, H: 30, Deco: &Deco{Img: "bg", IW: 10, IH: 10, Repeat: "no-repeat", Alpha: 0.5}},
+		Item{Kind: IRect, Y: 40, W: 40, H: 30, Color: half},
+	)
+	_, after, ok := strings.Cut(got, "Q\n")
+	require.True(t, ok, "the background image restores its clip")
+	assert.Contains(t, after, " gs", "the next fill sets its opacity again")
+}
