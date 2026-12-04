@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -355,5 +356,11 @@ func TestHelpListsEveryFlag(t *testing.T) {
 	}
 	for _, want := range []string{"html2pdf Extensions", "--timeout", "--block-private-networks", "--max-resource-size", "TOC Options", "Headers And Footer Options"} {
 		assert.Contains(t, h, want, "help does not contain %q", want)
+	}
+}
+
+func TestRequestTimeout(t *testing.T) {
+	for in, want := range map[time.Duration]time.Duration{0: -1, time.Second: time.Second, -time.Second: -time.Second} {
+		assert.Equal(t, want, requestTimeout(in), "--timeout %v", in)
 	}
 }
