@@ -1,7 +1,5 @@
 package css
 
-import "strings"
-
 // FontSizeKeyword returns the size in px of an absolute-size font-size
 // keyword, xx-small to xxx-large in lower case, with medium at 16px (CSS
 // Fonts 4 §2.5); ok is false for any other value.
@@ -76,8 +74,11 @@ func lighter(w int) int {
 // with their case kept, dropping empty entries.
 func SplitFamilies(v string) []string {
 	var out []string
-	for f := range strings.SplitSeq(v, ",") {
-		f = strings.TrimSpace(strings.Trim(strings.TrimSpace(f), `"'`))
+	// A quoted name may hold commas and escapes.
+	for _, f := range splitTop(v, ',') {
+		if t, whole := firstToken(f); whole && (t.kind == tkString || t.kind == tkBadString) {
+			f = t.value
+		}
 		if f != "" {
 			out = append(out, f)
 		}
