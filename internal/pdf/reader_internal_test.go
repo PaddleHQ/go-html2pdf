@@ -251,7 +251,7 @@ func (r *reader) indirect(off int64) (id int, value any, err error) {
 	}
 	v, err := l.value()
 	if err != nil {
-		return 0, nil, fmt.Errorf("object %d: %v", n, err)
+		return 0, nil, fmt.Errorf("object %d: %w", n, err)
 	}
 	l.skip()
 	if bytes.HasPrefix(l.b[l.pos:], []byte("stream")) {
