@@ -57,3 +57,23 @@ func TestTextAnchorMirrorsForRTL(t *testing.T) {
 		assert.InDelta(t, want, got[0].x, 1e-6, "x for anchor %s", anchor)
 	}
 }
+
+// bolder and lighter step from the parent weight, so bolder from 300 is a
+// regular 400 and lighter from 900 is a bold 700.
+func TestFontWeightIsRelative(t *testing.T) {
+	t.Parallel()
+	im := mustParse(t, `<svg width="200" height="200" font-size="10">
+  <text y="10" font-weight="300">a</text>
+  <text y="20" font-weight="600">b</text>
+  <text y="30">c<tspan font-weight="bolder">d</tspan></text>
+  <text y="40" font-weight="300"><tspan font-weight="bolder">e</tspan></text>
+  <text y="50" font-weight="bold"><tspan font-weight="lighter">f</tspan></text>
+  <text y="60" font-weight="900"><tspan font-weight="lighter">g</tspan></text>
+</svg>`)
+	want := map[string]bool{"a": false, "b": true, "c": false, "d": true, "e": false, "f": false, "g": true}
+	got := map[string]bool{}
+	for _, l := range textLeaves(im) {
+		got[l.text] = l.face.Bold()
+	}
+	assert.Equal(t, want, got)
+}

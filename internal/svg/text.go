@@ -268,11 +268,7 @@ func hasRTL(spans []placedSpan) bool {
 
 // selection returns the fonts that render text styled as st.
 func (l *textLayout) selection(st *style) *font.Selection {
-	weight := 400
-	if st.bold {
-		weight = 700
-	}
-	return l.c.fonts.Select(st.fontFamily, weight, st.italic)
+	return l.c.fonts.Select(st.fontFamily, st.weight, st.italic)
 }
 
 // span lays out one span left to right, splitting it into runs by the face
