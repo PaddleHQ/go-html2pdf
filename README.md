@@ -1,6 +1,6 @@
 # go-html2pdf
 
-A pure Go library that renders HTML to PDF, modelled on
+A pure Go library that renders HTML to PDF, modeled on
 [wkhtmltopdf](https://wkhtmltopdf.org/).
 
 It keeps wkhtmltopdf's document model (page, cover and table-of-contents
@@ -94,9 +94,9 @@ logged.
 | `--header-*`, `--footer-*` | `HeaderLeft`, `FooterCenter`, `HeaderLine`, … |
 | `<output file>` | `Write`, `WriteContext`, `WriteFile`, `WriteFileContext`, `Bytes`, `BytesContext` |
 
-Behaviour carried over from wkhtmltopdf:
+Behavior carried over from wkhtmltopdf:
 
-- Headers and footers: left/centre/right text with `[page]`, `[frompage]`,
+- Headers and footers: left/center/right text with `[page]`, `[frompage]`,
   `[topage]`, `[webpage]`, `[section]`, `[subsection]`, `[date]`, `[isodate]`,
   `[time]`, `[title]`, `[doctitle]`, `[sitepage]`, `[sitepages]` and `--replace`
   variables (case-insensitive), font, line and spacing; or an HTML document.
@@ -196,7 +196,7 @@ and these limits apply:
   screen), and newer features such as `resolution`, `hover` and
   `prefers-color-scheme` never match. Earlier versions of this library used
   the layout width instead; `LayoutMediaQueries(true)` restores that
-  behaviour (the page's content box in CSS px), for documents written for
+  behavior (the page's content box in CSS px), for documents written for
   browsers. `vw` and `vh` units, which wkhtmltopdf does not support, still
   use the layout width and page height.
 - **No JavaScript.** There are no options for `--run-script`,
@@ -212,12 +212,12 @@ and these limits apply:
   colspan/rowspan, collapsed borders approximated), lists, relative,
   absolute and fixed positioning, `z-index`, `overflow` clipping (rounded by
   `border-radius`, across page breaks) with `text-overflow: ellipsis`,
-  backgrounds (colour and image), borders with radius,
+  backgrounds (color and image), borders with radius,
   opacity, text alignment/decoration/transform, `white-space`,
   `page-break-before/after/inside` (and `break-before/after: page`,
   `break-inside: avoid-page`, which wkhtmltopdf ignores), `orphans`,
   `widows`, `@media` (see above),
-  `rgba()`/`hsla()` colours, flexbox, CSS custom properties (`--name: value`,
+  `rgba()`/`hsla()` colors, flexbox, CSS custom properties (`--name: value`,
   inherited, with `var(--name, fallback)` in any property including
   shorthands, cycle detection and invalid-at-computed-value-time fallback to
   the inherited or initial value) and the math functions `calc()`, `min()`,
@@ -228,7 +228,7 @@ and these limits apply:
   (custom properties are never typed or animated), `env()`, `attr()` outside
   `content`, or the CSS Values 4 math functions beyond those four
   (trigonometric, `round()`, `mod()`, `abs()` and so on); math functions do
-  not apply to angles, times or colour components; and in
+  not apply to angles, times or color components; and in
   table column sizing a mixed `calc(% + px)` cell width counts as `auto`.
   Flexbox omissions: `align-content`, `wrap-reverse` ordering, baseline
   alignment (treated as start) and wrapping in column direction.
@@ -245,18 +245,18 @@ and these limits apply:
 - **Custom TOC XSL is not supported.** The table of contents is generated
   natively, without an XSL style sheet: passing `XSLStyleSheet` fails with
   `ErrXSLNotSupported`, and there is no equivalent of
-  `--dump-default-toc-xsl`. All other TOC options are honoured.
+  `--dump-default-toc-xsl`. All other TOC options are honored.
 - **Fonts.** TrueType and OpenType fonts, with TrueType (`glyf`) or
   PostScript (CFF) outlines, including .ttc/.otc collections (system fonts,
   `@font-face` with `format("truetype")`/`format("opentype")`, `AddFont`),
   are subset and embedded with full Unicode support. WOFF and WOFF2 web fonts
   (`format("woff")`/`format("woff2")`) are decoded first; WOFF2 font
-  collections are not supported. Variable CFF2 fonts and colour emoji fonts
+  collections are not supported. Variable CFF2 fonts and color emoji fonts
   are not usable. A family may be declared by several `@font-face` rules,
   as Google Fonts does (one rule per weight, style and Unicode subset):
   `font-weight` (a number, `normal`/`bold`, or a range such as `100 900`),
   `font-style` and `unicode-range` (`U+0041`, `U+0100-024F`, `U+4??`,
-  comma-separated) are honoured, faces are matched to the requested weight
+  comma-separated) are honored, faces are matched to the requested weight
   with the CSS rules (so 300, 400 and 700 faces are kept apart, and 500
   falls back to 400), and among rules with the same descriptors the one
   declared last wins where their ranges overlap. A face is downloaded only
@@ -331,7 +331,7 @@ PDF/A-2b (or PDF/A-3b) conformance, for archiving: PDF 1.7 with XMP metadata inc
 PDF/A identification, an embedded sRGB ICC output intent (a profile generated
 by the library), only embedded fonts and the Print flag on every link.
 PDF/A-1 is not offered because it forbids the transparency that opacity,
-`rgba()` colours, gradients and PNG transparency are drawn with. Content that
+`rgba()` colors, gradients and PNG transparency are drawn with. Content that
 cannot be written as PDF/A makes the conversion fail with an error wrapping
 `ErrPDFA` rather than produce a non-conforming file:
 
@@ -379,14 +379,14 @@ pdf, err := html2pdf.FromHTML(ctx, html,
   owner password is random, so no password lifts the restrictions. AES-256
   passwords are UTF-8 truncated to 127 bytes; SASLprep (RFC 4013), which the
   standard asks readers and writers to apply, is not, so use passwords in
-  normalised (NFC) form. **Use ASCII passwords** where Apple's Preview and
+  normalized (NFC) form. **Use ASCII passwords** where Apple's Preview and
   PDFKit will open the file: they reject non-ASCII AES-256 passwords that
   Apache PDFBox accepts. AES-128 passwords are limited to 32 characters of
   PDFDocEncoding (roughly Latin-1); others are an invalid option.
 - **Permissions are advisory.** `PermitPrint`, `PermitPrintHighQuality`,
   `PermitModify`, `PermitCopy`, `PermitAnnotate`, `PermitFillForms`,
   `PermitAccessibility` and `PermitAssemble` (default `PermitAll`) are flags
-  a viewer is asked to honour; the user password decrypts the whole file, so
+  a viewer is asked to honor; the user password decrypts the whole file, so
   anyone who has it can remove the restrictions with other tools, and the
   owner password does not prevent that. Only the user password protects the
   content.
@@ -574,7 +574,7 @@ if errors.As(err, &pe) {
 
 **Set a deadline.** `WriteContext` checks its context throughout loading,
 layout, painting and writing, so a deadline bounds the total time of a
-conversion whatever the input. This is the main defence against documents
+conversion whatever the input. This is the main defense against documents
 that are merely large or slow; the error wraps `context.DeadlineExceeded` or
 `context.Canceled`.
 
@@ -696,7 +696,7 @@ estimate of its bookkeeping, never holds more than its maximum, evicts the
 least recently used entries first and does not store an entry larger than
 the maximum; a maximum of 0 stores nothing. Concurrent conversions that need
 the same uncached URL make one request between them; if that request is
-cancelled or fails in a way that is not remembered, the others make their
+canceled or fails in a way that is not remembered, the others make their
 own.
 
 ### Shipping web fonts with the service
@@ -743,7 +743,7 @@ defaults of every object. The last argument is always the output file; an
 input of `-` reads HTML from stdin and an output of `-` writes the PDF to
 stdout. Short flags (`-s`, `-O`, `-T`, `-B`, `-L`, `-R`, `-q`, `-g`, `-l`,
 `-n`, `-p`, `-d`, `-h`, `-V`) and every long flag of `wkhtmltopdf
---extended-help` are recognised, with their `--no-x` / `--enable-x` /
+--extended-help` are recognized, with their `--no-x` / `--enable-x` /
 `--disable-x` pairs and repeatable flags (`--custom-header`,
 `--post`, `--post-file`, `--replace`, `--allow`, `--bypass-proxy-for`).
 `--help`, `--version` and `--read-args-from-stdin` (one command line per
@@ -853,7 +853,7 @@ HTML2PDF_CORPUS_DIR=/tmp/after go test -run TestWriteCorpus -count=1 .
 diff -r /tmp/before /tmp/after
 ```
 
-## Licence
+## License
 
 MIT, see [LICENSE](LICENSE). Third-party data included in the module is
 listed in [NOTICE](NOTICE).
