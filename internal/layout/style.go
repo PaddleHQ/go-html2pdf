@@ -2,6 +2,7 @@ package layout
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -407,7 +408,7 @@ func (sc *styleComputer) keywords() {
 	}
 	// wkhtmltopdf's WebKit ignores the modern flex keywords, so a box
 	// declared "display: -webkit-box; display: flex" is a 2009 box there.
-	s.Legacy = legacyBox[display] || (strings.Contains(display, "flex") && legacyBox[sc.decl.LegacyDisplay])
+	s.Legacy = legacyBox.Has(display) || (strings.Contains(display, "flex") && legacyBox.Has(sc.decl.LegacyDisplay))
 	sc.flexStyle(s.Legacy, p.Legacy && (p.Display == displayFlex || p.Display == displayInlineFlex))
 }
 
@@ -712,9 +713,7 @@ func cssURL(v string) string {
 }
 
 // legacyBox lists the display values of the 2009 flexible box syntax.
-var legacyBox = map[string]bool{
-	"-webkit-box": true, "-webkit-inline-box": true, "-moz-box": true, "-moz-inline-box": true, "box": true,
-}
+var legacyBox = ascii.Words("-webkit-box -webkit-inline-box -moz-box -moz-inline-box box")
 
 // flexStyle reads the flexbox properties, accepting the standard names as
 // well as the 2009 (-webkit-box-*) and 2012 (-ms-flex-*) spellings.
@@ -810,7 +809,7 @@ func (r *flexReader) flexFlow() {
 		if !ok {
 			continue
 		}
-		for part := range strings.FieldsSeq(v) {
+		for part := range ascii.Fields(v) {
 			if d, ok := flexDirectionKeywords[part]; ok {
 				s.FlexDir = d
 			}
@@ -905,13 +904,13 @@ func (r *flexReader) flexParts(v string) {
 // math functions stay whole.
 func valueFields(v string) []string {
 	if strings.IndexByte(v, '(') < 0 {
-		return strings.Fields(v)
+		return slices.Collect(ascii.Fields(v))
 	}
 	var out []string
 	depth, start := 0, -1
 	for i := 0; i < len(v); i++ {
 		c := v[i]
-		if depth == 0 && isCSSSpace(c) {
+		if depth == 0 && ascii.IsSpace(c) {
 			if start >= 0 {
 				out = append(out, v[start:i])
 				start = -1
@@ -928,8 +927,6 @@ func valueFields(v string) []string {
 	}
 	return out
 }
-
-func isCSSSpace(c byte) bool { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' }
 
 // nestDepth returns the parenthesis depth after c.
 func nestDepth(depth int, c byte) int {
