@@ -5,6 +5,7 @@ import (
 
 	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 	"github.com/PaddleHQ/go-html2pdf/internal/css"
+	"github.com/PaddleHQ/go-html2pdf/internal/pdf"
 )
 
 // skipSep skips whitespace and at most one comma.
@@ -72,7 +73,7 @@ func parseFraction(s string) (float64, bool) {
 	default:
 		return 0, false
 	}
-	return clamp01(v), true
+	return pdf.Clamp01(v), true
 }
 
 type unit uint8
@@ -126,14 +127,4 @@ func (l length) resolve(ref, em float64) float64 {
 	case unitUser:
 	}
 	return l.v
-}
-
-func clamp01(v float64) float64 {
-	if !(v > 0) {
-		return 0
-	}
-	if v > 1 {
-		return 1
-	}
-	return v
 }
