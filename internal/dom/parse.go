@@ -63,6 +63,10 @@ var (
 		"figure footer form header hgroup hr listing main menu nav ol p plaintext pre search section summary table ul " +
 		"h1 h2 h3 h4 h5 h6 li dd dt caption col colgroup tbody td tfoot th thead tr textarea iframe noembed " +
 		"noframes noscript script style title base basefont bgsound link meta template frameset frame rb rp rt rtc")
+	// HTML start tags that end SVG or MathML content, so that an unclosed
+	// <svg> does not swallow the page after it.
+	foreignBreakout = ascii.Words("b big blockquote body br center code dd div dl dt em embed h1 h2 h3 h4 h5 h6 head hr i img " +
+		"li listing menu meta nobr ol p pre ruby s small span strong strike sub sup table tt u ul var")
 )
 
 // Parse parses HTML source into a tree of the shape
@@ -558,16 +562,53 @@ func (p *parser) closeListItem(a, b string) {
 // inForeign reports whether the insertion point is inside SVG or MathML
 // content, where self-closing syntax is honored and HTML's implied-tag
 // rules do not apply.
-func (p *parser) inForeign() bool {
-	for _, v := range slices.Backward(p.stack) {
+func (p *parser) inForeign() bool { return p.foreignRoot() >= 0 }
+
+// foreignRoot returns the stack index of the svg or math element whose
+// content the insertion point is in, or -1.
+func (p *parser) foreignRoot() int {
+	for i, v := range slices.Backward(p.stack) {
 		switch v.Tag {
 		case "svg", "math":
-			return true
+			return i
 		case "foreignobject", "annotation-xml":
-			return false
+			return -1
 		}
 	}
-	return false
+	return -1
+}
+
+// breaksOutOfForeign reports whether an HTML start tag ends the foreign
+// content it appears in; font does only with a presentational attribute.
+func breaksOutOfForeign(name string, attrs map[string]string) bool {
+	if name == "font" {
+		_, color := attrs["color"]
+		_, face := attrs["face"]
+		_, size := attrs["size"]
+		return color || face || size
+	}
+	return foreignBreakout.Has(name)
+}
+
+// foreignFor reports whether a start tag is foreign content, first leaving
+// the SVG or MathML content it breaks out of.
+func (p *parser) foreignFor(name string, attrs map[string]string) bool {
+	if !p.inForeign() {
+		return false
+	}
+	if breaksOutOfForeign(name, attrs) {
+		p.leaveForeign()
+		return false
+	}
+	return true
+}
+
+// leaveForeign closes the open SVG and MathML elements down to the nearest
+// HTML element or integration point.
+func (p *parser) leaveForeign() {
+	for i := p.foreignRoot(); i >= 0; i = p.foreignRoot() {
+		p.popTo(i)
+	}
 }
 
 func mergeAttrs(n *Node, attrs map[string]string) {
@@ -651,7 +692,7 @@ func (p *parser) startTag(name string, attrs map[string]string, selfClosing bool
 		p.inBody = true
 	}
 
-	foreign := p.inForeign()
+	foreign := p.foreignFor(name, attrs)
 	structural := false
 	if !foreign {
 		var ok bool
