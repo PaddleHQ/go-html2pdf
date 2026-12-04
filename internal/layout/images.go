@@ -11,10 +11,10 @@ import (
 // <img> elements and the background images of rendered block-level boxes;
 // and, with cfg.Fonts, the URLs of @font-face fonts that laying out the
 // text of rendered elements will load (see font.Collection.Pending). It
-// walks the elements the way build does, skipping what build skips, so the
-// lists are a subset of what the layout asks for — never more, which lets a
-// caller load them ahead of time without making requests the layout would
-// not have made. It leaves out cases that depend on line layout
+// walks the elements with build's predicates (display: none, leafElems,
+// backgroundImage), skipping what build skips, so the lists are a subset of
+// what the layout asks for — never more, which lets a caller load them ahead
+// of time without making requests the layout would not have made. It leaves out cases that depend on line layout
 // (backgrounds of inline boxes) or on details it does not model (pseudo
 // elements, images inside SVG, list markers).
 //
@@ -41,14 +41,6 @@ func Resources(doc *dom.Node, cfg Config) (images, fonts []string) {
 	return w.images, w.fonts
 }
 
-// textKey groups the text of rendered elements by font-family list and
-// style.
-type textKey struct {
-	fam    string
-	weight int
-	italic bool
-}
-
 // textUse is the text laid out in one font-family list and style.
 type textUse struct {
 	fam  []string
@@ -60,8 +52,8 @@ type resourceWalker struct {
 	c             *ctx
 	seen          map[string]bool
 	images, fonts []string
-	uses          map[textKey]*textUse
-	order         []textKey
+	uses          map[faceKey]*textUse // text by the font selection laying it out
+	order         []faceKey
 }
 
 // add appends u to out unless it is empty or already listed.
@@ -70,13 +62,6 @@ func (w *resourceWalker) add(out *[]string, u string) {
 		w.seen[u] = true
 		*out = append(*out, u)
 	}
-}
-
-func (w *resourceWalker) resolve(u string) string {
-	if u != "" && w.c.cfg.ResolveURL != nil {
-		return w.c.cfg.ResolveURL(u)
-	}
-	return u
 }
 
 func (w *resourceWalker) walk(n *dom.Node, ps *Style, pv *varEnv) {
@@ -101,31 +86,27 @@ func (w *resourceWalker) walk(n *dom.Node, ps *Style, pv *varEnv) {
 // reports whether its children are built.
 func (w *resourceWalker) element(n *dom.Node, st *Style) bool {
 	cfg := &w.c.cfg
-	switch n.Tag {
-	case elemImg: // buildImage
-		if !cfg.NoImages {
-			w.add(&w.images, w.resolve(n.Attr("src")))
-		}
+	if n.Tag == elemImg && !cfg.NoImages { // buildImage
+		w.add(&w.images, w.c.resolveURL(n.Attr("src")))
+	}
+	if leafElems.Has(n.Tag) {
 		return false
-	case elemBr, elemWbr, elemInput, elemSelect, elemTextarea,
-		elemSVG, "canvas", "iframe", "video", "audio", "object", "embed", "math":
-		return false // no children are built
 	}
 	// boxItem, reached through layoutBlock (or the row painting of a
-	// table) for every decorated block-level box that is not hidden.
-	if !cfg.NoBackground && st.BgImage != "" && st.Visibility != visHidden && paintsBackground(st.Display) {
-		w.add(&w.images, w.resolve(st.BgImage))
+	// table) for every decorated block-level box.
+	if paintsBackground(st.Display) {
+		w.add(&w.images, w.c.backgroundImage(st))
 	}
 	return true
 }
 
 // text records the text of the text node n, styled ps.
 func (w *resourceWalker) text(n *dom.Node, ps *Style) {
-	k := textKey{strings.Join(ps.Family, ","), ps.FontWeight(), ps.Italic}
+	k := faceKeyOf(ps)
 	u := w.uses[k]
 	if u == nil {
 		if w.uses == nil {
-			w.uses = map[textKey]*textUse{}
+			w.uses = map[faceKey]*textUse{}
 		}
 		u = &textUse{fam: ps.Family}
 		w.uses[k] = u
