@@ -173,13 +173,13 @@ const catalogObj, pagesObj = 1, 2
 
 func ref(id int) string { return fmt.Sprintf("%d 0 R", id) }
 
-// ErrWrittenTwice is returned by a second call of WriteTo.
-var ErrWrittenTwice = errors.New("pdf: WriteTo called twice")
+// errWrittenTwice is returned by a second call of WriteTo.
+var errWrittenTwice = errors.New("pdf: WriteTo called twice")
 
 // WriteTo serializes the document. It may be called only once.
 func (d *Document) WriteTo(out io.Writer) (int64, error) {
 	if d.written {
-		return 0, ErrWrittenTwice
+		return 0, errWrittenTwice
 	}
 	d.written = true
 
