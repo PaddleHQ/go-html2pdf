@@ -543,7 +543,7 @@ d := html2pdf.New(
 d.AddHTML(untrusted)
 ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 defer cancel()
-err := d.WriteContext(ctx, w)
+err = d.WriteContext(ctx, w)
 ```
 
 ### Panics, deadlines and resource limits
