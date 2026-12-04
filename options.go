@@ -555,7 +555,7 @@ func (l PDFALevel) part() int {
 // of them by default). An empty password, or encrypting with only
 // OwnerPassword or Permissions, lets anyone open the document but still
 // applies the permissions. With AES-256 (the default) passwords are UTF-8,
-// truncated to 127 bytes, without SASLprep normalisation; ASCII passwords
+// truncated to 127 bytes, without SASLprep normalization; ASCII passwords
 // are the most portable, as some viewers (Apple's PDFKit, Preview) do not
 // accept others. Encrypted output uses fresh random keys every time, so it
 // is never byte-for-byte reproducible, even with Now. Encryption cannot be
