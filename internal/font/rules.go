@@ -1,7 +1,6 @@
 package font
 
 import (
-	"bytes"
 	"sort"
 	"strings"
 	"sync"
@@ -121,27 +120,6 @@ func (e *ruleFace) adopt(f *Face) *Face {
 		bold: w >= 600, italic: e.rule.Italic, weight: w, width: 5,
 		colorBitmaps: f.colorBitmaps, std: f.std, src: f.src,
 	}
-}
-
-// decodeFace returns the first usable face of a font held in memory.
-func decodeFace(data []byte) (*Face, error) {
-	faces, err := scanReader(bytes.NewReader(data))
-	if err != nil {
-		return nil, err
-	}
-	for _, f := range faces {
-		f.src.data = data
-		if f.load() != nil {
-			return f, nil
-		}
-		if err == nil {
-			err = f.src.err
-		}
-	}
-	if err == nil {
-		err = errNoGlyf
-	}
-	return nil, err
 }
 
 // addRuleFace declares an already loaded face for a rule.
