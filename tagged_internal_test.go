@@ -560,20 +560,3 @@ func pdfKitLines(s string) []string {
 	}
 	return lines
 }
-
-// BenchmarkConvertTagged measures the cost of TaggedPDF, alone and with
-// CompactPDF, on the documents of BenchmarkConvertTextHeavy and
-// BenchmarkConvertTables.
-func BenchmarkConvertTagged(b *testing.B) {
-	for _, doc := range []struct{ name, html string }{{"text", textReport(3000)}, {"tables", tableReport(5, 1000, false)}} {
-		for _, mode := range []struct{ tagged, compact bool }{{false, false}, {true, false}, {false, true}, {true, true}} {
-			b.Run(fmt.Sprintf("%s/tagged=%v/compact=%v", doc.name, mode.tagged, mode.compact), func(b *testing.B) {
-				benchConvert(b, func() *Document {
-					d := New(TaggedPDF(mode.tagged), CompactPDF(mode.compact), Title("Benchmark"), Lang("en"))
-					d.AddHTML(doc.html)
-					return d
-				})
-			})
-		}
-	}
-}
