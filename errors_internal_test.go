@@ -25,10 +25,6 @@ func TestErrorText(t *testing.T) {
 			`html2pdf: invalid option PageSize: unknown page size "A11"`,
 		},
 		{
-			"error handler", errOf(errorHandling("Retry", "abort")), errUnknownErrorHandler,
-			`html2pdf: unknown error handler "Retry" (want abort, ignore or skip)`,
-		},
-		{
 			"orientation", errOf3(pageGeometry(&globalOptions{Orientation: "sideways"})), errUnknownOrientation,
 			`html2pdf: invalid option Orientation: unknown orientation "sideways"`,
 		},
@@ -47,7 +43,7 @@ func TestErrorText(t *testing.T) {
 	} {
 		assert.EqualError(t, c.err, c.text, c.name)
 		assert.ErrorIs(t, c.err, c.sentinel, c.name)
-		if c.name != "length" && c.name != "unit" && c.name != "error handler" {
+		if c.name != "length" && c.name != "unit" {
 			assert.ErrorIs(t, c.err, ErrInvalidOption, c.name)
 		}
 	}
@@ -72,15 +68,21 @@ func TestInvalidOptionsAreReportedEagerly(t *testing.T) {
 // object, and a default's error is reported once.
 func TestInvalidPageOptions(t *testing.T) {
 	d := New(Proxy("socks5://proxy:1080"), CustomHeader("X-Token", "a b"))
-	d.AddPage("a.html", Proxy("none"), Proxy("proxy.example:3128"))
+	d.AddPage("a.html", Proxy("none"), Proxy("proxy.example:3128"), LoadErrorHandling(LoadSkip), LoadMediaErrorHandling(LoadAbort))
 	assert.NoError(t, d.Err())
 
 	d = New(Proxy("ftp://proxy"))
 	d.AddPage("a.html")
-	d.AddPage("b.html", CustomHeader("Bad Name", "v"), CustomHeader("X", "a\r\nInjected: 1"), Proxy("http://"))
+	d.AddPage("b.html", CustomHeader("Bad Name", "v"), CustomHeader("X", "a\r\nInjected: 1"), Proxy("http://"),
+		LoadErrorHandling(LoadSkip+1))
 	err := d.Err()
-	for _, want := range []error{ErrInvalidOption, errProxyScheme, errHeaderName, errHeaderValue, errProxyHost} {
+	for _, want := range []error{ErrInvalidOption, errProxyScheme, errHeaderName, errHeaderValue, errProxyHost, errUnknownErrorHandler} {
 		assert.ErrorIs(t, err, want)
 	}
 	assert.Equal(t, 1, strings.Count(err.Error(), "ftp"), "the default's error is reported once")
+}
+
+func TestErrorHandlingString(t *testing.T) {
+	assert.Equal(t, []string{"", "abort", "ignore", "skip", "ErrorHandling(4)"},
+		[]string{ErrorHandling(0).String(), LoadAbort.String(), LoadIgnore.String(), LoadSkip.String(), (LoadSkip + 1).String()})
 }
