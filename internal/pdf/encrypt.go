@@ -26,8 +26,8 @@ import (
 // lifted by typing a password (they remain advisory: see Permissions).
 //
 // Revision 6 passwords are UTF-8, truncated to 127 bytes; SASLprep
-// normalisation (RFC 4013) is not applied, so passwords should be in a
-// normalised form (NFC) and free of the characters SASLprep maps or
+// normalization (RFC 4013) is not applied, so passwords should be in a
+// normalized form (NFC) and free of the characters SASLprep maps or
 // prohibits. Revision 4 passwords are PDFDocEncoded and truncated to 32
 // bytes; characters outside PDFDocEncoding are an error.
 //
