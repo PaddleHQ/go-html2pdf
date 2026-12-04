@@ -92,7 +92,6 @@ type Document struct {
 	err      error // invalid page options, joined
 
 	objects []*object
-	now     func() time.Time
 }
 
 // New returns an empty document. Without options it has wkhtmltopdf's
@@ -359,12 +358,9 @@ func urlAttr(s string) slog.Attr {
 // startTime returns the time the conversion is taken to happen at: the Now
 // option, or else the current time, in the Location option's zone.
 func (d *Document) startTime() time.Time {
-	now := time.Now()
-	if d.now != nil {
-		now = d.now()
-	}
-	if !d.opts.Now.IsZero() {
-		now = d.opts.Now
+	now := d.opts.Now
+	if now.IsZero() {
+		now = time.Now()
 	}
 	if d.opts.Location != nil {
 		now = now.In(d.opts.Location)

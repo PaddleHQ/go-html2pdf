@@ -91,8 +91,7 @@ func TestCopies(t *testing.T) {
 }
 
 func TestHeaderFooterVariables(t *testing.T) {
-	d := New()
-	d.now = func() time.Time { return time.Date(2024, 3, 9, 15, 4, 0, 0, time.UTC) }
+	d := New(Now(time.Date(2024, 3, 9, 15, 4, 0, 0, time.UTC)))
 	d.AddHTML("<title>My Title</title><h1>Sec</h1><h2>Sub</h2><p style='page-break-before:always'>p2</p>",
 		PageOffset(10), Replace("who", "me"), HeaderCenter("x"))
 	r := render(t, d)
