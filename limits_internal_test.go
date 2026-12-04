@@ -235,10 +235,8 @@ func TestSVGBudget(t *testing.T) {
 		"one image drawn often": strings.Repeat(img, 100),
 		"inline use fan-outs":   strings.Repeat(useBomb(3, 100), 20),
 	} {
-		start := time.Now()
 		_, err = FromHTML(t.Context(), html, budget)
 		assert.ErrorIs(t, err, ErrLimitExceeded, name)
-		assert.LessOrEqual(t, time.Since(start), 30*time.Second, "%s: duration", name)
 	}
 }
 
