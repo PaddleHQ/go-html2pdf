@@ -108,7 +108,7 @@ func TestFlexWrapAndAlign(t *testing.T) {
 	assert.InDelta(t, 80, rs[1].Y, 0.01, "align: end y")
 	assert.InDelta(t, 0, rs[2].Y, 0.01, "align: stretch y")
 	assert.InDelta(t, 100, rs[2].H, 0.01, "align: stretch h")
-	// legacy box-align and centring in a definite-height container
+	// legacy box-align and centering in a definite-height container
 	r = run(t, reset+`<div style="display:-webkit-box;-webkit-box-align:center;height:100px"><div style="width:10px;height:20px;background:red"></div></div>`, 400, 0)
 	assert.InDelta(t, 40, rects(r, red)[0].Y, 0.01, "box-align center y")
 	assert.InDelta(t, 100, r.Height, 0.01, "container height")
