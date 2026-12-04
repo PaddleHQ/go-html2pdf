@@ -2,6 +2,7 @@ package svg
 
 import (
 	"bytes"
+	"fmt"
 	"image/png"
 	"math"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/css"
 	"github.com/PaddleHQ/go-html2pdf/internal/font"
@@ -277,4 +279,29 @@ func abs(v int) int {
 		return -v
 	}
 	return v
+}
+
+// Every <use> instance of a gradient-filled shape shares one shading: the
+// draw does not rebuild the shading's function per instance.
+func TestDrawGradientInstancesShareShadings(t *testing.T) {
+	fastestDraw := func(stops int) time.Duration {
+		var sb strings.Builder
+		sb.WriteString(`<linearGradient id="g">`)
+		for i := range stops {
+			fmt.Fprintf(&sb, `<stop offset="%g" stop-color="#%06x"/>`, float64(i)/float64(stops-1), i*997)
+		}
+		sb.WriteString(`</linearGradient>`)
+		im := mustParse(t, fanOut(sb.String(), `<rect id="a0" width="1" height="1" fill="url(#g)"/>`, 3))
+		d := time.Duration(1<<63 - 1)
+		for range 3 {
+			doc := pdf.New()
+			pg := doc.AddPage(100, 100)
+			start := time.Now()
+			im.Draw(doc, pg, 0, 0, 10, 10)
+			d = min(d, time.Since(start))
+		}
+		return d
+	}
+	few, many := fastestDraw(2), fastestDraw(200)
+	assert.Less(t, many, 3*few+50*time.Millisecond, "1,000 instances: %v with 200 stops, %v with 2", many, few)
 }
