@@ -25,8 +25,8 @@ func (refuseTransport) RoundTrip(*http.Request) (*http.Response, error) {
 // isolated returns the options that keep a fuzzed conversion away from the
 // disk and the network: an empty in-memory file system, no local file
 // access, a transport that refuses everything and a short timeout.
-func isolated() []PageOption {
-	return []PageOption{
+func isolated() []Option {
+	return []Option{
 		FileSystem(fstest.MapFS{}),
 		EnableLocalFileAccess(false),
 		HTTPTransport(refuseTransport{}),
@@ -61,9 +61,9 @@ func FuzzPageGeometry(f *testing.F) {
 	f.Add("A4", "10mm", "Portrait")
 	f.Add("", "5cm", "")
 	f.Fuzz(func(t *testing.T, size, length, orient string) {
-		d := New(PageSize(size), PageWidth(length), PageHeight(length), Orientation(orient),
-			Margins(length, length, length, length))
-		d.AddHTML("<p>x</p>", isolated()...)
+		d := New(append(isolated(), PageSize(size), PageWidth(length), PageHeight(length), Orientation(orient),
+			Margins(length, length, length, length))...)
+		d.AddHTML("<p>x</p>")
 		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 		defer cancel()
 		var sink strings.Builder
@@ -87,10 +87,10 @@ func FuzzSubstitute(f *testing.F) {
 			assert.Equal(t, s, out, "no placeholder in %q", s)
 		}
 		// The same text through the public API as header and footer text.
-		d := New()
-		d.AddHTML("<h1>T</h1><p>body</p>", append(isolated(),
+		d := New(isolated()...)
+		d.AddHTML("<h1>T</h1><p>body</p>",
 			HeaderLeft(s), HeaderCenter(s), HeaderRight(s), FooterLeft(s), FooterCenter(s), FooterRight(s),
-			Replace("x", s), Replace(s, "v"))...)
+			Replace("x", s), Replace(s, "v"))
 		_, err := d.Bytes()
 		require.NoError(t, err, "conversion failed")
 	})
