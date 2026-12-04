@@ -186,10 +186,10 @@ func computeStyle(parent *style, p props, vp viewport) *style {
 	r.families(&s.fontFamily)
 	r.fontWeight(&s.bold)
 	r.flag("font-style", &s.italic, isItalic)
-	r.keyword("text-anchor", textAnchors, &s.anchor)
-	r.keyword("dominant-baseline", baselines, &s.baseline)
-	r.keyword("alignment-baseline", baselines, &s.baseline)
-	r.letterSpacing(s.fontSize, &s.letterSpacing)
+	readKeyword(&r, "text-anchor", textAnchors, &s.anchor)
+	readKeyword(&r, "dominant-baseline", baselines, &s.baseline)
+	readKeyword(&r, "alignment-baseline", baselines, &s.baseline)
+	r.letterSpacing(s.lengths(), &s.letterSpacing)
 	r.flag("xml:space", &s.preserveSpace, isPreserve)
 	r.flag("white-space", &s.preserveSpace, isPreWhiteSpace)
 	r.flag("direction", &s.rtl, isRTL)
@@ -403,7 +403,7 @@ func (r *styleReader) fontWeight(dst *bool) {
 	}
 }
 
-func (r *styleReader) letterSpacing(em float64, dst *float64) {
+func (r *styleReader) letterSpacing(b lengthBase, dst *float64) {
 	v, ok := r.get("letter-spacing")
 	if !ok {
 		return
@@ -411,7 +411,7 @@ func (r *styleReader) letterSpacing(em float64, dst *float64) {
 	if v == "normal" {
 		*dst = 0
 	} else if l, ok := parseLength(v); ok && l.u != unitPercent {
-		*dst = l.resolve(0, em)
+		*dst = l.resolve(0, b)
 	}
 }
 
