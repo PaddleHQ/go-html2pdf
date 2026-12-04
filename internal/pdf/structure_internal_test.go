@@ -262,14 +262,14 @@ func TestUntaggedUnchanged(t *testing.T) {
 func TestSetTaggedAfterPages(t *testing.T) {
 	d := New()
 	d.AddPage(10, 10)
-	assert.ErrorIs(t, d.SetTagged(true), ErrTaggedAfterPages)
+	assert.ErrorIs(t, d.SetTagged(true), errTaggedAfterPages)
 	assert.False(t, d.Tagged(), "tagging turned on after a page")
 	assert.NoError(t, d.SetTagged(false), "unchanged setting")
 
 	d = New()
 	require.NoError(t, d.SetTagged(true))
 	d.AddPage(10, 10)
-	assert.ErrorIs(t, d.SetTagged(false), ErrTaggedAfterPages)
+	assert.ErrorIs(t, d.SetTagged(false), errTaggedAfterPages)
 	assert.True(t, d.Tagged(), "tagging turned off after a page")
 	assert.NoError(t, d.SetTagged(true), "unchanged setting")
 }
