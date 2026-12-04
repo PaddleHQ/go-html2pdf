@@ -1,7 +1,6 @@
 package layout
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -25,25 +24,3 @@ func TestTableRowspanGrowsLastRow(t *testing.T) {
 	assert.InDelta(t, 40, find(t, r, "b").Y, 0.01, "b y, want middle aligned in the grown row")
 	assert.InDelta(t, 80, find(t, r, "c").Y, 0.01, "c y")
 }
-
-func benchTable(b *testing.B, rows int) {
-	var sb strings.Builder
-	sb.WriteString(reset + "<table>")
-	for i := range rows {
-		if i%3 == 0 {
-			sb.WriteString(`<tr><td rowspan="3">x</td><td>y</td></tr>`)
-		} else {
-			sb.WriteString("<tr><td>a</td><td>b</td></tr>")
-		}
-	}
-	sb.WriteString("</table>")
-	html := sb.String()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		run(&testing.T{}, html, 600, 0)
-	}
-}
-
-func BenchmarkTable5k(b *testing.B)  { benchTable(b, 5000) }
-func BenchmarkTable20k(b *testing.B) { benchTable(b, 20000) }
-func BenchmarkTable40k(b *testing.B) { benchTable(b, 40000) }
