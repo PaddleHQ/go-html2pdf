@@ -11,7 +11,6 @@ import (
 	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 	"github.com/PaddleHQ/go-html2pdf/internal/css"
 	"github.com/PaddleHQ/go-html2pdf/internal/dom"
-	"github.com/PaddleHQ/go-html2pdf/internal/pdf"
 )
 
 var (
@@ -213,7 +212,7 @@ func rootStyle(st *style) *style {
 func privateCascade(root *dom.Node) *css.Cascade {
 	var cas *css.Cascade
 	for _, s := range root.FindAll("style") {
-		if t := strings.ToLower(strings.TrimSpace(s.Attrs["type"])); t != "" && t != "text/css" {
+		if t := strings.ToLower(strings.TrimSpace(s.Attr("type"))); t != "" && t != "text/css" {
 			continue
 		}
 		if cas == nil {
@@ -242,7 +241,7 @@ func newCompiler(root *dom.Node, o Options) *compiler {
 		visible:  true,
 		fontSize: initialFontSize, rootFontSize: initialFontSize,
 	}
-	p := props{n: dom.NewElement(tagSVG), css: o.Inherited}
+	p := props{n: dom.NewElement(tagSVG), css: &css.Computed{Decls: o.Inherited}}
 	p.vars, p.ownVars = inheritVars(o.Inherited, nil)
 	c.initial = computeStyle(base, p, viewport{})
 	return c
