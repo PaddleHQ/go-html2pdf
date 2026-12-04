@@ -111,7 +111,7 @@ func (h *hintList) box(prefix, suffix, value string) {
 
 // hintAttr returns the trimmed, lower-cased value of an attribute.
 func hintAttr(n *dom.Node, name string) string {
-	return ascii.ToLower(strings.TrimSpace(n.Attrs[name]))
+	return ascii.ToLower(strings.TrimSpace(n.Attr(name)))
 }
 
 // presentationalHints maps legacy HTML presentation attributes of n to
@@ -166,7 +166,7 @@ func (h *hintList) bodyMarginHints(n *dom.Node) {
 		{"topmargin", kwTop},
 		{"bottommargin", kwBottom},
 	} {
-		if v := dimAttr(n.Attrs[m.attr]); v != "" {
+		if v := dimAttr(n.Attr(m.attr)); v != "" {
 			h.add("margin-"+m.side, v)
 		}
 	}
@@ -174,15 +174,15 @@ func (h *hintList) bodyMarginHints(n *dom.Node) {
 
 // imgHints adds the border, hspace and vspace hints of an image.
 func (h *hintList) imgHints(n *dom.Node) {
-	if b, ok := intAttr(n.Attrs["border"]); ok {
+	if b, ok := intAttr(n.Attr("border")); ok {
 		h.box("border-", "-width", strconv.Itoa(b)+"px")
 		h.box("border-", "-style", "solid")
 	}
-	if v := dimAttr(n.Attrs["hspace"]); v != "" {
+	if v := dimAttr(n.Attr("hspace")); v != "" {
 		h.add("margin-left", v)
 		h.add("margin-right", v)
 	}
-	if v := dimAttr(n.Attrs["vspace"]); v != "" {
+	if v := dimAttr(n.Attr("vspace")); v != "" {
 		h.add("margin-top", v)
 		h.add("margin-bottom", v)
 	}
@@ -191,7 +191,7 @@ func (h *hintList) imgHints(n *dom.Node) {
 // listTypeHints adds the hint of a list or list item's type attribute.
 func (h *hintList) listTypeHints(n *dom.Node) {
 	// The type attribute is case-sensitive: "a" and "A" differ.
-	if t, ok := listTypes[strings.TrimSpace(n.Attrs["type"])]; ok {
+	if t, ok := listTypes[strings.TrimSpace(n.Attr("type"))]; ok {
 		h.add("list-style-type", t)
 	}
 }
@@ -213,7 +213,7 @@ func (h *hintList) sizeHints(n *dom.Node) {
 // dimHint adds the hint of n's width or height attribute. A cell ignores
 // one under 1, as in WebKit and HTML.
 func (h *hintList) dimHint(n *dom.Node, prop string) {
-	v := dimAttr(n.Attrs[prop])
+	v := dimAttr(n.Attr(prop))
 	if v == "" || (n.Tag == "td" || n.Tag == "th") && dimBelowOne(v) {
 		return
 	}
@@ -248,12 +248,12 @@ func (h *hintList) clearHints(v string) {
 func (h *hintList) colorHints(n *dom.Node) {
 	tag := n.Tag
 	if bgcolorTags.Has(tag) {
-		if v := colorAttr(n.Attrs["bgcolor"]); v != "" {
+		if v := colorAttr(n.Attr("bgcolor")); v != "" {
 			h.add("background-color", v)
 		}
 	}
 	if tag == "body" {
-		if v := colorAttr(n.Attrs["text"]); v != "" {
+		if v := colorAttr(n.Attr("text")); v != "" {
 			h.add(propColor, v)
 		}
 	}
@@ -350,13 +350,13 @@ func (h *hintList) cellHints(n *dom.Node) {
 
 // fontHints adds the color, face and size hints of a font element.
 func (h *hintList) fontHints(n *dom.Node) {
-	if v := colorAttr(n.Attrs["color"]); v != "" {
+	if v := colorAttr(n.Attr("color")); v != "" {
 		h.add(propColor, v)
 	}
-	if v := normValue(n.Attrs["face"], ""); v != "" {
+	if v := normValue(n.Attr("face"), ""); v != "" {
 		h.add("font-family", v)
 	}
-	if v := strings.TrimSpace(n.Attrs["size"]); v != "" {
+	if v := strings.TrimSpace(n.Attr("size")); v != "" {
 		size, err := strconv.Atoi(strings.TrimPrefix(v, "+"))
 		if err == nil {
 			if v[0] == '+' || v[0] == '-' {
