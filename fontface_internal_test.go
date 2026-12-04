@@ -2,6 +2,7 @@ package html2pdf
 
 import (
 	"io/fs"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -46,4 +47,21 @@ func TestAddFontFailsEarly(t *testing.T) {
 		_, berr := d.Bytes()
 		assert.EqualError(t, berr, err.Error())
 	}
+}
+
+// AddFont reads its file once: the conversion uses the faces it scanned and
+// does not parse the file again.
+func TestAddFontReadsOnce(t *testing.T) {
+	data, err := os.ReadFile("internal/font/testdata/rich.woff2")
+	require.NoError(t, err)
+	path := filepath.Join(t.TempDir(), "rich.woff2")
+	require.NoError(t, os.WriteFile(path, data, 0o600))
+	d := New()
+	d.newFonts = font.NewEmptyCollection
+	d.AddFont(path)
+	require.NoError(t, d.Err())
+	require.NoError(t, os.WriteFile(path, []byte("not a font"), 0o600))
+	d.AddHTML(`<p>x</p>`)
+	_, err = d.Bytes()
+	assert.NoError(t, err)
 }
