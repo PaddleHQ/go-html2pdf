@@ -1,7 +1,6 @@
 package layout
 
 import (
-	"math"
 	"slices"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/css"
@@ -206,7 +205,7 @@ func (c *ctx) usedWidth(b *Box, cw, stretch float64) float64 {
 	case stretch >= 0:
 		w = stretch
 	}
-	return math.Max(clampWidth(st, cw, hx, w), 0)
+	return max(clampWidth(st, cw, hx, w), 0)
 }
 
 // clampWidth applies max-width and min-width to the content width w of a
