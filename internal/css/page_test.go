@@ -64,7 +64,7 @@ func TestPageRules(t *testing.T) {
 			c := css.NewCascade()
 			c.Add(css.Parse(tt.css+` p { color: red }`, css.Options{Media: tt.media}), css.OriginAuthor)
 			assert.Equal(t, tt.want, c.Page(tt.pseudos...), "Page(%q)", tt.pseudos)
-			assert.Equal(t, "red", c.Compute(findID(t, dom.Parse(`<p id=t>`), "t"))["color"], "rule after @page")
+			assert.Equal(t, "red", c.Compute(findID(t, dom.Parse(`<p id=t>`), "t")).Decls["color"], "rule after @page")
 		})
 	}
 	// a user sheet's normal declarations lose to the author's
