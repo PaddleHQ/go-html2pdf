@@ -35,7 +35,7 @@ func TestErrorText(t *testing.T) {
 			"page size", errOf3(pageGeometry(&globalOptions{PageSize: "A11"})), errUnknownPageSize,
 			`html2pdf: invalid option PageSize: unknown page size "A11"`,
 		},
-		{"margins", bytesErr(docWith(Margins("150mm", "0", "150mm", "0"))), errNoContentArea, "html2pdf: margins leave no room for content"},
+		{"margins", bytesErr(docWith(Margins("150mm", "0", "150mm", "0"))), errNoContentArea, "html2pdf: invalid option: margins leave no room for content"},
 		{
 			"orientation", errOf3(pageGeometry(&globalOptions{Orientation: "sideways"})), errUnknownOrientation,
 			`html2pdf: invalid option Orientation: unknown orientation "sideways"`,
@@ -55,7 +55,7 @@ func TestErrorText(t *testing.T) {
 	} {
 		assert.EqualError(t, c.err, c.text, c.name)
 		assert.ErrorIs(t, c.err, c.sentinel, c.name)
-		if c.name != "length" && c.name != "unit" {
+		if strings.Contains(c.text, "invalid option") {
 			assert.ErrorIs(t, c.err, ErrInvalidOption, c.name)
 		}
 	}
