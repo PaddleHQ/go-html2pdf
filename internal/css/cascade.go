@@ -3,6 +3,7 @@ package css
 import (
 	"cmp"
 	"slices"
+	"strings"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 	"github.com/PaddleHQ/go-html2pdf/internal/dom"
@@ -137,16 +138,11 @@ func (ix *ruleIndex) appendClassMatches(out []*entry, class string, m *matchCtx,
 	if len(class) > manyClassBytes {
 		tested = map[string]bool{}
 	}
-	for i := 0; i < len(class); {
-		for i < len(class) && ascii.IsSpace(class[i]) {
-			i++
-		}
-		start := i
-		for i < len(class) && !ascii.IsSpace(class[i]) {
-			i++
-		}
-		name := class[start:i]
-		if name == "" || ix.byClass[name] == nil || repeatedClass(tested, class[:start], name) {
+	off := 0
+	for name := range ascii.Fields(class) {
+		start := off + strings.Index(class[off:], name)
+		off = start + len(name)
+		if ix.byClass[name] == nil || repeatedClass(tested, class[:start], name) {
 			continue
 		}
 		out = appendMatches(out, ix.byClass[name], m, n, anc)
@@ -163,18 +159,10 @@ func repeatedClass(tested map[string]bool, before, name string) bool {
 		tested[name] = true
 		return seen
 	}
-	for before != "" {
-		j := 0
-		for j < len(before) && !ascii.IsSpace(before[j]) {
-			j++
-		}
-		if before[:j] == name {
+	for w := range ascii.Fields(before) {
+		if w == name {
 			return true
 		}
-		for j < len(before) && ascii.IsSpace(before[j]) {
-			j++
-		}
-		before = before[j:]
 	}
 	return false
 }
@@ -227,7 +215,9 @@ func (c *Cascade) ancestorBits(n *dom.Node) uint64 {
 		if id := p.Attrs["id"]; id != "" {
 			bits |= keyBit('#', id)
 		}
-		eachClass(p.Attrs["class"], func(cl string) { bits |= keyBit('.', cl) })
+		for cl := range ascii.Fields(p.Attr("class")) {
+			bits |= keyBit('.', cl)
+		}
 		c.bits[p] = bits
 	}
 	return bits
@@ -241,23 +231,6 @@ func NewCascade() *Cascade {
 		ix.sets, ix.sibs = sets, sibs
 	}
 	return c
-}
-
-// eachClass calls f with each class name of a class attribute, split on
-// HTML white space as dom.Node.HasClass does.
-func eachClass(class string, f func(string)) {
-	for i := 0; i < len(class); {
-		for i < len(class) && ascii.IsSpace(class[i]) {
-			i++
-		}
-		start := i
-		for i < len(class) && !ascii.IsSpace(class[i]) {
-			i++
-		}
-		if i > start {
-			f(class[start:i])
-		}
-	}
 }
 
 // manyClassBytes is the length of class attribute above which class
@@ -279,7 +252,9 @@ func (cs *classSets) of(n *dom.Node) map[string]struct{} {
 			cs.m = map[*dom.Node]map[string]struct{}{}
 		}
 		set = map[string]struct{}{}
-		eachClass(n.Attrs["class"], func(cl string) { set[cl] = struct{}{} })
+		for cl := range ascii.Fields(n.Attr("class")) {
+			set[cl] = struct{}{}
+		}
 		cs.m[n] = set
 	}
 	return set
