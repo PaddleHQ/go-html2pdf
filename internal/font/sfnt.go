@@ -533,6 +533,7 @@ type ttFont struct {
 	cmapFormat int
 	symbol     bool
 	longLoca   bool
+	dir        tableDir   // for reading the tables loadTT leaves unread
 	gids       glyphCache // resolved GlyphID results, see Face.GlyphID
 
 	metrics
@@ -548,6 +549,7 @@ func loadTT(r io.ReaderAt, off uint32) (*ttFont, error) {
 		return nil, err
 	}
 
+	t.dir = dir
 	t.longLoca = head.locFormat != 0
 	t.setLineMetrics(hhea, parseOS2(dir.read(r, tagOS2)))
 	t.setPost(dir.read(r, tagPost))
