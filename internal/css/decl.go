@@ -130,11 +130,13 @@ func splitImportant(v string) (value string, important bool) {
 	return v, false
 }
 
-// parseDecls parses a declaration block into normalised longhands.
-func parseDecls(block, base string) []Declaration {
+// ParseDeclarations parses a declaration block, such as a style attribute,
+// into normalized, shorthand-expanded longhands. url() values are resolved
+// against baseURL.
+func ParseDeclarations(block, baseURL string) []Declaration {
 	var out []Declaration
 	for _, d := range splitDecls(block) {
-		v := normValue(d.value, base)
+		v := normValue(d.value, baseURL)
 		if IsCustomProp(d.name) {
 			out = append(out, Declaration{d.name, v, d.important})
 			continue
@@ -145,12 +147,6 @@ func parseDecls(block, base string) []Declaration {
 		out = expand(out, unprefix(d.name), v, d.important)
 	}
 	return out
-}
-
-// ParseInline parses the contents of a style attribute into
-// shorthand-expanded declarations.
-func ParseInline(style string, baseURL string) []Declaration {
-	return parseDecls(style, baseURL)
 }
 
 // unprefixable lists properties whose -webkit- prefixed form behaves like
