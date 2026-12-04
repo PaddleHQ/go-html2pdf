@@ -348,6 +348,9 @@ func TestHelpListsEveryFlag(t *testing.T) {
 		assert.Contains(t, h, name, "help does not mention %s", name)
 		_ = f
 	}
+	for _, side := range []string{"bottom", "left", "right", "top"} {
+		assert.Contains(t, h, "Set the page "+side+" margin (default 10mm)", "help for --margin-%s", side)
+	}
 	for _, want := range []string{"html2pdf Extensions", "--timeout", "--block-private-networks", "--max-resource-size", "TOC Options", "Headers And Footer Options"} {
 		assert.Contains(t, h, want, "help does not contain %q", want)
 	}
