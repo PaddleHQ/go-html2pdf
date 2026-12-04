@@ -69,6 +69,42 @@ func TestCFFEmbedding(t *testing.T) {
 	}
 }
 
+// TestCFFPoppler renders CFF subsets with pdftoppm, which hands them to
+// FreeType: FreeType rejects a CFF that ends in a Subrs INDEX with no data,
+// as a subset whose last font dict calls none of its local subroutines did.
+func TestCFFPoppler(t *testing.T) {
+	pdftoppm, err := exec.LookPath("pdftoppm")
+	if err != nil {
+		t.Skip("pdftoppm not available")
+	}
+	sys := font.NewCollection()
+	for _, c := range []struct{ family, text string }{
+		{"Synth CFF", "ABD"},
+		{"Synth CID", "ABD"},
+		{"STIXGeneral", "B"},
+		{"STIXGeneral", "1"},
+		{"Hiragino Sans GB", "A"},
+	} {
+		f := sys.Match([]string{c.family}, 400, false)
+		switch c.family {
+		case "Synth CFF":
+			f = cffFixture(t, "synth-cff.otf", c.family)
+		case "Synth CID":
+			f = cffFixture(t, "synth-cid.otf", c.family)
+		}
+		if !strings.EqualFold(f.Family(), c.family) || f.Outlines() != font.OutlineCFF {
+			continue
+		}
+		d := New()
+		d.AddPage(100, 50).DrawText(f, 24, 10, 30, c.text, 0, 0)
+		path := filepath.Join(t.TempDir(), "cff.pdf")
+		require.NoError(t, os.WriteFile(path, render(t, d), 0o644))
+		out, err := exec.CommandContext(t.Context(), pdftoppm, "-r", "20", "-png", path, filepath.Join(t.TempDir(), "page")).CombinedOutput()
+		require.NoError(t, err, "pdftoppm: %s", out)
+		assert.NotContains(t, string(out), "Couldn't create a font", "%s %q", c.family, c.text)
+	}
+}
+
 // TestCFFPDFKit embeds CFF fonts (the synthetic ones, and installed Latin and
 // CJK CFF fonts when present) and checks that PDFKit opens the document and
 // extracts the text. With HTML2PDF_CFF_OUT set, the PDF is also written
