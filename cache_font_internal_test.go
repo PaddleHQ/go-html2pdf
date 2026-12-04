@@ -166,3 +166,31 @@ func TestCacheFontsConcurrent(t *testing.T) {
 	wg.Wait()
 	assert.Equal(t, int32(3), hits.Load(), "font requests from 8 concurrent conversions")
 }
+
+// PreloadFont rejects a relative URL or data that is not a font when it is
+// given, as an invalid option.
+func TestPreloadFontInvalid(t *testing.T) {
+	woff2 := richWOFF2(t)
+	for _, c := range []struct {
+		name, url string
+		data      []byte
+		err       error
+		text      string
+	}{
+		{"relative", "fonts/a.woff2", woff2, errRelativeURL, `html2pdf: invalid option PreloadFont: not an absolute URL "fonts/a.woff2"`},
+		{
+			"not a font", "https://example.com/a.woff2", []byte("<html>"), errNotFont,
+			"html2pdf: invalid option PreloadFont: data is not a TrueType, OpenType, WOFF or WOFF2 font for https://example.com/a.woff2",
+		},
+	} {
+		d := New()
+		d.AddHTML("<p>x</p>", PreloadFont(c.url, c.data))
+		err := d.Err()
+		require.ErrorIs(t, err, ErrInvalidOption, c.name)
+		require.ErrorIs(t, err, c.err, c.name)
+		assert.EqualError(t, err, c.text, c.name)
+	}
+	d := New()
+	d.AddHTML("<p>x</p>", PreloadFont("https://example.com/a.woff2", woff2))
+	assert.NoError(t, d.Err())
+}
