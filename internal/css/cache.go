@@ -1,9 +1,6 @@
 package css
 
-import (
-	"encoding/binary"
-	"sync"
-)
+import "encoding/binary"
 
 // maxCachedResults bounds the number of distinct cascade results a Cascade
 // remembers. Typical documents have a few hundred; a document with a unique
@@ -33,10 +30,9 @@ const (
 // and resolved per element by the layout package.
 //
 // The cached maps are shared between callers and must be treated as
-// read-only. It is safe for concurrent use.
+// read-only.
 type resultCache struct {
-	mu sync.Mutex
-	m  map[string]map[string]string
+	m map[string]map[string]string
 }
 
 // resultKey encodes the inputs listed on resultCache into buf.
@@ -63,25 +59,19 @@ func resultKey(buf []byte, kind byte, ms []*entry, hints []Declaration, style st
 }
 
 func (rc *resultCache) get(key []byte) (map[string]string, bool) {
-	rc.mu.Lock()
 	m, ok := rc.m[string(key)]
-	rc.mu.Unlock()
 	return m, ok
 }
 
 func (rc *resultCache) put(key []byte, m map[string]string) {
-	rc.mu.Lock()
 	if rc.m == nil {
 		rc.m = map[string]map[string]string{}
 	}
 	if len(rc.m) < maxCachedResults {
 		rc.m[string(key)] = m
 	}
-	rc.mu.Unlock()
 }
 
 func (rc *resultCache) reset() {
-	rc.mu.Lock()
 	rc.m = nil
-	rc.mu.Unlock()
 }
