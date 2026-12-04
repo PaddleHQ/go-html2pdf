@@ -3,12 +3,14 @@ package layout
 import (
 	"testing"
 
+	"github.com/PaddleHQ/go-html2pdf/internal/css"
+
 	"github.com/stretchr/testify/assert"
 )
 
 var (
-	red  = Color{1, 0, 0, 1}
-	blue = Color{0, 0, 1, 1}
+	red  = Color{R: 1, A: 1}
+	blue = Color{B: 1, A: 1}
 )
 
 func TestValues(t *testing.T) {
@@ -17,7 +19,7 @@ func TestValues(t *testing.T) {
 		"hsl(240, 100%, 50%)": blue, "transparent": {},
 	}
 	for in, want := range colors {
-		got, ok := ParseColor(in)
+		got, ok := css.ParseColor(in)
 		if assert.True(t, ok, "ParseColor(%q)", in) {
 			assert.InDelta(t, want.R, got.R, 0.01, "ParseColor(%q) R", in)
 			assert.InDelta(t, want.G, got.G, 0.01, "ParseColor(%q) G", in)
@@ -25,8 +27,10 @@ func TestValues(t *testing.T) {
 			assert.InDelta(t, want.A, got.A, 0.01, "ParseColor(%q) A", in)
 		}
 	}
-	_, ok := ParseColor("nonsense")
-	assert.False(t, ok, "ParseColor accepted nonsense")
+	for _, in := range []string{"nonsense", "rgb(nan, 0, 0)", "hsl(inf, 100%, 50%)", "rgb(1, 2, 3, 4, 5)"} {
+		_, ok := css.ParseColor(in)
+		assert.False(t, ok, "ParseColor(%q)", in)
+	}
 	lc := lenCtx{em: 10, rem: 16, vw: 200, vh: 100}
 	lengths := map[string]Length{
 		"12px": {V: 12}, "2em": {V: 20}, "1rem": {V: 16}, "50%": {V: 50, U: UPct},
