@@ -2,7 +2,9 @@ package html2pdf
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
+	"strconv"
 )
 
 // Configuration uses functional options that mirror wkhtmltopdf's command
@@ -68,8 +70,8 @@ type pageOptions struct {
 	Encoding                string
 	NoImages                bool
 	KeepRelativeLinks       bool
-	LoadErrorHandling       string
-	LoadMediaErrorHandling  string
+	LoadErrorHandling       ErrorHandling
+	LoadMediaErrorHandling  ErrorHandling
 	EnableLocalFileAccess   bool
 	MinimumFontSize         int
 	HTTPPassword            string
@@ -222,14 +224,53 @@ func NoImages(v bool) PageOption { return func(p *pageOptions) { p.NoImages = v 
 // relative.
 func KeepRelativeLinks(v bool) PageOption { return func(p *pageOptions) { p.KeepRelativeLinks = v } }
 
-// LoadErrorHandling (--load-error-handling) is abort, ignore or skip
-// (default abort).
-func LoadErrorHandling(h string) PageOption { return func(p *pageOptions) { p.LoadErrorHandling = h } }
+// ErrorHandling is what a conversion does when a document or resource fails
+// to load: wkhtmltopdf's abort, ignore and skip. The zero value is the
+// default of the option it is given to.
+type ErrorHandling uint8
 
-// LoadMediaErrorHandling (--load-media-error-handling) is abort, ignore or
-// skip (default ignore).
-func LoadMediaErrorHandling(h string) PageOption {
-	return func(p *pageOptions) { p.LoadMediaErrorHandling = h }
+// The ErrorHandling values.
+const (
+	// LoadAbort stops the conversion with the load's error.
+	LoadAbort ErrorHandling = iota + 1
+	// LoadIgnore logs a warning and carries on, with an empty document or
+	// without the resource.
+	LoadIgnore
+	// LoadSkip logs a warning and leaves the object out of the PDF; for a
+	// resource it is the same as LoadIgnore.
+	LoadSkip
+)
+
+var errorHandlingNames = [...]string{"", "abort", "ignore", "skip"}
+
+// String returns the wkhtmltopdf name of h: abort, ignore or skip ("" for
+// the zero value).
+func (h ErrorHandling) String() string {
+	if int(h) < len(errorHandlingNames) {
+		return errorHandlingNames[h]
+	}
+	return "ErrorHandling(" + strconv.Itoa(int(h)) + ")"
+}
+
+func checkErrorHandling(h ErrorHandling) error {
+	if h > LoadSkip {
+		return fmt.Errorf("%w %d", errUnknownErrorHandler, h)
+	}
+	return nil
+}
+
+// LoadErrorHandling (--load-error-handling) says what to do when a page or
+// cover fails to load (default LoadAbort).
+func LoadErrorHandling(h ErrorHandling) PageOption {
+	err := checkErrorHandling(h)
+	return func(p *pageOptions) { p.LoadErrorHandling = h; p.fail("LoadErrorHandling", err) }
+}
+
+// LoadMediaErrorHandling (--load-media-error-handling) says what to do when
+// an image fails to load (default LoadIgnore).
+func LoadMediaErrorHandling(h ErrorHandling) PageOption {
+	err := checkErrorHandling(h)
+	return func(p *pageOptions) { p.LoadMediaErrorHandling = h; p.fail("LoadMediaErrorHandling", err) }
 }
 
 // EnableLocalFileAccess (--enable-local-file-access) allows local documents

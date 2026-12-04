@@ -34,10 +34,9 @@ import (
 // Errors of invalid documents and options. Their text is part of the
 // behavior callers see; the variables only let them be wrapped.
 var (
-	errNoObjects           = errors.New("html2pdf: document has no objects")
-	errNothingLoaded       = errors.New("html2pdf: no document could be loaded")
-	errNoContentArea       = errors.New("html2pdf: margins leave no room for content")
-	errUnknownErrorHandler = errors.New("html2pdf: unknown error handler")
+	errNoObjects     = errors.New("html2pdf: document has no objects")
+	errNothingLoaded = errors.New("html2pdf: no document could be loaded")
+	errNoContentArea = errors.New("html2pdf: margins leave no room for content")
 )
 
 type objectKind uint8
@@ -264,32 +263,10 @@ func (r *run) layoutAll() error {
 	return nil
 }
 
-// The values of LoadErrorHandling and LoadMediaErrorHandling.
-const (
-	handleAbort  = "abort"
-	handleIgnore = "ignore"
-	handleSkip   = "skip"
-)
-
-func errorHandling(s, def string) (string, error) {
-	switch v := strings.ToLower(or(s, def)); v {
-	case handleAbort, handleIgnore, handleSkip:
-		return v, nil
-	}
-	return "", fmt.Errorf("%w %q (want abort, ignore or skip)", errUnknownErrorHandler, s)
-}
-
 // load fetches and parses the document of a page or cover object. It
 // returns false when the object is to be skipped.
 func (r *run) load(st *objState) (bool, error) {
 	o := st.o
-	handling, err := errorHandling(o.opts.LoadErrorHandling, handleAbort)
-	if err != nil {
-		return false, err
-	}
-	if _, err := errorHandling(o.opts.LoadMediaErrorHandling, handleIgnore); err != nil {
-		return false, err
-	}
 	var src string
 	if o.hasHTML {
 		st.ld.local = true
@@ -297,7 +274,8 @@ func (r *run) load(st *objState) (bool, error) {
 		src = o.html
 	} else {
 		var ok bool
-		if src, ok, err = r.fetchDocument(st, handling); !ok {
+		var err error
+		if src, ok, err = r.fetchDocument(st, or(o.opts.LoadErrorHandling, LoadAbort)); !ok {
 			return false, err
 		}
 	}
@@ -330,7 +308,7 @@ func (st *objState) setHTMLBase() {
 // URL or file name and returns its source. A load error aborts the
 // conversion, skips the object (ok is false) or is ignored, as handling
 // says.
-func (r *run) fetchDocument(st *objState, handling string) (src string, ok bool, err error) {
+func (r *run) fetchDocument(st *objState, handling ErrorHandling) (src string, ok bool, err error) {
 	o := st.o
 	st.url = inputURL(o.input)
 	st.ld.local = strings.HasPrefix(st.url, "file:")
@@ -338,13 +316,14 @@ func (r *run) fetchDocument(st *objState, handling string) (src string, ok bool,
 	res := st.ld.fetch(st.url, true)
 	if res.err != nil {
 		switch handling {
-		case handleAbort:
+		case LoadAbort:
 			return "", false, fmt.Errorf("html2pdf: failed to load %s: %w", o.input, res.err)
-		case handleSkip:
+		case LoadSkip:
 			r.log.WarnContext(r.ctx, "skipping document that failed to load", failure(o.input, res.err)...)
 			return "", false, nil
+		case LoadIgnore:
+			r.log.WarnContext(r.ctx, "failed to load document", failure(o.input, res.err)...)
 		}
-		r.log.WarnContext(r.ctx, "failed to load document", failure(o.input, res.err)...)
 	}
 	if res.url != "" && res.url != "data:" {
 		st.url = res.url
@@ -612,7 +591,7 @@ func (r *run) imageSize(ld *loader, o *pageOptions) func(string) (int, int, bool
 		if len(short) > 80 { // long data: URLs
 			short = strings.ToValidUTF8(short[:80], "") + "…"
 		}
-		if h, _ := errorHandling(o.LoadMediaErrorHandling, handleIgnore); h == handleAbort && r.mediaErr == nil {
+		if or(o.LoadMediaErrorHandling, LoadIgnore) == LoadAbort && r.mediaErr == nil {
 			r.mediaErr = fmt.Errorf("html2pdf: failed to load %s: %w", short, res.err)
 		}
 		r.log.WarnContext(r.ctx, "failed to load resource", failure(short, res.err)...)

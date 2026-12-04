@@ -23,11 +23,12 @@ const landscape = "landscape"
 var ErrInvalidOption = errors.New("html2pdf: invalid option")
 
 var (
-	errInvalidLength      = errors.New("invalid length")
-	errUnknownUnit        = errors.New("unknown unit in")
-	errUnknownPageSize    = errors.New("unknown page size")
-	errUnknownOrientation = errors.New("unknown orientation")
-	errInvalidPageSize    = errors.New("invalid page size")
+	errInvalidLength       = errors.New("invalid length")
+	errUnknownUnit         = errors.New("unknown unit in")
+	errUnknownPageSize     = errors.New("unknown page size")
+	errUnknownOrientation  = errors.New("unknown orientation")
+	errInvalidPageSize     = errors.New("invalid page size")
+	errUnknownErrorHandler = errors.New("unknown error handling")
 )
 
 // optionError reports the invalid value of the option name.
