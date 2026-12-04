@@ -29,6 +29,8 @@ var (
 	errUnknownOrientation  = errors.New("unknown orientation")
 	errInvalidPageSize     = errors.New("invalid page size")
 	errUnknownErrorHandler = errors.New("unknown error handling")
+	errOutOfRange          = errors.New("out of range")
+	errUnknownEncoding     = errors.New("unknown encoding")
 )
 
 // optionError reports the invalid value of the option name.
