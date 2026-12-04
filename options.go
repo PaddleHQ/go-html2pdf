@@ -766,17 +766,10 @@ func LayoutMediaQueries(v bool) PageOption { return func(p *pageOptions) { p.Lay
 // are fetched. They have no wkhtmltopdf equivalent.
 
 // Timeout limits the time taken by each HTTP request, from connecting to
-// reading the whole response body (default 30s). Zero or a negative
-// duration disables the limit, leaving only the context passed to
-// WriteContext. Local files are not affected.
-func Timeout(d time.Duration) PageOption {
-	return func(p *pageOptions) {
-		if d <= 0 {
-			d = -1
-		}
-		p.Timeout = d
-	}
-}
+// reading the whole response body (default 30s). Zero restores the default,
+// as with the Max options; a negative duration disables the limit, leaving
+// only the context passed to WriteContext. Local files are not affected.
+func Timeout(d time.Duration) PageOption { return func(p *pageOptions) { p.Timeout = d } }
 
 // FileSystem reads local documents and resources from fsys instead of the
 // operating system's file system. Bare paths given to AddPage, AddCover,
