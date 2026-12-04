@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
+	"github.com/PaddleHQ/go-html2pdf/internal/css"
 	"github.com/PaddleHQ/go-html2pdf/internal/dom"
 )
 
@@ -176,13 +177,13 @@ func anchorOf(n *dom.Node) string {
 
 // applyDir applies the element's dir attribute, unless its style sets
 // direction.
-func applyDir(b *Box, decl map[string]string) {
+func applyDir(b *Box, decl *css.Computed) {
 	st := b.St
-	dir := strings.ToLower(b.Node.Attr("dir"))
+	dir := ascii.ToLower(b.Node.Attr("dir"))
 	if dir != kwRTL && dir != "ltr" {
 		return
 	}
-	if _, own := decl["direction"]; !own {
+	if _, own := decl.Decls["direction"]; !own {
 		st.RTL = dir == kwRTL
 	}
 	b.Dir = -1
@@ -193,15 +194,15 @@ func applyDir(b *Box, decl map[string]string) {
 
 // mirrorIndent moves the left indent the UA sheet gives lists and quotes
 // to the right in right-to-left text.
-func mirrorIndent(st *Style, tag string, decl map[string]string) {
+func mirrorIndent(st *Style, tag string, decl *css.Computed) {
 	switch tag {
 	case "ul", "ol", "menu", "dir", "dd", "blockquote", "figure":
 	default:
 		return
 	}
 	for _, prop := range [2]string{"padding", "margin"} {
-		l, lok := decl[prop+"-left"]
-		_, rok := decl[prop+"-right"]
+		l, lok := decl.Decls[prop+"-left"]
+		_, rok := decl.Decls[prop+"-right"]
 		if !lok || l != "40px" || rok {
 			continue
 		}
