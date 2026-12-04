@@ -419,7 +419,11 @@ func DumpOutline(path string) GlobalOption { return func(g *globalOptions) { g.D
 func NoOutline(v bool) GlobalOption { return func(g *globalOptions) { g.NoOutline = v } }
 
 // OutlineDepth (--outline-depth) sets the depth of the outline (default 4).
-func OutlineDepth(n int) GlobalOption { return func(g *globalOptions) { g.OutlineDepth = n } }
+// Zero restores the default.
+func OutlineDepth(n int) GlobalOption {
+	err := checkNotNegative(float64(n))
+	return func(g *globalOptions) { g.OutlineDepth = n; g.fail("OutlineDepth", err) }
+}
 
 // ---------------------------------------------------------------------------
 // Page options
