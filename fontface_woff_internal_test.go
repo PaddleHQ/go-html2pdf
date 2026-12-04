@@ -2,8 +2,11 @@ package html2pdf
 
 import (
 	"encoding/base64"
+	"log/slog"
 	"os"
 	"testing"
+
+	"github.com/PaddleHQ/go-html2pdf/internal/font"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -36,4 +39,22 @@ func TestFontFaceWOFF(t *testing.T) {
 		assert.Contains(t, string(pdf), "/FontFile2", "%s: font not embedded in the PDF", c.format)
 		assert.Contains(t, string(pdf), "Rich-Regular", "%s: font not embedded in the PDF", c.format)
 	}
+}
+
+// A source that gives no font is logged with its URL and the reason, and the
+// next source is used.
+func TestFontFaceFailedSource(t *testing.T) {
+	var h recorder
+	d := New(Logger(slog.New(&h)))
+	d.newFonts = font.NewEmptyCollection
+	bad := "data:font/ttf;base64,AAAA"
+	d.AddHTML(`<style>@font-face { font-family: Lato; src: url(` + bad + `), url(` + subsetDataURL(t, "synth-latin.woff2") + `) }
+		p { font-family: Lato }</style><p>Tax</p>`)
+	it := textItem(t, render(t, d).objs[0], "Tax")
+	assert.Equal(t, "SynthLatin-Regular", it.Face.PostScriptName())
+	assert.Equal(t, []string{bad}, h.attrs("failed to load web font", logURL))
+	level, attrs, ok := h.find("failed to load web font")
+	require.True(t, ok, "no warning")
+	assert.Equal(t, slog.LevelWarn, level)
+	assert.NotEmpty(t, attrs[logError])
 }
