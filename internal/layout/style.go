@@ -192,7 +192,7 @@ func (c *ctx) computeStyleKeyed(decl *css.Computed, p *Style, pv *varEnv) (s *St
 	}
 	sc := styleComputer{
 		c: c, decl: decl, p: p, s: s, env: env,
-		lc: lenCtx{em: p.FontSize, rem: c.remSize, vw: c.cfg.Width, vh: c.cfg.ViewportHeight},
+		lc: lenCtx{em: p.FontSize, rem: c.remSize, vw: c.cfg.Width, vh: c.cfg.ViewportHeight, strict: c.strict},
 	}
 	sc.wideKeywords()
 	sc.fontSize()
