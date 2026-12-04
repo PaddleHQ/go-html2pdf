@@ -14,8 +14,7 @@ import (
 )
 
 func newTestDoc() *Document {
-	d := New()
-	d.now = func() time.Time { return time.Date(2024, 3, 9, 15, 4, 0, 0, time.UTC) }
+	d := New(Now(time.Date(2024, 3, 9, 15, 4, 0, 0, time.UTC)))
 	d.AddHTML("<h1>Hello</h1><p>world</p>")
 	return d
 }
@@ -41,7 +40,7 @@ func TestWriteFile(t *testing.T) {
 	require.NoError(t, newTestDoc().WriteFile(path))
 	got, err := os.ReadFile(path)
 	require.NoError(t, err)
-	assert.True(t, volatilePDF.ReplaceAllString(string(got), "") == volatilePDF.ReplaceAllString(string(want), ""), "WriteFile output differs from Bytes")
+	assert.Equal(t, want, got, "WriteFile output differs from Bytes")
 	onlyFile(t, dir)
 
 	// The mode is that of os.WriteFile(…, 0o644), umask included.
