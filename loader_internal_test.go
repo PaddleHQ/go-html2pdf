@@ -1,12 +1,14 @@
 package html2pdf
 
 import (
+	"encoding/base64"
 	"io/fs"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -136,6 +138,7 @@ func TestHTTPBasicAuth(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		u, p, ok := r.BasicAuth()
 		if !ok || u != "me" || p != "secret" {
+			w.Header().Set("WWW-Authenticate", `Basic realm="x"`)
 			w.WriteHeader(http.StatusUnauthorized)
 		}
 	}))
@@ -145,4 +148,42 @@ func TestHTTPBasicAuth(t *testing.T) {
 	l, err := newLoader(t.Context(), &d.objects[0].opts, nil)
 	require.NoError(t, err)
 	assert.NoError(t, l.fetch(srv.URL, true).err)
+}
+
+// The basic-auth credentials go only to the page's host, and only after it
+// asks for them.
+func TestHTTPBasicAuthOnlyOnChallenge(t *testing.T) {
+	var mu sync.Mutex
+	var third []string
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		third = append(third, r.Header.Get("Authorization"))
+		mu.Unlock()
+		w.Header().Set("WWW-Authenticate", `Basic realm="x"`)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer other.Close()
+	var first []string
+	page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		first = append(first, r.Header.Get("Authorization"))
+		mu.Unlock()
+		if _, _, ok := r.BasicAuth(); !ok {
+			w.Header().Set("WWW-Authenticate", `Basic realm="x"`)
+			w.WriteHeader(http.StatusUnauthorized)
+		}
+	}))
+	defer page.Close()
+	d := New()
+	d.AddPage(page.URL, HTTPUsername("me"), HTTPPassword("secret"))
+	l, err := newLoader(t.Context(), &d.objects[0].opts, nil)
+	require.NoError(t, err)
+	require.NoError(t, l.fetch(page.URL, true).err)
+	require.NoError(t, l.fetch(page.URL+"/img.png", false).err)
+	var he *HTTPError
+	require.ErrorAs(t, l.fetch(other.URL+"/steal.png", false).err, &he)
+	assert.Equal(t, http.StatusUnauthorized, he.StatusCode)
+	auth := "Basic " + base64.StdEncoding.EncodeToString([]byte("me:secret"))
+	assert.Equal(t, []string{"", auth, auth}, first, "the page asks once, then gets the credentials")
+	assert.Equal(t, []string{""}, third, "another host never gets them, even when it asks")
 }

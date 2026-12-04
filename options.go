@@ -154,6 +154,10 @@ func EnableLocalFileAccess(v bool) PageOption {
 }
 
 // HTTPUsername (--username) sets the username of HTTP basic authentication.
+// The credentials are never sent unasked: they answer a 401 Basic challenge
+// from the host and port of the object's own page (the first document it
+// loads), and then go with every later request to that host. Other hosts
+// the document references never receive them.
 func HTTPUsername(u string) PageOption { return func(p *pageOptions) { p.HTTPUsername = u } }
 
 // HTTPPassword (--password) sets the password of HTTP basic authentication.

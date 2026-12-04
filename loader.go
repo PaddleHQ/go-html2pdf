@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -68,6 +69,14 @@ type loader struct {
 
 	mu    sync.Mutex
 	cache map[string]*cacheEntry
+
+	// authHost is the host and port of the first main document fetched, the
+	// only one that may receive the basic-auth credentials; authSet says it
+	// is known. challenged records that the host has asked for them once, so
+	// later requests to it carry them, as a browser's auth cache does.
+	authHost   string
+	authSet    bool
+	challenged atomic.Bool
 }
 
 // cacheEntry is one URL's slot in the loader's cache. The goroutine that
@@ -454,6 +463,9 @@ func (l *loader) fetchUncached(rawURL string, main bool) *resource {
 	if err != nil {
 		return &resource{err: err}
 	}
+	if main {
+		l.notePage(u)
+	}
 	switch u.Scheme {
 	case schemeFile, "":
 		return l.fetchFile(u, rawURL, main)
@@ -481,13 +493,16 @@ func (l *loader) fetchFile(u *url.URL, rawURL string, main bool) *resource {
 
 // fetchHTTP makes the request for u.
 func (l *loader) fetchHTTP(u *url.URL, main bool) *resource {
-	req, failed := l.newRequest(u, main)
+	resp, failed := l.do(u, main, l.challenged.Load() && l.isAuthHost(u))
 	if failed != nil {
 		return failed
 	}
-	resp, err := l.client.Do(req)
-	if err != nil {
-		return &resource{err: err}
+	if l.answersChallenge(u, resp) {
+		closeQuietly(resp.Body)
+		l.challenged.Store(true)
+		if resp, failed = l.do(u, main, true); failed != nil {
+			return failed
+		}
 	}
 	defer closeQuietly(resp.Body)
 	data, err := io.ReadAll(resp.Body)
@@ -499,6 +514,63 @@ func (l *loader) fetchHTTP(u *url.URL, main bool) *resource {
 		r.err = &HTTPError{StatusCode: resp.StatusCode, URL: r.url}
 	}
 	return r
+}
+
+// do sends the request for u, with the basic-auth credentials when auth is
+// set, or returns the failed resource.
+func (l *loader) do(u *url.URL, main, auth bool) (*http.Response, *resource) {
+	req, failed := l.newRequest(u, main)
+	if failed != nil {
+		return nil, failed
+	}
+	if auth {
+		req.SetBasicAuth(l.opts.HTTPUsername, l.opts.HTTPPassword)
+	}
+	resp, err := l.client.Do(req)
+	if err != nil {
+		return nil, &resource{err: err}
+	}
+	return resp, nil
+}
+
+// notePage records the host of the first main document the loader fetches:
+// the page whose server may receive the basic-auth credentials.
+func (l *loader) notePage(u *url.URL) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.authSet {
+		l.authHost, l.authSet = u.Host, true
+	}
+}
+
+// isAuthHost reports whether a request to u may carry the basic-auth
+// credentials: it goes over HTTP to the page's host and port.
+func (l *loader) isAuthHost(u *url.URL) bool {
+	if l.opts.HTTPUsername == "" || (u.Scheme != schemeHTTP && u.Scheme != schemeHTTPS) {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.authSet && l.authHost != "" && strings.EqualFold(u.Host, l.authHost)
+}
+
+// answersChallenge reports whether the response to an unauthenticated
+// request for u is a Basic challenge from the page's host, which the
+// credentials answer. A request that was redirected to another host is not
+// answered.
+func (l *loader) answersChallenge(u *url.URL, resp *http.Response) bool {
+	if resp.StatusCode != http.StatusUnauthorized || resp.Request.Header.Get("Authorization") != "" {
+		return false
+	}
+	if !l.isAuthHost(u) || !strings.EqualFold(resp.Request.URL.Host, u.Host) {
+		return false
+	}
+	for _, c := range resp.Header.Values("WWW-Authenticate") {
+		if len(c) >= 5 && strings.EqualFold(c[:5], "basic") && (len(c) == 5 || c[5] == ' ') {
+			return true
+		}
+	}
+	return false
 }
 
 // newRequest builds the request for u, or returns the failed resource when
@@ -521,8 +593,8 @@ func (l *loader) newRequest(u *url.URL, main bool) (req *http.Request, failed *r
 	return req, nil
 }
 
-// setHeaders sets the headers and credentials of a request: the
-// content type of its body (ctype, or "" for none).
+// setHeaders sets the headers of a request: the content type of its body
+// (ctype, or "" for none).
 func (l *loader) setHeaders(req *http.Request, main bool, ctype string) {
 	o := l.opts
 	if ctype != "" {
@@ -533,9 +605,6 @@ func (l *loader) setHeaders(req *http.Request, main bool, ctype string) {
 		for _, h := range o.CustomHeaders {
 			req.Header.Set(h.Name, h.Value)
 		}
-	}
-	if o.HTTPUsername != "" {
-		req.SetBasicAuth(o.HTTPUsername, o.HTTPPassword)
 	}
 }
 
