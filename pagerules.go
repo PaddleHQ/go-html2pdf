@@ -55,7 +55,7 @@ func (r *run) applyPageRules() {
 // dimensions and orientation the caller left unset.
 func (r *run) applyPageSize(size string) {
 	g := r.g
-	w, h, orient, ok := pageSize(size)
+	w, h, orient, ok := pageSizeValue(size)
 	if !ok {
 		return
 	}
@@ -111,11 +111,11 @@ var cssPageSizes = map[string][2]float64{
 	"letter": {215.9, 279.4}, "legal": {215.9, 355.6}, "ledger": {279.4, 431.8},
 }
 
-// pageSize parses the value of an @page size declaration: auto, one or two
+// pageSizeValue parses the value of an @page size declaration: auto, one or two
 // lengths, or a page size keyword and/or portrait or landscape. w and h
 // are 0 when the value sets no dimensions; orient is "portrait",
 // "landscape" or "".
-func pageSize(v string) (w, h float64, orient string, ok bool) {
+func pageSizeValue(v string) (w, h float64, orient string, ok bool) {
 	f := strings.Fields(strings.ToLower(v))
 	if len(f) == 0 || len(f) > 2 {
 		return 0, 0, "", false
@@ -129,7 +129,7 @@ func pageSize(v string) (w, h float64, orient string, ok bool) {
 	return pageKeywords(f)
 }
 
-// pageDims is pageSize for one or two lengths, the first of which is a
+// pageDims is pageSizeValue for one or two lengths, the first of which is a
 // points long.
 func pageDims(f []string, a float64) (w, h float64, orient string, ok bool) {
 	b := a
@@ -145,7 +145,7 @@ func pageDims(f []string, a float64) (w, h float64, orient string, ok bool) {
 	return a, b, "", true
 }
 
-// pageKeywords is pageSize for a page size keyword and/or an orientation.
+// pageKeywords is pageSizeValue for a page size keyword and/or an orientation.
 func pageKeywords(f []string) (w, h float64, orient string, ok bool) {
 	for _, word := range f {
 		switch {

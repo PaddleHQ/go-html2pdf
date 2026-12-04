@@ -110,10 +110,10 @@ func TestPageSizeValue(t *testing.T) {
 		{"", 0, 0, "", false},
 	}
 	for _, tc := range cases {
-		w, h, orient, ok := pageSize(tc.v)
-		assert.Equal(t, tc.ok, ok, "pageSize(%q) ok", tc.v)
-		assert.InDelta(t, tc.w, w, 0.01, "pageSize(%q) width", tc.v)
-		assert.InDelta(t, tc.h, h, 0.01, "pageSize(%q) height", tc.v)
-		assert.Equal(t, tc.orient, orient, "pageSize(%q) orientation", tc.v)
+		w, h, orient, ok := pageSizeValue(tc.v)
+		assert.Equal(t, tc.ok, ok, "pageSizeValue(%q) ok", tc.v)
+		assert.InDelta(t, tc.w, w, 0.01, "pageSizeValue(%q) width", tc.v)
+		assert.InDelta(t, tc.h, h, 0.01, "pageSizeValue(%q) height", tc.v)
+		assert.Equal(t, tc.orient, orient, "pageSizeValue(%q) orientation", tc.v)
 	}
 }
