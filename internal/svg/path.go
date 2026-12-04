@@ -26,58 +26,34 @@ type seg struct {
 // closes: exactly what PDF can draw.
 type path []seg
 
-func (p *path) moveTo(x, y float64) { *p = append(*p, seg{kind: segMove, x: x, y: y}) }
-func (p *path) lineTo(x, y float64) { *p = append(*p, seg{kind: segLine, x: x, y: y}) }
-func (p *path) cubicTo(x1, y1, x2, y2, x, y float64) {
+var _ pdf.PathBuilder = (*path)(nil)
+
+// MoveTo starts a subpath at (x, y).
+func (p *path) MoveTo(x, y float64) { *p = append(*p, seg{kind: segMove, x: x, y: y}) }
+
+// LineTo appends a straight line to (x, y).
+func (p *path) LineTo(x, y float64) { *p = append(*p, seg{kind: segLine, x: x, y: y}) }
+
+// CurveTo appends a cubic Bézier curve to (x, y).
+func (p *path) CurveTo(x1, y1, x2, y2, x, y float64) {
 	*p = append(*p, seg{segCubic, x1, y1, x2, y2, x, y})
 }
-func (p *path) close() { *p = append(*p, seg{kind: segClose}) }
 
-// kappa is the control point distance approximating a quarter circle.
-const kappa = 0.5522847498307936
+// ClosePath closes the current subpath.
+func (p *path) ClosePath() { *p = append(*p, seg{kind: segClose}) }
 
 func ellipsePath(cx, cy, rx, ry float64) path {
-	if !(rx > 0) || !(ry > 0) {
-		return nil
-	}
-	kx, ky := rx*kappa, ry*kappa
 	var p path
-	p.moveTo(cx+rx, cy)
-	p.cubicTo(cx+rx, cy+ky, cx+kx, cy+ry, cx, cy+ry)
-	p.cubicTo(cx-kx, cy+ry, cx-rx, cy+ky, cx-rx, cy)
-	p.cubicTo(cx-rx, cy-ky, cx-kx, cy-ry, cx, cy-ry)
-	p.cubicTo(cx+kx, cy-ry, cx+rx, cy-ky, cx+rx, cy)
-	p.close()
+	pdf.Ellipse(&p, cx, cy, rx, ry)
 	return p
 }
 
 // rectPath builds a rectangle with optional rounded corners; radii are
-// clamped to half the side.
+// clamped to half the side (SVG 2 §10.2).
 func rectPath(x, y, w, h, rx, ry float64) path {
-	if !(w > 0) || !(h > 0) {
-		return nil
-	}
-	rx, ry = math.Min(math.Max(rx, 0), w/2), math.Min(math.Max(ry, 0), h/2)
+	r := [2]float64{min(max(rx, 0), w/2), min(max(ry, 0), h/2)}
 	var p path
-	if rx == 0 || ry == 0 {
-		p.moveTo(x, y)
-		p.lineTo(x+w, y)
-		p.lineTo(x+w, y+h)
-		p.lineTo(x, y+h)
-		p.close()
-		return p
-	}
-	kx, ky := rx*(1-kappa), ry*(1-kappa)
-	p.moveTo(x+rx, y)
-	p.lineTo(x+w-rx, y)
-	p.cubicTo(x+w-kx, y, x+w, y+ky, x+w, y+ry)
-	p.lineTo(x+w, y+h-ry)
-	p.cubicTo(x+w, y+h-ky, x+w-kx, y+h, x+w-rx, y+h)
-	p.lineTo(x+rx, y+h)
-	p.cubicTo(x+kx, y+h, x, y+h-ky, x, y+h-ry)
-	p.lineTo(x, y+ry)
-	p.cubicTo(x, y+ky, x+kx, y, x+rx, y)
-	p.close()
+	pdf.RoundedRect(&p, x, y, w, h, pdf.CornerRadii{r, r, r, r})
 	return p
 }
 
@@ -89,12 +65,12 @@ func polyPath(points string, closed bool) path {
 		return nil
 	}
 	var p path
-	p.moveTo(v[0], v[1])
+	p.MoveTo(v[0], v[1])
 	for i := 2; i+1 < len(v); i += 2 {
-		p.lineTo(v[i], v[i+1])
+		p.LineTo(v[i], v[i+1])
 	}
 	if closed {
-		p.close()
+		p.ClosePath()
 	}
 	return p
 }
