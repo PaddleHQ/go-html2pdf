@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"net/url"
 	"strings"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
@@ -49,10 +48,7 @@ func Decode(uri string) (mediaType string, data []byte, err error) {
 		data, err := decodeBase64(payload)
 		return mt, data, err
 	}
-	if s, err := url.PathUnescape(payload); err == nil {
-		payload = s
-	}
-	return meta, []byte(payload), nil
+	return meta, percentDecode(payload), nil
 }
 
 func decodeBase64(payload string) ([]byte, error) {
@@ -62,10 +58,7 @@ func decodeBase64(payload string) ([]byte, error) {
 		}
 		return r
 	}, payload)
-	if s, err := url.PathUnescape(payload); err == nil {
-		payload = s
-	}
-	payload = strings.TrimRight(payload, "=")
+	payload = strings.TrimRight(string(percentDecode(payload)), "=")
 	data, err := base64.RawStdEncoding.DecodeString(payload)
 	if err != nil {
 		data, err = base64.RawURLEncoding.DecodeString(payload)
@@ -74,6 +67,33 @@ func decodeBase64(payload string) ([]byte, error) {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidBase64, err)
 	}
 	return data, nil
+}
+
+// percentDecode decodes each valid %XX escape of s and keeps a malformed one
+// as written, as the URL standard's percent-decode and Qt do; one stray %
+// does not stop the escapes after it from decoding.
+func percentDecode(s string) []byte {
+	out := make([]byte, 0, len(s))
+	for i := 0; i < len(s); i++ {
+		if s[i] == '%' && i+2 < len(s) && ascii.IsHex(s[i+1]) && ascii.IsHex(s[i+2]) {
+			out = append(out, unhex(s[i+1])<<4|unhex(s[i+2]))
+			i += 2
+			continue
+		}
+		out = append(out, s[i])
+	}
+	return out
+}
+
+func unhex(c byte) byte {
+	switch {
+	case c <= '9':
+		return c - '0'
+	case c <= 'F':
+		return c - 'A' + 10
+	default:
+		return c - 'a' + 10
+	}
 }
 
 func trimSpace(s string) string { return strings.TrimFunc(s, ascii.IsSpaceRune) }
