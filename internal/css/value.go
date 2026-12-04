@@ -4,50 +4,18 @@ import (
 	"net/url"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 )
-
-func isSpace(c byte) bool {
-	return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f'
-}
-
-func isDigit(c byte) bool { return c >= '0' && c <= '9' }
-
-func isHex(c byte) bool {
-	return isDigit(c) || c|0x20 >= 'a' && c|0x20 <= 'f'
-}
 
 func isQuote(c byte) bool { return c == '"' || c == '\'' }
 
-// hexDigit returns the value of the hex digit c (see isHex).
+// hexDigit returns the value of the hex digit c (see ascii.IsHex).
 func hexDigit(c byte) int {
-	if isDigit(c) {
+	if ascii.IsDigit(c) {
 		return int(c - '0')
 	}
 	return int(c|0x20-'a') + 10
-}
-
-// lower lower-cases ASCII letters only, leaving other bytes untouched.
-func lower(s string) string {
-	for i := 0; i < len(s); i++ {
-		if c := s[i]; c >= 'A' && c <= 'Z' {
-			b := []byte(s)
-			for ; i < len(b); i++ {
-				if c := b[i]; c >= 'A' && c <= 'Z' {
-					b[i] = c + 0x20
-				}
-			}
-			return string(b)
-		}
-	}
-	return s
-}
-
-// lowerByte lower-cases an ASCII letter.
-func lowerByte(c byte) byte {
-	if c >= 'A' && c <= 'Z' {
-		return c + 0x20
-	}
-	return c
 }
 
 func hasPrefixFold(s, prefix string) bool {
@@ -72,7 +40,7 @@ func unescape(s string) string {
 			break
 		}
 		switch {
-		case isHex(s[i]):
+		case ascii.IsHex(s[i]):
 			var r rune
 			r, i = hexEscape(s, i)
 			b.WriteRune(r)
@@ -92,11 +60,11 @@ func unescape(s string) string {
 // index just past the escape.
 func hexEscape(s string, i int) (r rune, next int) {
 	n, j := 0, i
-	for j < len(s) && j < i+6 && isHex(s[j]) {
+	for j < len(s) && j < i+6 && ascii.IsHex(s[j]) {
 		n = n*16 + hexDigit(s[j])
 		j++
 	}
-	if j < len(s) && isSpace(s[j]) {
+	if j < len(s) && ascii.IsSpace(s[j]) {
 		j++
 	}
 	if n == 0 || n > utf8.MaxRune || n >= 0xD800 && n <= 0xDFFF {
@@ -221,7 +189,7 @@ func (w *normWriter) writeLower(raw string) {
 			w.b.WriteByte(raw[i])
 			continue
 		}
-		w.b.WriteByte(lowerByte(c))
+		w.b.WriteByte(ascii.LowerByte(c))
 	}
 }
 

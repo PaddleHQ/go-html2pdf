@@ -2,6 +2,8 @@ package css
 
 import (
 	"strings"
+
+	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 )
 
 // Declaration is a single longhand property declaration.
@@ -73,7 +75,7 @@ func makeRawDecl(rawName, rawValue string) (d rawDecl, ok bool) {
 	}
 	custom := IsCustomProp(name)
 	if !custom {
-		name = lower(name)
+		name = ascii.ToLower(name)
 	}
 	value, important := splitImportant(strings.TrimSpace(stripComments(rawValue)))
 	if !custom && (value == "" || strings.HasPrefix(name, "--")) {
@@ -150,7 +152,7 @@ func ParseInline(style string, baseURL string) []Declaration {
 
 // unprefixable lists properties whose -webkit- prefixed form behaves like
 // the standard property.
-var unprefixable = wordSet(`border-radius border-top-left-radius border-top-right-radius border-bottom-right-radius
+var unprefixable = ascii.Words(`border-radius border-top-left-radius border-top-right-radius border-bottom-right-radius
 	border-bottom-left-radius box-sizing box-shadow background-size background-clip background-origin opacity
 	transform transform-origin transition transition-property transition-duration transition-timing-function
 	transition-delay animation animation-name animation-duration animation-timing-function animation-delay
@@ -159,16 +161,8 @@ var unprefixable = wordSet(`border-radius border-top-left-radius border-top-righ
 	align-items align-self align-content order hyphens tab-size filter backface-visibility perspective
 	font-feature-settings font-kerning text-size-adjust user-select appearance print-color-adjust`)
 
-func wordSet(s string) map[string]bool {
-	m := map[string]bool{}
-	for w := range strings.FieldsSeq(s) {
-		m[w] = true
-	}
-	return m
-}
-
 func unprefix(name string) string {
-	if rest, ok := strings.CutPrefix(name, "-webkit-"); ok && unprefixable[rest] {
+	if rest, ok := strings.CutPrefix(name, "-webkit-"); ok && unprefixable.Has(rest) {
 		return rest
 	}
 	return name
