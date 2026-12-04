@@ -275,7 +275,7 @@ func matchIDs(t *testing.T, doc *dom.Node, sel string) string {
 	c.Add(Parse(sel+" { -x-test: yes }", Options{}), OriginAuthor)
 	var ids []string
 	doc.Walk(func(n *dom.Node) bool {
-		if n.Type == dom.ElementNode && n.Attr("id") != "" && c.Compute(n)["-x-test"] == "yes" {
+		if n.Type == dom.ElementNode && n.Attr("id") != "" && c.Compute(n).Decls["-x-test"] == "yes" {
 			ids = append(ids, n.Attr("id"))
 		}
 		return true
@@ -502,9 +502,20 @@ func TestSheetNewlines(t *testing.T) {
 	}
 }
 
+// legacyDisplay names Computed.LegacyDisplay in property-keyed test tables.
+const legacyDisplay = "(legacy display)"
+
+// prop returns the cascaded value of name in r, or r.LegacyDisplay.
+func prop(r *Computed, name string) string {
+	if name == legacyDisplay {
+		return r.LegacyDisplay
+	}
+	return r.Decls[name]
+}
+
 // computeT parses html, applies the author sheet and returns the cascaded
 // style of the element with id "t".
-func computeT(t *testing.T, html, author string) map[string]string {
+func computeT(t *testing.T, html, author string) *Computed {
 	t.Helper()
 	c := NewCascade()
 	c.Add(DefaultUA(), OriginUA)
@@ -535,10 +546,10 @@ func TestCascade(t *testing.T) {
 		{"id beats classes", `<p id=t class="c d">`, `#t{color:red} p.c.d{color:blue}`, "color", "red"},
 		{"two types beat one", `<div><p id=t></div>`, `div p{color:red} p{color:blue}`, "color", "red"},
 		{"later declaration in rule", `<p id=t>`, `p{color:red; color:blue}`, "color", "blue"},
-		{"legacy display in rule", `<p id=t>`, `p{display:-webkit-box; display:flex}`, LegacyDisplay, "-webkit-box"},
-		{"legacy display across rules", `<p id=t>`, `#t{display:-webkit-box} p{display:block} p{display:flex}`, LegacyDisplay, "-webkit-box"},
-		{"legacy display overridden", `<p id=t>`, `p{display:-webkit-box; display:block; display:flex}`, LegacyDisplay, "block"},
-		{"legacy display not settable", `<p id=t>`, `p{-html2pdf-legacy-display:table}`, LegacyDisplay, "block"},
+		{"legacy display in rule", `<p id=t>`, `p{display:-webkit-box; display:flex}`, legacyDisplay, "-webkit-box"},
+		{"legacy display across rules", `<p id=t>`, `#t{display:-webkit-box} p{display:block} p{display:flex}`, legacyDisplay, "-webkit-box"},
+		{"legacy display overridden", `<p id=t>`, `p{display:-webkit-box; display:block; display:flex}`, legacyDisplay, "block"},
+		{"legacy display not settable", `<p id=t>`, `p{-html2pdf-legacy-display:table}`, legacyDisplay, "block"},
 		{"important beats specificity", `<p id=t>`, `p{color:red !important} #t{color:blue}`, "color", "red"},
 		{"important specificity", `<p id=t>`, `#t{color:red !important} p{color:blue !important}`, "color", "red"},
 		{"important in same rule", `<p id=t>`, `p{color:red !important; color:blue}`, "color", "red"},
@@ -573,7 +584,7 @@ func TestCascade(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, computeT(t, tt.html, tt.css)[tt.prop], "%s", tt.prop)
+			assert.Equal(t, tt.want, prop(computeT(t, tt.html, tt.css), tt.prop), "%s", tt.prop)
 		})
 	}
 }
@@ -613,7 +624,7 @@ func TestCascadeOrigins(t *testing.T) {
 			for _, s := range tt.sheets {
 				c.Add(Parse(s.css, Options{}), s.origin)
 			}
-			assert.Equal(t, tt.want, c.Compute(findID(t, dom.Parse(tt.html), "t"))[tt.prop], "%s", tt.prop)
+			assert.Equal(t, tt.want, c.Compute(findID(t, dom.Parse(tt.html), "t")).Decls[tt.prop], "%s", tt.prop)
 		})
 	}
 }
@@ -622,12 +633,8 @@ func TestComputeNonElement(t *testing.T) {
 	c := NewCascade()
 	c.Add(DefaultUA(), OriginUA)
 	c.Add(nil, OriginAuthor)
-	m := c.Compute(dom.NewText("x"))
-	assert.NotNil(t, m, "Compute(text)")
-	assert.Empty(t, m, "Compute(text)")
-	m = c.Compute(nil)
-	assert.NotNil(t, m, "Compute(nil)")
-	assert.Empty(t, m, "Compute(nil)")
+	assert.Equal(t, &Computed{}, c.Compute(dom.NewText("x")), "Compute(text)")
+	assert.Equal(t, &Computed{}, c.Compute(nil), "Compute(nil)")
 	assert.Nil(t, c.ComputePseudo(dom.NewText("x"), "before"), "ComputePseudo(text)")
 }
 
@@ -635,7 +642,7 @@ func TestInlineBaseURL(t *testing.T) {
 	doc := dom.Parse(`<p id=t style="background: url(img/a.png)">`)
 	c := NewCascade()
 	c.SetBaseURL("http://ex.com/dir/page.html")
-	assert.Equal(t, `url("http://ex.com/dir/img/a.png")`, c.Compute(findID(t, doc, "t"))["background-image"])
+	assert.Equal(t, `url("http://ex.com/dir/img/a.png")`, c.Compute(findID(t, doc, "t")).Decls["background-image"])
 }
 
 func TestComputePseudo(t *testing.T) {
@@ -654,17 +661,17 @@ func TestComputePseudo(t *testing.T) {
 	`, Options{}), OriginAuthor)
 	p, q, d := findID(t, doc, "t"), findID(t, doc, "q"), findID(t, doc, "d")
 
-	assert.Equal(t, map[string]string{"content": `"b"`, "color": "blue"}, c.ComputePseudo(p, "before"), "p::before")
+	assert.Equal(t, &Computed{Decls: map[string]string{"content": `"b"`, "color": "blue"}}, c.ComputePseudo(p, "before"), "p::before")
 	assert.Nil(t, c.ComputePseudo(p, "after"), "p::after without content")
 	assert.Nil(t, c.ComputePseudo(p, "first-line"), "unsupported pseudo")
-	assert.Equal(t, `"“"`, c.ComputePseudo(q, "before")["content"], "q::before content")
-	assert.Equal(t, `"”"`, c.ComputePseudo(q, "after")["content"], "q::after content")
+	assert.Equal(t, `"“"`, c.ComputePseudo(q, "before").Decls["content"], "q::before content")
+	assert.Equal(t, `"”"`, c.ComputePseudo(q, "after").Decls["content"], "q::after content")
 	assert.Nil(t, c.ComputePseudo(d, "before"), "div::before")
-	after := c.ComputePseudo(d, "after")
+	after := c.ComputePseudo(d, "after").Decls
 	assert.Equal(t, `"yes"`, after["content"], "div::after content")
 	assert.Equal(t, "1px", after["margin-top"], "div::after margin-top")
 	// Pseudo-element rules must not leak into the element itself.
-	assert.Empty(t, c.Compute(p)["color"], "p color")
+	assert.Empty(t, c.Compute(p).Decls["color"], "p color")
 }
 
 func TestSheetParsing(t *testing.T) {
@@ -715,7 +722,7 @@ func TestSheetParsing(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			c := NewCascade()
 			c.Add(Parse(tt.css, Options{Media: "screen", ViewportWidth: 800}), OriginAuthor)
-			assert.Equal(t, tt.want, c.Compute(findID(t, dom.Parse(`<p id=t>`), "t"))[tt.prop], "%s", tt.prop)
+			assert.Equal(t, tt.want, c.Compute(findID(t, dom.Parse(`<p id=t>`), "t")).Decls[tt.prop], "%s", tt.prop)
 		})
 	}
 }
@@ -794,7 +801,7 @@ func TestSheetURLResolution(t *testing.T) {
 	c.SetBaseURL("http://page.com/doc/index.html")
 	c.Add(Parse(`p { background: url(../img/bg.png) no-repeat; list-style-image: url( "dot.gif" ) }`,
 		Options{BaseURL: "http://static.com/css/site.css"}), OriginAuthor)
-	m := c.Compute(findID(t, dom.Parse(`<p id=t>`), "t"))
+	m := c.Compute(findID(t, dom.Parse(`<p id=t>`), "t")).Decls
 	assert.Equal(t, `url("http://static.com/img/bg.png")`, m["background-image"], "background-image")
 	assert.Equal(t, `url("http://static.com/css/dot.gif")`, m["list-style-image"], "list-style-image")
 }
@@ -899,16 +906,16 @@ func TestDefaultUA(t *testing.T) {
 		{`<form id=t>`, "display", "block"},
 	}
 	for _, tt := range tests {
-		assert.Equal(t, tt.want, computeT(t, tt.html, "")[tt.prop], "%s: %s", tt.html, tt.prop)
+		assert.Equal(t, tt.want, computeT(t, tt.html, "").Decls[tt.prop], "%s: %s", tt.html, tt.prop)
 	}
 	for _, tag := range []string{"nav", "section", "article", "aside", "header", "footer", "main", "div", "address", "dl", "dt", "menu", "dir", "h3"} {
-		assert.Equal(t, "block", computeT(t, "<"+tag+" id=t>", "")["display"], "%s display", tag)
+		assert.Equal(t, "block", computeT(t, "<"+tag+" id=t>", "").Decls["display"], "%s display", tag)
 	}
 	for _, tag := range []string{"meta", "link", "base"} {
 		doc := dom.Parse("<" + tag + ">")
 		c := NewCascade()
 		c.Add(DefaultUA(), OriginUA)
-		assert.Equal(t, "none", c.Compute(doc.Find(tag))["display"], "%s display", tag)
+		assert.Equal(t, "none", c.Compute(doc.Find(tag)).Decls["display"], "%s display", tag)
 	}
 	// Every UA declaration must already be a longhand.
 	for _, r := range DefaultUA().rules {
@@ -949,7 +956,7 @@ func TestLargeDocument(t *testing.T) {
 	doc.Walk(func(e *dom.Node) bool {
 		if e.Type == dom.ElementNode {
 			n++
-			if m := c.Compute(e); m["color"] != "" || m["margin-top"] != "" {
+			if m := c.Compute(e).Decls; m["color"] != "" || m["margin-top"] != "" {
 				styled++
 			}
 		}
