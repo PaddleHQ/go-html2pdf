@@ -16,6 +16,6 @@ func TestPDFDocPassword(t *testing.T) {
 
 	for _, r := range []rune{0x01, 0x7F, 0x80, 0x9F, 0xAD, 0x100, '✓'} {
 		_, err := pdfDocPassword(string(r))
-		assert.ErrorIs(t, err, ErrPasswordEncoding, "%U", r)
+		assert.ErrorIs(t, err, errPasswordEncoding, "%U", r)
 	}
 }
