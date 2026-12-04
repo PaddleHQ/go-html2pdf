@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"os"
 	"strconv"
@@ -36,7 +37,6 @@ var (
 	errNoObjects           = errors.New("html2pdf: document has no objects")
 	errNothingLoaded       = errors.New("html2pdf: no document could be loaded")
 	errNoContentArea       = errors.New("html2pdf: margins leave no room for content")
-	errUnknownLogLevel     = errors.New("html2pdf: unknown log level")
 	errUnknownErrorHandler = errors.New("html2pdf: unknown error handler")
 )
 
@@ -118,11 +118,10 @@ func (d *Document) AddCoverHTML(html string, opts ...PageOption) {
 	d.add(kindCover, "", html, true, opts)
 }
 
+// The attributes of log messages.
 const (
-	logNone = iota
-	logError
-	logWarn
-	logInfo
+	logURL   = "url.full"
+	logError = "exception.message"
 )
 
 // objState is the conversion state of one object.
@@ -144,10 +143,10 @@ type objState struct {
 }
 
 type run struct {
-	d    *Document
-	ctx  context.Context //nolint:containedctx // a run is one conversion, and its context is the conversion's
-	g    *globalOptions
-	logf func(level int, format string, args ...any)
+	d   *Document
+	ctx context.Context //nolint:containedctx // a run is one conversion, and its context is the conversion's
+	g   *globalOptions
+	log *slog.Logger
 
 	transports transports // shared by every loader of the conversion
 
@@ -163,12 +162,10 @@ func (d *Document) render(ctx context.Context) (*run, error) {
 	if len(d.objects) == 0 {
 		return nil, errNoObjects
 	}
-	r := &run{d: d, ctx: ctx, g: &d.opts}
-	level, err := d.logLevel()
-	if err != nil {
-		return nil, err
+	r := &run{d: d, ctx: ctx, g: &d.opts, log: d.opts.Logger}
+	if r.log == nil {
+		r.log = slog.New(slog.DiscardHandler)
 	}
-	r.logf = d.logger(level)
 	defer r.transports.close()
 	if err := r.convert(); err != nil {
 		return nil, err
@@ -176,35 +173,9 @@ func (d *Document) render(ctx context.Context) (*run, error) {
 	return r, nil
 }
 
-// logLevel returns the most verbose level of the messages logged.
-func (d *Document) logLevel() (int, error) {
-	level := logInfo
-	switch strings.ToLower(d.opts.LogLevel) {
-	case "none":
-		level = logNone
-	case "error":
-		level = logError
-	case "warn":
-		level = logWarn
-	case "", "info":
-	default:
-		return 0, fmt.Errorf("%w %q", errUnknownLogLevel, d.opts.LogLevel)
-	}
-	if d.opts.Quiet {
-		level = logNone
-	}
-	return level, nil
-}
-
-// logger returns the logf function of a run, which writes the messages up
-// to level to the Logger.
-func (d *Document) logger(level int) func(l int, format string, args ...any) {
-	return func(l int, format string, args ...any) {
-		if d.opts.log != nil && l <= level {
-			prefix := [...]string{"", "Error: ", "Warning: ", ""}[l]
-			_, _ = fmt.Fprintf(d.opts.log, prefix+format+"\n", args...) // a failing logger must not fail the conversion
-		}
-	}
+// failure returns the log attributes of a load of url that failed with err.
+func failure(url string, err error) []any {
+	return []any{slog.String(logURL, url), slog.Any(logError, err)}
 }
 
 func (r *run) convert() error {
@@ -281,7 +252,7 @@ func (r *run) loadObjects() error {
 
 // layoutAll lays out the page and cover objects and numbers their pages.
 func (r *run) layoutAll() error {
-	r.logf(logInfo, "Loading pages (1/3)")
+	r.log.InfoContext(r.ctx, "Loading pages (1/3)")
 	for _, st := range r.objs {
 		if err := r.layoutObject(st); err != nil {
 			return err
@@ -363,17 +334,17 @@ func (r *run) fetchDocument(st *objState, handling string) (src string, ok bool,
 	o := st.o
 	st.url = inputURL(o.input)
 	st.ld.local = strings.HasPrefix(st.url, "file:")
-	r.logf(logInfo, "Loading %s", o.input)
+	r.log.InfoContext(r.ctx, "loading document", slog.String(logURL, o.input))
 	res := st.ld.fetch(st.url, true)
 	if res.err != nil {
 		switch handling {
 		case handleAbort:
 			return "", false, fmt.Errorf("html2pdf: failed to load %s: %w", o.input, res.err)
 		case handleSkip:
-			r.logf(logWarn, "skipping %s: %v", o.input, res.err)
+			r.log.WarnContext(r.ctx, "skipping document that failed to load", failure(o.input, res.err)...)
 			return "", false, nil
 		}
-		r.logf(logWarn, "failed to load %s: %v", o.input, res.err)
+		r.log.WarnContext(r.ctx, "failed to load document", failure(o.input, res.err)...)
 	}
 	if res.url != "" && res.url != "data:" {
 		st.url = res.url
@@ -507,7 +478,7 @@ func (r *run) styles(doc *dom.Node, base *string, ld *loader, o *pageOptions, vw
 		} else if res := ld.fetch(href, false); res.err == nil {
 			sb.add(decodeText(res.data, res.contentType, "", false), res.url, css.OriginAuthor, 0)
 		} else {
-			r.logf(logWarn, "failed to load style sheet %s: %v", href, res.err)
+			r.log.WarnContext(r.ctx, "failed to load style sheet", failure(href, res.err)...)
 		}
 	})
 	return sb.cas
@@ -537,7 +508,7 @@ func (sb *sheetBuilder) addUserSheet(name string) {
 	if res := sb.ld.fetch(u, true); res.err == nil {
 		sb.add(decodeText(res.data, res.contentType, "", false), u, css.OriginUser, 0)
 	} else {
-		sb.r.logf(logWarn, "failed to load user style sheet %s: %v", name, res.err)
+		sb.r.log.WarnContext(sb.r.ctx, "failed to load user style sheet", failure(name, res.err)...)
 	}
 }
 
@@ -571,7 +542,7 @@ func (sb *sheetBuilder) addImports(imports []string, origin css.Origin, depth in
 		if res := sb.ld.fetch(imp, false); res.err == nil {
 			sb.add(decodeText(res.data, res.contentType, "", false), res.url, origin, depth+1)
 		} else {
-			sb.r.logf(logWarn, "failed to load style sheet %s: %v", imp, res.err)
+			sb.r.log.WarnContext(sb.r.ctx, "failed to load style sheet", failure(imp, res.err)...)
 		}
 	}
 }
@@ -638,13 +609,13 @@ func (r *run) imageSize(ld *loader, o *pageOptions) func(string) (int, int, bool
 			res.err = err
 		}
 		short := u
-		if len(short) > 80 {
-			short = short[:80] + "…"
+		if len(short) > 80 { // long data: URLs
+			short = strings.ToValidUTF8(short[:80], "") + "…"
 		}
 		if h, _ := errorHandling(o.LoadMediaErrorHandling, handleIgnore); h == handleAbort && r.mediaErr == nil {
 			r.mediaErr = fmt.Errorf("html2pdf: failed to load %s: %w", short, res.err)
 		}
-		r.logf(logWarn, "failed to load %s: %v", short, res.err)
+		r.log.WarnContext(r.ctx, "failed to load resource", failure(short, res.err)...)
 		return 0, 0, false
 	}
 }
