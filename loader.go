@@ -62,7 +62,6 @@ type loader struct {
 	ctx    context.Context //nolint:containedctx // a loader serves one conversion and fetches within its context
 	opts   *pageOptions
 	local  bool // the main document is a local file or in-memory HTML
-	logf   func(level int, format string, args ...any)
 	client *http.Client
 
 	mu    sync.Mutex
@@ -76,14 +75,72 @@ type cacheEntry struct {
 	res  *resource
 }
 
-func newLoader(ctx context.Context, opts *pageOptions, logf func(int, string, ...any)) (*loader, error) {
-	l := &loader{ctx: ctx, opts: opts, logf: logf, cache: map[string]*cacheEntry{}}
-	rt, err := newTransport(opts)
+// newLoader returns the loader of one object. Its HTTP transport comes from
+// tr, shared with the other objects of the conversion; a nil tr builds one
+// for this loader alone.
+func newLoader(ctx context.Context, opts *pageOptions, tr *transports) (*loader, error) {
+	l := &loader{ctx: ctx, opts: opts, cache: map[string]*cacheEntry{}}
+	rt, err := tr.get(opts)
 	if err != nil {
 		return nil, err
 	}
 	l.client = &http.Client{Transport: rt, Timeout: defaultTimeout}
 	return l, nil
+}
+
+// transports holds the HTTP transports of one conversion, one for each set
+// of transport options, so that its objects share connections. close
+// releases their idle connections when the conversion ends.
+type transports struct {
+	mu sync.Mutex
+	m  map[transportKey]http.RoundTripper
+}
+
+// transportKey is the options a transport is built from.
+type transportKey struct {
+	proxy, bypass, crt, key, keyPassword string
+}
+
+func keyOf(opts *pageOptions) transportKey {
+	return transportKey{
+		proxy: opts.Proxy, bypass: strings.Join(opts.BypassProxyFor, "\x00"),
+		crt: opts.SSLCrtPath, key: opts.SSLKeyPath, keyPassword: opts.SSLKeyPassword,
+	}
+}
+
+// get returns the transport for opts, building it on first use.
+func (t *transports) get(opts *pageOptions) (http.RoundTripper, error) {
+	if t == nil {
+		return newTransport(opts)
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	k := keyOf(opts)
+	if rt, ok := t.m[k]; ok {
+		return rt, nil
+	}
+	rt, err := newTransport(opts)
+	if err != nil {
+		return nil, err
+	}
+	if t.m == nil {
+		t.m = map[transportKey]http.RoundTripper{}
+	}
+	t.m[k] = rt
+	return rt, nil
+}
+
+// close closes the idle connections of the transports cloned for the
+// conversion. Every *http.Transport in t is such a clone; any other
+// RoundTripper is shared with the rest of the program and left alone.
+func (t *transports) close() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, rt := range t.m {
+		if tr, ok := rt.(*http.Transport); ok {
+			tr.CloseIdleConnections()
+		}
+	}
 }
 
 // newTransport builds the round tripper of a loader: http.DefaultTransport,
