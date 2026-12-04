@@ -148,10 +148,13 @@ func woffTableData(tag string, raw []byte, origLen int64) ([]byte, error) {
 	}
 	zr, err := zlib.NewReader(bytes.NewReader(raw))
 	if err != nil {
-		return nil, fmt.Errorf("%w: table %q: %v", errWOFF, tag, err)
+		return nil, fmt.Errorf("%w: table %q: %w", errWOFF, tag, err)
 	}
 	out, err := io.ReadAll(io.LimitReader(zr, origLen+1))
-	if err != nil || int64(len(out)) != origLen {
+	if err != nil {
+		return nil, fmt.Errorf("%w: table %q: %w", errWOFF, tag, err)
+	}
+	if int64(len(out)) != origLen {
 		return nil, fmt.Errorf("%w: table %q does not decompress to its declared length", errWOFF, tag)
 	}
 	return out, nil

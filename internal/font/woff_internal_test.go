@@ -913,3 +913,11 @@ func fuzzDecode(t *testing.T, data []byte) {
 		}
 	}
 }
+
+// TestWOFFTableErrorsKeepTheCause checks that a table that does not inflate
+// reports the zlib error, not only errWOFF.
+func TestWOFFTableErrorsKeepTheCause(t *testing.T) {
+	_, err := woffTableData(tagGlyf, []byte{1, 2, 3}, 100)
+	require.ErrorIs(t, err, errWOFF)
+	assert.ErrorIs(t, err, zlib.ErrHeader)
+}
