@@ -161,11 +161,15 @@ func checkMargin(s string) error {
 	if s == "" {
 		return nil
 	}
-	_, err := parseUnitReal(s)
-	return err
+	v, err := parseUnitReal(s)
+	if err != nil {
+		return err
+	}
+	return checkNotNegative(v) // a negative margin puts content off the page, and @page refuses it too
 }
 
 // MarginTop (--margin-top) is a unitreal length such as "10mm" (default 10mm).
+// A negative margin is an invalid option, for every side.
 func MarginTop(s string) GlobalOption {
 	err := checkMargin(s)
 	return func(g *globalOptions) { g.MarginTop = s; g.fail("MarginTop", err) }
