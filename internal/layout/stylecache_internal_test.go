@@ -25,6 +25,12 @@ func perturb(v reflect.Value) {
 		v.SetInt(v.Int() + 3)
 	case reflect.Uint8:
 		v.SetUint(v.Uint() ^ 0x5)
+	case reflect.Pointer:
+		if v.IsNil() {
+			v.Set(reflect.New(v.Type().Elem()))
+		} else {
+			v.SetZero()
+		}
 	case reflect.Slice:
 		s := reflect.MakeSlice(v.Type(), 1, 1)
 		perturb(s.Index(0))
@@ -49,7 +55,7 @@ func perturb(v reflect.Value) {
 func TestStyleCacheKeyCoversParent(t *testing.T) {
 	c := &ctx{cfg: Config{Width: 800, ViewportHeight: 600}, remSize: 16}
 	parent := rootStyle()
-	parent.LH = LineHeight{1, 1.2}
+	parent.LH = LineHeight{lhNumber, 1.2}
 	decls := []map[string]string{
 		nil,
 		{"font-size": "2em", "line-height": "1.5em", "margin-top": "1em", "opacity": "0.5"},
@@ -64,17 +70,17 @@ func TestStyleCacheKeyCoversParent(t *testing.T) {
 			continue
 		}
 		for _, d := range decls {
-			assert.Equal(t, c.computeStyle(d, parent), c.computeStyle(d, &p2), "computeStyle depends on parent field %s, which inheritedKey omits (decl %v)", typ.Field(i).Name, d)
+			assert.Equal(t, c.computeStyle(cascaded(d), parent), c.computeStyle(cascaded(d), &p2), "computeStyle depends on parent field %s, which inheritedKey omits (decl %v)", typ.Field(i).Name, d)
 		}
 	}
 }
 
 func TestStyleCacheReturnsCopies(t *testing.T) {
 	c := &ctx{cfg: Config{Width: 800}, remSize: 16}
-	decl := map[string]string{"display": "block", "margin-left": "4px", "color": "red"}
+	decl := cascaded(map[string]string{"display": "block", "margin-left": "4px", "color": "red"})
 	p := rootStyle()
 	a := c.style(decl, p)
-	a.Display = "inline-block" // callers adjust the styles they are given
+	a.Display = displayInlineBlock // callers adjust the styles they are given
 	a.Margin[left] = Length{}
 	b := c.style(decl, p)
 	require.NotSame(t, a, b, "cache returned the same *Style twice")
@@ -84,8 +90,8 @@ func TestStyleCacheReturnsCopies(t *testing.T) {
 	// a different parent or root font size is a different entry
 	p2 := *p
 	p2.FontSize = 20
-	assert.InDelta(t, 20, c.style(map[string]string{"margin-left": "1em"}, &p2).Margin[left].V, 1e-9, "margin-left")
-	rem := map[string]string{"margin-left": "2rem"}
+	assert.InDelta(t, 20, c.style(cascaded(map[string]string{"margin-left": "1em"}), &p2).Margin[left].V, 1e-9, "margin-left")
+	rem := cascaded(map[string]string{"margin-left": "2rem"})
 	assert.InDelta(t, 32, c.style(rem, p).Margin[left].V, 1e-9, "margin-left")
 	c.remSize = 10
 	assert.InDelta(t, 20, c.style(rem, p).Margin[left].V, 1e-9, "margin-left after rem change")
