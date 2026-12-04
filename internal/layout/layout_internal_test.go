@@ -290,6 +290,13 @@ func TestMinContentBreaksAtZeroWidthSpace(t *testing.T) {
 	assert.InDelta(t, width(400, "WWWW"), width(1, "WW\u200bWWWW\u200b"), 0.01, "U+200B adds no width")
 }
 
+func TestCSSString(t *testing.T) {
+	attr := func(name string) string { return "<" + name + ">" }
+	assert.Equal(t, "aA-<title>z", cssString(`"a\41 -" attr( title ) 'z'`, attr))
+	assert.Equal(t, "x", cssString(`"x" attr(open`, attr), "unclosed attr()")
+	assert.Equal(t, "�", cssString(`"\0"`, attr), "NUL escape")
+}
+
 // In quirks mode QtWebKit drops the user-agent sheet's quirky margins (the
 // top margin of headings, paragraphs and lists, the bottom margin of
 // paragraphs) at the start and end of the body or a table cell. Author
