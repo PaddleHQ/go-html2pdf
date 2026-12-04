@@ -1,6 +1,7 @@
 package ascii_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
@@ -50,6 +51,14 @@ func TestToLower(t *testing.T) {
 	}
 	assert.Equal(t, byte('q'), ascii.LowerByte('Q'))
 	assert.Equal(t, byte('@'), ascii.LowerByte('@'))
+}
+
+func TestFields(t *testing.T) {
+	assert.Equal(t, []string{"a", "b\u00a0c", "d"}, slices.Collect(ascii.Fields("\ta  b\u00a0c\fd\r\n")))
+	assert.Empty(t, slices.Collect(ascii.Fields(" \t ")))
+	assert.True(t, ascii.IsSpaceRune('\f'))
+	assert.False(t, ascii.IsSpaceRune('\u00a0'))
+	assert.False(t, ascii.IsSpaceRune(' '+0x100))
 }
 
 func TestWords(t *testing.T) {
