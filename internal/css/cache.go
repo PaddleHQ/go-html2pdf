@@ -15,7 +15,7 @@ const (
 	kindAfter
 )
 
-// resultCache memoises cascade results. The declarations applied to an
+// resultCache memoizes cascade results. The declarations applied to an
 // element are fully determined by
 //
 //   - which index was consulted (element, ::before or ::after),
