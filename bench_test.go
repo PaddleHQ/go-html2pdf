@@ -48,7 +48,7 @@ func BenchmarkFromHTMLReport(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		_, err := html2pdf.FromHTML(html)
+		_, err := html2pdf.FromHTML(b.Context(), html)
 		require.NoError(b, err)
 	}
 }
