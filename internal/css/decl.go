@@ -135,7 +135,7 @@ func splitImportant(v string) (value string, important bool) {
 // against baseURL.
 func ParseDeclarations(block, baseURL string) []Declaration {
 	var out []Declaration
-	for _, d := range splitDecls(block) {
+	for _, d := range splitDecls(normalizeNewlines(block)) {
 		v := normValue(d.value, baseURL)
 		if IsCustomProp(d.name) {
 			out = append(out, Declaration{d.name, v, d.important})
