@@ -1,6 +1,7 @@
 package svg
 
 import (
+	"errors"
 	"strings"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
@@ -891,17 +892,30 @@ func (c *compiler) imageData(ref string) []byte {
 	if ref == "" {
 		return nil
 	}
-	if _, data, err := datauri.Decode(ref); err == nil {
+	iref := ImageRef{Href: ref, Base: c.imageBase, Depth: c.imageDepth}
+	_, data, err := datauri.Decode(ref)
+	switch {
+	case err == nil:
 		return data
-	}
-	if datauri.Is(ref) || c.opts.LoadImage == nil {
+	case !errors.Is(err, datauri.ErrNotDataURI):
+		c.warn(iref, err)
+		return nil
+	case c.opts.LoadImage == nil:
 		return nil
 	}
-	data, err := c.opts.LoadImage(ImageRef{Href: ref, Base: c.imageBase, Depth: c.imageDepth})
+	data, err = c.opts.LoadImage(iref)
 	if err != nil {
+		c.warn(iref, err)
 		return nil
 	}
 	return data
+}
+
+// warn reports an <image> href whose data could not be obtained.
+func (c *compiler) warn(ref ImageRef, err error) {
+	if c.opts.Warn != nil {
+		c.opts.Warn(&ImageError{Ref: ref, Err: err})
+	}
 }
 
 // imageSource works out the natural size of image data, parsing it when it
