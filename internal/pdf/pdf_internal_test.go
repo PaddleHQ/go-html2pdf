@@ -1145,9 +1145,9 @@ func TestAddImageCopiesPassThroughJPEG(t *testing.T) {
 	assert.Equal(t, orig, img.jpeg, "pass-through JPEG aliases the caller's slice")
 }
 
-// TestRasterise renders page 1 with macOS's own PDF engine as an end-to-end
+// TestRasterize renders page 1 with macOS's own PDF engine as an end-to-end
 // validity check.
-func TestRasterise(t *testing.T) {
+func TestRasterize(t *testing.T) {
 	sips, err := exec.LookPath("sips")
 	if err != nil {
 		t.Skip("sips not available")
