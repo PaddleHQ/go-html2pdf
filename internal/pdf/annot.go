@@ -225,25 +225,11 @@ func (f *field) textAppearance(helv *font.Face, width, height float64) string {
 			if i > 0 {
 				ap.WriteString(" T*")
 			}
-			ap.WriteString(" " + winAnsiLiteral(line) + " Tj")
+			ap.WriteString(" " + string(appendWinAnsiText(nil, line)) + " Tj")
 		}
 	} else {
-		fmt.Fprintf(&ap, "2 %s Td %s Tj", num((height-helv.CapHeight()*size/1000)/2), winAnsiLiteral(f.value))
+		fmt.Fprintf(&ap, "2 %s Td %s Tj", num((height-helv.CapHeight()*size/1000)/2), string(appendWinAnsiText(nil, f.value)))
 	}
 	ap.WriteString(" ET Q EMC")
 	return ap.String()
-}
-
-// winAnsiLiteral returns s as a literal string in WinAnsiEncoding, with '?'
-// for characters it cannot encode.
-func winAnsiLiteral(s string) string {
-	buf := make([]byte, 0, len(s))
-	for _, r := range s {
-		c, ok := font.WinAnsi(r)
-		if !ok {
-			c = '?'
-		}
-		buf = append(buf, c)
-	}
-	return literal(buf)
 }
