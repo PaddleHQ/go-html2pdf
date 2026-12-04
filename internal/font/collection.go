@@ -77,17 +77,17 @@ func (c *Collection) AddFile(path string) error {
 // outlines, collections included), WOFF or WOFF2. With an empty family,
 // every face is added under its own family name and style. A non-empty
 // family declares the font's first usable face for that family and style,
-// as AddRule does for every character. The collection keeps a copy of data,
-// which its faces read lazily: the caller may reuse its buffer.
-func (c *Collection) AddData(data []byte, family string, bold, italic bool) error {
+// as AddRule does for every character, with the given weight (1 to 1000)
+// and style. The collection keeps a copy of data, which its faces read
+// lazily: the caller may reuse its buffer.
+func (c *Collection) AddData(data []byte, family string, weight int, italic bool) error {
 	data = bytes.Clone(data)
 	if family != "" {
 		f, err := decodeFace(data)
 		if err != nil {
 			return err
 		}
-		w := weightFor(bold)
-		c.addRuleFace(FaceRule{Family: family, MinWeight: w, MaxWeight: w, Italic: italic}, f)
+		c.addRuleFace(FaceRule{Family: family, MinWeight: weight, MaxWeight: weight, Italic: italic}, f)
 		return nil
 	}
 	faces, err := scanReader(bytes.NewReader(data))
@@ -493,18 +493,11 @@ func byStyle(faces []*Face, weight int, italic bool) []*Face {
 }
 
 // Match returns the face for a CSS font-family list (in priority order,
-// case-insensitive, generic names allowed) in the closest available style:
-// the first available font, which draws a space (see Selection.Primary).
-// It never returns nil: when nothing matches it falls back to the default
-// sans-serif fonts and finally to a standard PDF font.
-func (c *Collection) Match(families []string, bold, italic bool) *Face {
-	return c.Select(families, weightFor(bold), italic).Primary()
-}
-
-// weightFor returns the CSS weight of normal or bold text.
-func weightFor(bold bool) int {
-	if bold {
-		return 700
-	}
-	return 400
+// case-insensitive, generic names allowed) in the closest available style
+// to a weight from 1 to 1000 (400 normal, 700 bold): the first available
+// font, which draws a space (see Selection.Primary). It never returns nil:
+// when nothing matches it falls back to the default sans-serif fonts and
+// finally to a standard PDF font.
+func (c *Collection) Match(families []string, weight int, italic bool) *Face {
+	return c.Select(families, weight, italic).Primary()
 }
