@@ -164,7 +164,7 @@ func (c *ctx) buildElement(n *dom.Node, ps *Style, env buildEnv) *Box {
 	if st.RTL {
 		mirrorIndent(st, n.Tag, decl)
 	}
-	if env.center && (st.Display == displayTable || st.Display == displayInlineTable) {
+	if env.center {
 		uncenterText(st, decl)
 	}
 	b.Anchor = anchorOf(n)
@@ -188,6 +188,9 @@ func (c *ctx) buildElement(n *dom.Node, ps *Style, env buildEnv) *Box {
 // uncenterText stops a table centered by <center> or align=center from
 // centering its text, as browsers do in quirks mode.
 func uncenterText(st *Style, decl *css.Computed) {
+	if st.Display != displayTable && st.Display != displayInlineTable {
+		return
+	}
 	if _, own := decl.Decls["text-align"]; !own {
 		st.TextAlign = alignLeft
 	}
@@ -538,6 +541,7 @@ func eachCell(b *Box, fn func(*Box)) {
 			fn(k)
 		case displayTableRow, displayTableRowGroup, displayTableHeaderGroup, displayTableFooterGroup:
 			eachCell(k, fn)
+		default: // captions and stray boxes hold no cells
 		}
 	}
 }
