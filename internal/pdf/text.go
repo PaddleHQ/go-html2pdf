@@ -279,7 +279,7 @@ func subsetName(face *font.Face, gids []int) string {
 		tag[i] = 'A' + sum[i]%26
 	}
 	psName := strings.Map(func(r rune) rune {
-		if r <= 32 || r > 126 || strings.ContainsRune("()<>[]{}/%#", r) {
+		if r > 126 || needsNameEscape(byte(r)) {
 			return -1
 		}
 		return r
