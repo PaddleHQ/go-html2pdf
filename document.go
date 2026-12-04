@@ -114,7 +114,7 @@ func New(opts ...Option) *Document {
 	return d
 }
 
-func (d *Document) add(kind objectKind, input, html string, hasHTML bool, opts []ObjectOption) {
+func (d *Document) add(kind objectKind, input, html string, hasHTML bool, opts []TOCObjectOption) {
 	o := &object{kind: kind, input: input, html: html, hasHTML: hasHTML}
 	for _, f := range d.defaults {
 		f(&o.opts)
@@ -131,8 +131,9 @@ func (d *Document) add(kind objectKind, input, html string, hasHTML bool, opts [
 // wrapping ErrInvalidOption, or nil. Converting the document fails with the
 // same error before doing any work.
 func (d *Document) Err() error { return errors.Join(d.opts.Err, d.err) }
-func objectOpts(opts []PageOption) []ObjectOption {
-	out := make([]ObjectOption, len(opts))
+
+func objectOpts(opts []PageOption) []TOCObjectOption {
+	out := make([]TOCObjectOption, len(opts))
 	for i, o := range opts {
 		out[i] = o
 	}
@@ -164,7 +165,7 @@ func (d *Document) AddCoverHTML(html string, opts ...PageOption) {
 
 // AddTOC appends a table of contents built from the headings of the
 // document's page objects. It accepts TOC options as well as page options.
-func (d *Document) AddTOC(opts ...ObjectOption) { d.add(kindTOC, "", "", false, opts) }
+func (d *Document) AddTOC(opts ...TOCObjectOption) { d.add(kindTOC, "", "", false, opts) }
 
 // Write converts the document and writes the PDF to w.
 func (d *Document) Write(w io.Writer) error { return d.WriteContext(context.Background(), w) }

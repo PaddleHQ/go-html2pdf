@@ -28,9 +28,9 @@ import (
 // PageOption, which sets a default for every object of the document.
 type Option interface{ applyDocument(*Document) }
 
-// ObjectOption configures a table-of-contents object. It is implemented by
-// PageOption and TOCOption.
-type ObjectOption interface{ applyObject(*object) }
+// TOCObjectOption is an option of AddTOC: a TOCOption, or a PageOption,
+// which applies to a table of contents as to a page.
+type TOCObjectOption interface{ applyObject(*object) }
 
 // GlobalOption configures a document-wide setting (wkhtmltopdf's "Global
 // Options" and "Outline Options").
