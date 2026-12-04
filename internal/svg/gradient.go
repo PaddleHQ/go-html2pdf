@@ -150,7 +150,7 @@ func (c *compiler) gradientStops(n *dom.Node) []gradStop {
 		}
 		p := c.props(ch, st)
 		off, _ := parseFraction(ch.Attr("offset"))
-		off = math.Max(off, last)
+		off = max(off, last)
 		last = off
 		col := stopColor(p, st)
 		if o, ok := parseFraction(p.get("stop-opacity")); ok {
@@ -277,7 +277,7 @@ func (gc gradCoords) radial(vp viewport) (c circles, ok bool) {
 		fy = gc.coord("fy", "50%", vp.h)
 	}
 	if _, ok := gc.attrs["fr"]; ok {
-		fr = math.Max(0, math.Min(gc.coord("fr", "0%", vp.diag()), r))
+		fr = max(0, min(gc.coord("fr", "0%", vp.diag()), r))
 	}
 	// A focal point outside the end circle is moved just inside it.
 	if d := math.Hypot(fx-cx, fy-cy); d > r*0.999 {
