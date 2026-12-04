@@ -32,7 +32,7 @@ type Deco struct {
 	BW     [4]float64
 	BS     [4]BorderStyle
 	BC     [4]Color
-	Radius [4]float64
+	Radius [4][2]float64 // horizontal and vertical radius per corner, from the top left
 	Alpha  float64
 	// background image
 	Img, Repeat, Pos, Size string
