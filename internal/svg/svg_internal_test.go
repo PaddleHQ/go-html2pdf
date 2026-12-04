@@ -562,3 +562,27 @@ func TestGradientSpread(t *testing.T) {
 	assert.Equal(t, circles{50, 50, 0, 50, 50, 80}, ring.circles)
 	assert.Len(t, ring.stops, 16)
 }
+
+func TestGradientSpreadFarFromVector(t *testing.T) {
+	// The rect needs periods 10000..10010 of the 0..10 vector, not a window
+	// around period 0 that never reaches it.
+	im := mustParse(t, `<svg width="200000" height="10">
+  <linearGradient id="g" gradientUnits="userSpaceOnUse" x1="0" x2="10" spreadMethod="repeat">
+    <stop stop-color="red"/><stop offset="1" stop-color="blue"/>
+  </linearGradient>
+  <rect x="100000" width="100" height="10" fill="url(#g)"/>
+  <rect x="100003" width="4" height="10" fill="url(#g)"/>
+</svg>`)
+	got := leaves(im)
+	require.Len(t, got, 2)
+	g := got[0].fill.grad
+	require.NotNil(t, g)
+	assert.Equal(t, axis{100000, 0, 100100, 0}, g.axis)
+	assert.Len(t, g.stops, 20)
+
+	// A shape inside one period needs that period only.
+	g = got[1].fill.grad
+	require.NotNil(t, g)
+	assert.Equal(t, axis{100000, 0, 100010, 0}, g.axis)
+	assert.Len(t, g.stops, 2)
+}
