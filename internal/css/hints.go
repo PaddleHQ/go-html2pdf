@@ -105,7 +105,7 @@ func (h *hintList) add(name, value string) {
 
 // box adds prefix+side+suffix: value for each of the four sides.
 func (h *hintList) box(prefix, suffix, value string) {
-	for _, s := range sides {
+	for _, s := range Sides {
 		h.add(prefix+s+suffix, value)
 	}
 }
