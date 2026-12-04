@@ -689,18 +689,19 @@ func (a *attrSel) match(n *dom.Node) bool {
 		return true
 	}
 	if a.fold {
-		v = strings.ToLower(v)
+		v = ascii.ToLower(v)
 	}
 	return a.matchValue(v)
 }
 
 // includesWord reports whether the white-space-separated list v contains
-// the word w, as [attr~=w] requires.
+// the word w, as [attr~=w] requires. Like class names, the list splits on
+// ASCII white space only, so [class~=a] and .a agree.
 func includesWord(v, w string) bool {
 	if w == "" || strings.ContainsAny(w, " \t\n\r\f") {
 		return false
 	}
-	for f := range strings.FieldsSeq(v) {
+	for f := range ascii.Fields(v) {
 		if f == w {
 			return true
 		}
