@@ -2,6 +2,7 @@ package css
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/dom"
@@ -91,6 +92,23 @@ func TestComputeCacheReset(t *testing.T) {
 	assert.Equal(t, "blue", c.Compute(p)["color"], "after Add")
 	c.SetBaseURL("http://ex.com/d/")
 	assert.Equal(t, `url("http://ex.com/d/b.png")`, c.Compute(p)["list-style-image"], "after SetBaseURL")
+}
+
+func TestAddResetsElementMemos(t *testing.T) {
+	c := NewCascade()
+	c.Add(Parse(`div p { color: red } li ~ li { color: blue } .k { color: green }`, Options{}), OriginAuthor)
+	doc := dom.Parse(`<div><p>x</p></div><ul><li>a<li class="` + strings.Repeat("k ", manyClassBytes) + `">b</ul>`)
+	for _, n := range elements(doc) {
+		c.Compute(n)
+	}
+	require.NotEmpty(t, c.bits)
+	require.NotEmpty(t, c.main.sets.m)
+	require.NotEmpty(t, c.main.sibs.m)
+	c.Add(Parse(`p { color: blue }`, Options{}), OriginAuthor)
+	assert.Empty(t, c.bits)
+	assert.Empty(t, c.main.sets.m)
+	assert.Empty(t, c.main.sibs.m)
+	assert.Empty(t, c.results.m)
 }
 
 func TestComputeCacheBounded(t *testing.T) {
