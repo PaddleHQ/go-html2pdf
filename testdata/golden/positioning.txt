@@ -1,20 +1,20 @@
 # positioning: width=400 page=0 height=440 overflow=420 background=#00000000
 page 1
-  text x=0 y=218 w=101.16 h=20 base=231.58 size=14 color=#000000 font=Helvetica "Static text after: "
-  text x=101.16 y=218 w=74.69 h=20 base=231.58 size=14 color=#cc0000 font=Helvetica "raised inline"
-  text x=175.85 y=218 w=30.35 h=20 base=231.58 size=14 color=#000000 font=Helvetica " text."
+  text x=0 y=218 w=101.16 h=20 base=232.85 size=14 color=#000000 font=Helvetica "Static text after: "
+  text x=101.16 y=218 w=74.69 h=20 base=232.85 size=14 color=#cc0000 font=Helvetica "raised inline"
+  text x=175.85 y=218 w=30.35 h=20 base=232.85 size=14 color=#000000 font=Helvetica " text."
   rect x=10 y=10 w=304 h=164 color=#f4f4f4 border[t:2 solid #333333 r:2 solid #333333 b:2 solid #333333 l:2 solid #333333]
   rect x=22 y=22 w=60 h=40 color=#cc0000
   rect x=242 y=122 w=60 h=40 color=#0000cc
   rect x=112 y=62 w=100 h=40 color=#00aa00
-  text x=112 y=62 w=57.58 h=20 base=75.58 size=14 color=#000000 font=Helvetica "stretched"
+  text x=112 y=62 w=57.58 h=20 base=76.85 size=14 color=#000000 font=Helvetica "stretched"
   rect x=12 y=12 w=300 h=0 color=#ffc8004d
   rect x=20 y=194 w=400 h=20 color=#eeeeff
-  text x=20 y=194 w=135.38 h=20 base=207.58 size=14 color=#000000 font=Helvetica "Relatively offset block"
+  text x=20 y=194 w=135.38 h=20 base=208.85 size=14 color=#000000 font=Helvetica "Relatively offset block"
   rect x=0 y=252 w=400 h=62 border[t:1 solid #999999 r:1 solid #999999 b:1 solid #999999 l:1 solid #999999]
-  text x=6 y=258 w=119.83 h=20 base=271.58 size=14 color=#000000 font=Helvetica "Static position child"
+  text x=6 y=258 w=119.83 h=20 base=272.85 size=14 color=#000000 font=Helvetica "Static position child"
   rect x=195 y=288 w=199 h=20 color=#ddeeff
-  text x=195 y=288 w=84.81 h=20 base=301.58 size=14 color=#000000 font=Helvetica "Percent width"
+  text x=195 y=288 w=84.81 h=20 base=302.85 size=14 color=#000000 font=Helvetica "Percent width"
   rect x=50 y=400 w=120 h=40 color=#ffdddd
-  text x=50 y=400 w=93.39 h=20 base=413.58 size=14 color=#000000 font=Helvetica "Absolute to the"
-  text x=50 y=420 w=31.14 h=20 base=433.58 size=14 color=#000000 font=Helvetica "page"
+  text x=50 y=400 w=93.39 h=20 base=414.85 size=14 color=#000000 font=Helvetica "Absolute to the"
+  text x=50 y=420 w=31.14 h=20 base=434.85 size=14 color=#000000 font=Helvetica "page"
