@@ -47,13 +47,13 @@ var ErrBlockedAddress = errors.New("html2pdf: connection to a private network ad
 // The errors of a load are not prefixed: the conversion wraps them in a
 // message naming the document or resource that failed.
 var (
-	errInternalLoad      = errors.New("internal error loading")
+	errInternalLoad       = errors.New("internal error loading")
 	errNeedsHTTPTransport = errors.New("html2pdf: Proxy, BypassProxyFor, SSLCrtPath, SSLKeyPath and BlockPrivateNetworks " +
 		"need an HTTPTransport that is an *http.Transport")
 	errGuardDialHooks = errors.New("html2pdf: BlockPrivateNetworks cannot be enforced on an HTTPTransport " +
 		"with Dial, DialTLS or DialTLSContext set")
-	errInvalidPort = errors.New("html2pdf: invalid port in")
-	errNoAddresses = errors.New("html2pdf: no addresses for")
+	errInvalidPort       = errors.New("html2pdf: invalid port in")
+	errNoAddresses       = errors.New("html2pdf: no addresses for")
 	errUnsupportedScheme = errors.New("unsupported URL scheme")
 )
 
