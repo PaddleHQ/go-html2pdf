@@ -36,16 +36,14 @@ func TestUseFanOutWorkBudget(t *testing.T) {
 // A <use> fan-out over a text with empty <tspan>s is charged for every
 // <tspan> collected.
 func TestUseFanOutEmptyTspansWorkBudget(t *testing.T) {
-	old := maxWork
-	maxWork = 200000
-	t.Cleanup(func() { maxWork = old })
+	const maxWork = 200000
 	var sb strings.Builder
 	sb.WriteString("<svg width=10 height=10><defs><text id=a0>" + strings.Repeat("<tspan/>", 4000) + "x</text>")
 	for i := 1; i <= 20; i++ {
 		fmt.Fprintf(&sb, "<g id=a%d><use href='#a%d'/><use href='#a%d'/></g>", i, i-1, i-1)
 	}
 	sb.WriteString("</defs><use href='#a20'/></svg>")
-	im, err := ParseBytes([]byte(sb.String()), Options{})
+	im, err := ParseBytes([]byte(sb.String()), Options{maxWork: maxWork})
 	require.NoError(t, err)
 	assert.LessOrEqual(t, im.Work(), maxWork+20000, "work, want at most about %d", maxWork)
 }
