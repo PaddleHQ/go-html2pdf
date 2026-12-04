@@ -11,6 +11,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 )
 
 // blockedPrefixes are the address blocks BlockPrivateNetworks refuses: those
@@ -198,7 +200,7 @@ func (g *netGuard) proxy(next func(*http.Request) (*url.URL, error)) func(*http.
 			return pu, err
 		}
 		host := req.URL.Hostname()
-		if h := strings.ToLower(strings.TrimSuffix(host, ".")); h == "localhost" || strings.HasSuffix(h, ".localhost") {
+		if h := ascii.ToLower(strings.TrimSuffix(host, ".")); h == "localhost" || strings.HasSuffix(h, ".localhost") {
 			return nil, fmt.Errorf("%w: %s", ErrBlockedAddress, host)
 		}
 		if ip, err := netip.ParseAddr(host); err == nil && isPrivateAddr(ip) {
@@ -278,7 +280,7 @@ func proxyAddr(u *url.URL) string {
 		switch u.Scheme {
 		case schemeHTTPS:
 			port = "443"
-		case "socks5", "socks5h":
+		case schemeSOCKS5, schemeSOCKS5H:
 			port = "1080"
 		default:
 			port = "80"
