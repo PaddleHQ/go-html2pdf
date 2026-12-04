@@ -2,11 +2,7 @@ package layout
 
 import (
 	"math"
-	"slices"
-	"strconv"
 	"strings"
-	"sync"
-	"sync/atomic"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 	"github.com/PaddleHQ/go-html2pdf/internal/css"
@@ -20,7 +16,7 @@ import (
 // is computed, exactly as for plain lengths. Constant folding reduces most
 // expressions to a single leaf, which a Length carries as UPx, UPct or
 // UCalc (pixels plus percentage). What cannot be folded without the base —
-// min(100%, 600px), say — is interned and referenced by a UExpr Length.
+// min(100%, 600px), say — is kept by a UExpr Length, which points at it.
 
 // mathNode is a node of a math expression.
 type mathNode struct {
@@ -60,25 +56,6 @@ func (n *mathNode) eval(base float64) float64 {
 		return math.Max(lo, math.Min(v, hi))
 	}
 	return 0
-}
-
-// key serializes the node for interning.
-func (n *mathNode) key(b *strings.Builder) {
-	b.WriteByte('(')
-	if n.op == 0 {
-		b.WriteString(strconv.FormatFloat(n.px, 'g', -1, 64))
-		b.WriteByte(',')
-		b.WriteString(strconv.FormatFloat(n.pct, 'g', -1, 64))
-	} else {
-		b.WriteByte(n.op)
-		if n.op == '*' {
-			b.WriteString(strconv.FormatFloat(n.k, 'g', -1, 64))
-		}
-		for _, a := range n.args {
-			a.key(b)
-		}
-	}
-	b.WriteByte(')')
 }
 
 // maxMathDepth bounds the nesting of math expressions.
@@ -353,11 +330,7 @@ func mathLength(s string, lc lenCtx) (Length, bool) {
 // nodeLength converts a parsed expression to a Length.
 func nodeLength(n *mathNode) (Length, bool) {
 	if !n.leaf() {
-		idx, ok := internExpr(n)
-		if !ok {
-			return Length{}, false
-		}
-		return Length{V: float64(idx), U: UExpr}, true
+		return Length{U: UExpr, expr: n}, true
 	}
 	if math.IsNaN(n.px) || math.IsInf(n.px, 0) || math.IsNaN(n.pct) || math.IsInf(n.pct, 0) {
 		return Length{}, false
@@ -387,49 +360,4 @@ func numberValue(s string) (float64, bool) {
 		return f, true
 	}
 	return mathNumber(s)
-}
-
-// maxExprs bounds the number of distinct unfoldable expressions kept for the
-// life of the process. Beyond it such declarations are ignored.
-const maxExprs = 1 << 12
-
-// exprs interns unfoldable expressions. Lengths are plain values copied
-// freely between styles, so they refer to expressions by index; readers load
-// the slice without locking.
-var exprs struct {
-	mu    sync.Mutex
-	byKey map[string]int
-	list  atomic.Pointer[[]*mathNode]
-}
-
-func internExpr(n *mathNode) (int, bool) {
-	var b strings.Builder
-	n.key(&b)
-	k := b.String()
-	exprs.mu.Lock()
-	defer exprs.mu.Unlock()
-	if i, ok := exprs.byKey[k]; ok {
-		return i, true
-	}
-	var cur []*mathNode
-	if p := exprs.list.Load(); p != nil {
-		cur = *p
-	}
-	if len(cur) >= maxExprs {
-		return 0, false
-	}
-	next := append(slices.Clip(cur), n)
-	exprs.list.Store(&next)
-	if exprs.byKey == nil {
-		exprs.byKey = map[string]int{}
-	}
-	exprs.byKey[k] = len(cur)
-	return len(cur), true
-}
-
-func exprAt(i int) *mathNode {
-	if p := exprs.list.Load(); p != nil && i >= 0 && i < len(*p) {
-		return (*p)[i]
-	}
-	return nil
 }
