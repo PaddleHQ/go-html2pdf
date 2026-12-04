@@ -33,7 +33,7 @@ page 1 (object page 1)
   text x=55.56 y=142 w=15.68 h=14 base=153.2 size=14 color=#000000 font=SynthLatin-Regular "ód"
   text x=71.24 y=142 w=8.12 h=14 base=153.2 size=14 color=#000000 font=SynthLatinExt-Regular "ź"
   text x=26.44 y=142 w=15.96 h=14 base=153.2 size=14 color=#000000 font=SynthLatin-Regular "2."
-  rect x=10 y=178 w=12.8 h=22
-  text x=11 y=179 w=10.8 h=20 base=195 size=20 color=#000000 font=SynthLatinExt-Regular "Ś"
-  rect x=24.8 y=178 w=93 h=22
-  text x=25.8 y=179 w=91 h=20 base=195 size=20 color=#000000 font=SynthLatin-Regular "Kraków 12"
+  rect x=10 y=178 w=10.64 h=18
+  text x=11 y=179 w=8.64 h=16 base=191.8 size=16 color=#000000 font=SynthLatinExt-Regular "Ś"
+  rect x=22.64 y=178 w=74.8 h=18
+  text x=23.64 y=179 w=72.8 h=16 base=191.8 size=16 color=#000000 font=SynthLatin-Regular "Kraków 12"
