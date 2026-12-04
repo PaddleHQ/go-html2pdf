@@ -22,54 +22,8 @@ var woff2KnownTags = [63]string{
 	"opbd", "prop", "trak", "Zapf", "Silf", "Glat", "Gloc", "Feat", "Sill",
 }
 
-// woff2Reader reads the WOFF2 primitive types from a byte slice. Reading
-// past the end sets err and yields zeros.
-type woff2Reader struct {
-	b   []byte
-	pos int
-	err error
-}
-
-func (r *woff2Reader) fail() {
-	if r.err == nil {
-		r.err = errWOFF2
-	}
-}
-
-func (r *woff2Reader) bytes(n int) []byte {
-	if n < 0 || n > len(r.b)-r.pos {
-		r.fail()
-		r.pos = len(r.b)
-		return nil
-	}
-	b := r.b[r.pos : r.pos+n]
-	r.pos += n
-	return b
-}
-
-func (r *woff2Reader) u8() uint8 {
-	if b := r.bytes(1); b != nil {
-		return b[0]
-	}
-	return 0
-}
-
-func (r *woff2Reader) u16() uint16 {
-	if b := r.bytes(2); b != nil {
-		return u16(b, 0)
-	}
-	return 0
-}
-
-func (r *woff2Reader) u32() uint32 {
-	if b := r.bytes(4); b != nil {
-		return u32(b, 0)
-	}
-	return 0
-}
-
 // base128 reads a UIntBase128.
-func (r *woff2Reader) base128() uint32 {
+func (r *reader) base128() uint32 {
 	var v uint32
 	for i := range 5 {
 		c := r.u8()
@@ -87,7 +41,7 @@ func (r *woff2Reader) base128() uint32 {
 }
 
 // u255 reads a 255UInt16.
-func (r *woff2Reader) u255() int {
+func (r *reader) u255() int {
 	switch c := r.u8(); c {
 	case 253:
 		return int(r.u16())
@@ -110,7 +64,7 @@ type woff2Entry struct {
 
 // decodeWOFF2 decodes a WOFF2 font.
 func decodeWOFF2(data []byte, limit int) ([]byte, error) {
-	r := &woff2Reader{b: data}
+	r := newReader(data)
 	flavor, numTables, compressedSize, err := readWOFF2Header(r, len(data))
 	if err != nil {
 		return nil, err
@@ -160,7 +114,7 @@ func assembleWOFF2(flavor uint32, entries []woff2Entry, limit int) ([]byte, erro
 // readWOFF2Header reads the WOFF2 header of a file of the given size,
 // returning the sfnt flavor, the number of tables and the size of the
 // compressed stream.
-func readWOFF2Header(r *woff2Reader, size int) (flavor uint32, numTables int, compressedSize uint32, err error) {
+func readWOFF2Header(r *reader, size int) (flavor uint32, numTables int, compressedSize uint32, err error) {
 	if r.u32() != 0x774F4632 { // 'wOF2'
 		return 0, 0, 0, errWOFF2
 	}
@@ -171,7 +125,7 @@ func readWOFF2Header(r *woff2Reader, size int) (flavor uint32, numTables int, co
 	r.u32() // totalSfntSize: advisory
 	compressedSize = r.u32()
 	r.bytes(24) // version, metadata and private blocks
-	if r.err != nil || int64(length) != int64(size) || numTables == 0 {
+	if r.bad || int64(length) != int64(size) || numTables == 0 {
 		return 0, 0, 0, errWOFF2
 	}
 	if flavor == 0x74746366 { // 'ttcf'
@@ -183,7 +137,7 @@ func readWOFF2Header(r *woff2Reader, size int) (flavor uint32, numTables int, co
 // readWOFF2Directory reads the table directory, returning its entries and
 // the total size of the decompressed stream. It fails if the stream or the
 // decoded font would be larger than limit.
-func readWOFF2Directory(r *woff2Reader, numTables, limit int) ([]woff2Entry, int64, error) {
+func readWOFF2Directory(r *reader, numTables, limit int) ([]woff2Entry, int64, error) {
 	entries := make([]woff2Entry, numTables)
 	seen := map[string]bool{}
 	var streamSize, total int64 = 0, int64(12 + 16*numTables)
@@ -192,7 +146,7 @@ func readWOFF2Directory(r *woff2Reader, numTables, limit int) ([]woff2Entry, int
 		if err := readWOFF2Entry(r, e); err != nil {
 			return nil, 0, err
 		}
-		if r.err != nil || seen[e.tag] {
+		if r.bad || seen[e.tag] {
 			return nil, 0, errWOFF2
 		}
 		seen[e.tag] = true
@@ -206,7 +160,7 @@ func readWOFF2Directory(r *woff2Reader, numTables, limit int) ([]woff2Entry, int
 }
 
 // readWOFF2Entry reads one table directory entry.
-func readWOFF2Entry(r *woff2Reader, e *woff2Entry) error {
+func readWOFF2Entry(r *reader, e *woff2Entry) error {
 	flags := r.u8()
 	if idx := flags & 63; idx == 63 {
 		e.tag = string(r.bytes(4))
@@ -260,9 +214,9 @@ func checkGlyfLoca(glyf, loca *woff2Entry) error {
 
 // readWOFF2Stream decompresses the table data and hands each entry its
 // part of it.
-func readWOFF2Stream(r *woff2Reader, entries []woff2Entry, compressedSize uint32, streamSize int64) error {
+func readWOFF2Stream(r *reader, entries []woff2Entry, compressedSize uint32, streamSize int64) error {
 	compressed := r.bytes(int(compressedSize))
-	if r.err != nil {
+	if r.bad {
 		return errWOFF2
 	}
 	stream, err := decodeBrotli(compressed, streamSize)
@@ -372,7 +326,7 @@ type glyfTransform struct {
 	numGlyphs   int
 	indexFormat uint16
 
-	nContours, nPoints, flags, glyphs, composites, bboxes, instrs *woff2Reader
+	nContours, nPoints, flags, glyphs, composites, bboxes, instrs *reader
 
 	overlap    []byte // overlapSimpleBitmap, or nil
 	bboxBitmap []byte
@@ -385,7 +339,7 @@ type glyfTransform struct {
 // init reads the header of a transformed glyf table and splits the rest
 // into its streams.
 func (t *glyfTransform) init(b []byte) error {
-	hdr := &woff2Reader{b: b}
+	hdr := newReader(b)
 	hdr.u16() // reserved
 	options := hdr.u16()
 	t.numGlyphs = int(hdr.u16())
@@ -394,23 +348,23 @@ func (t *glyfTransform) init(b []byte) error {
 	for i := range sizes {
 		sizes[i] = int(hdr.u32())
 	}
-	if hdr.err != nil || t.indexFormat > 1 {
+	if hdr.bad || t.indexFormat > 1 {
 		return errWOFF2
 	}
-	var streams [7]*woff2Reader // nContour, nPoints, flag, glyph, composite, bbox, instruction
+	var streams [7]*reader // nContour, nPoints, flag, glyph, composite, bbox, instruction
 	for i, n := range sizes {
-		streams[i] = &woff2Reader{b: hdr.bytes(n)}
+		streams[i] = newReader(hdr.bytes(n))
 	}
 	if options&1 != 0 {
 		t.overlap = hdr.bytes((t.numGlyphs + 7) / 8)
 	}
-	if hdr.err != nil {
+	if hdr.bad {
 		return errWOFF2
 	}
 	t.nContours, t.nPoints, t.flags, t.glyphs = streams[0], streams[1], streams[2], streams[3]
 	t.composites, t.bboxes, t.instrs = streams[4], streams[5], streams[6]
 	t.bboxBitmap = t.bboxes.bytes(4 * ((t.numGlyphs + 31) / 32))
-	if t.bboxes.err != nil {
+	if t.bboxes.bad {
 		return errWOFF2
 	}
 	return nil
@@ -467,7 +421,7 @@ func (t *glyfTransform) appendGlyph(out []byte, g int) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if t.nContours.err != nil {
+	if t.nContours.bad {
 		return nil, errWOFF2
 	}
 	return out, nil
@@ -488,7 +442,7 @@ func (t *glyfTransform) appendSimpleGlyph(out []byte, g, nc int, hasBBox bool) (
 	ilen := t.glyphs.u255()
 	instr := t.instrs.bytes(ilen)
 	bb := t.simpleBBox(hasBBox, total)
-	if t.flags.err != nil || t.glyphs.err != nil || t.instrs.err != nil || t.bboxes.err != nil {
+	if t.flags.bad || t.glyphs.bad || t.instrs.bad || t.bboxes.bad {
 		return nil, errWOFF2
 	}
 	out = appendBE16(out, nc, bb[0], bb[1], bb[2], bb[3])
@@ -511,7 +465,7 @@ func (t *glyfTransform) readEndPoints(ends []int) (total int, err error) {
 		total += t.nPoints.u255()
 		ends[c] = total - 1
 	}
-	if t.nPoints.err != nil || total > 0xFFFF || total > len(t.flags.b)-t.flags.pos {
+	if t.nPoints.bad || total > 0xFFFF || total > len(t.flags.b)-t.flags.pos {
 		return 0, errWOFF2
 	}
 	return total, nil
@@ -574,7 +528,7 @@ func (t *glyfTransform) appendCompositeGlyph(out []byte, hasBBox bool) ([]byte, 
 		out = appendBE16(out, ilen)
 		out = append(out, t.instrs.bytes(ilen)...)
 	}
-	if t.bboxes.err != nil || t.glyphs.err != nil || t.instrs.err != nil {
+	if t.bboxes.bad || t.glyphs.bad || t.instrs.bad {
 		return nil, errWOFF2
 	}
 	return out, nil
@@ -586,7 +540,7 @@ func (t *glyfTransform) skipComponents() (hasInstr bool, err error) {
 	for more := true; more; {
 		f := t.composites.u16()
 		t.composites.bytes(componentSize(f))
-		if t.composites.err != nil {
+		if t.composites.bad {
 			return false, errWOFF2
 		}
 		hasInstr = hasInstr || f&haveInstructions != 0
@@ -634,7 +588,7 @@ func buildLoca(locaOffs []int, indexFormat uint16, glyfLen int) ([]byte, error) 
 
 // tripletDecode decodes a point's coordinate deltas, given its flag (with
 // the on-curve bit cleared) and the glyph stream holding its data.
-func tripletDecode(flag byte, r *woff2Reader) (dx, dy int) {
+func tripletDecode(flag byte, r *reader) (dx, dy int) {
 	withSign := func(f byte, v int) int {
 		if f&1 != 0 {
 			return v
@@ -754,7 +708,7 @@ func reconstructHmtx(b, glyf, loca []byte, head headTable, hhea hheaTable, maxp 
 	if numHMetrics < 1 || numHMetrics > numGlyphs {
 		return nil, errWOFF2
 	}
-	r := &woff2Reader{b: b}
+	r := newReader(b)
 	flags := r.u8()
 	if flags&^3 != 0 || flags&3 == 0 {
 		return nil, errWOFF2
@@ -765,7 +719,7 @@ func reconstructHmtx(b, glyf, loca []byte, head headTable, hhea hheaTable, maxp 
 		advances[i] = int(r.u16())
 	}
 	lsbs := readHmtxLSBs(r, flags, numHMetrics, numGlyphs, xMin)
-	if r.err != nil {
+	if r.bad {
 		return nil, errWOFF2
 	}
 	return encodeHmtx(advances, lsbs), nil
@@ -788,7 +742,7 @@ func glyphXMin(glyf, loca []byte, longLoca bool, g int) int {
 // readHmtxLSBs reads the left side bearings of a transformed hmtx table:
 // those of the first numHMetrics glyphs (flags bit 0) and of the others
 // (bit 1) are omitted when the flag is set and taken from xMin instead.
-func readHmtxLSBs(r *woff2Reader, flags byte, numHMetrics, numGlyphs int, xMin func(int) int) []int {
+func readHmtxLSBs(r *reader, flags byte, numHMetrics, numGlyphs int, xMin func(int) int) []int {
 	lsbs := make([]int, numGlyphs)
 	for i := range lsbs {
 		omitted := byte(2)
