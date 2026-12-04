@@ -157,8 +157,20 @@ func TestBlockPrivateNetworksProxy(t *testing.T) {
 		assert.ErrorIs(t, load(u), ErrBlockedAddress, "%s through proxy", u)
 	}
 	mu.Lock()
-	defer mu.Unlock()
 	assert.Len(t, seen, 1, "proxy saw, want only the public request")
+	mu.Unlock()
+
+	// A request that bypasses the proxy is checked like any other, even to
+	// the proxy's own address after a request went through the proxy.
+	proxyHost := netip.MustParseAddrPort(proxy.Listener.Addr().String()).Addr().String()
+	d = New(BlockPrivateNetworks(true))
+	d.AddPage("http://example.invalid/page", Proxy(proxy.URL), BypassProxyFor(proxyHost))
+	d.AddPage(proxy.URL+"/direct", Proxy(proxy.URL), BypassProxyFor(proxyHost))
+	_, err := d.Bytes()
+	require.ErrorIs(t, err, ErrBlockedAddress, "direct request to the proxy's address")
+	mu.Lock()
+	defer mu.Unlock()
+	assert.Len(t, seen, 2, "proxy saw, want only the proxied page")
 }
 
 type recordingTransport struct{ urls []string }
