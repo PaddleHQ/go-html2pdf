@@ -72,7 +72,7 @@ func TestConformance(t *testing.T) {
 			require.NoError(t, err, "line %d", line)
 			text = append(text, rune(r))
 		}
-		base := Auto
+		base := auto
 		switch fields[1] {
 		case "0":
 			base = LTR
