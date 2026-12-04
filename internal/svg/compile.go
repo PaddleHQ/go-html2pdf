@@ -1,12 +1,11 @@
 package svg
 
 import (
-	"encoding/base64"
-	"net/url"
 	"strings"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 	"github.com/PaddleHQ/go-html2pdf/internal/css"
+	"github.com/PaddleHQ/go-html2pdf/internal/datauri"
 	"github.com/PaddleHQ/go-html2pdf/internal/dom"
 	"github.com/PaddleHQ/go-html2pdf/internal/font"
 	"github.com/PaddleHQ/go-html2pdf/internal/pdf"
@@ -834,63 +833,6 @@ func (c *compiler) nestedClips(p props, bbox func() (rect, bool), vp viewport, d
 	return c.clipPaths(v, bbox, vp, depth+1)
 }
 
-// decodeDataURI returns the payload of a data: URI.
-func decodeDataURI(uri string) ([]byte, bool) {
-	rest, ok := cutPrefixFold(strings.TrimSpace(uri), "data:")
-	if !ok {
-		return nil, false
-	}
-	meta, payload, ok := strings.Cut(rest, ",")
-	if !ok {
-		return nil, false
-	}
-	if _, isB64 := cutSuffixFold(strings.TrimSpace(meta), ";base64"); isB64 {
-		return decodeBase64Payload(payload)
-	}
-	data, err := url.PathUnescape(payload)
-	if err != nil {
-		return []byte(payload), true
-	}
-	return []byte(data), true
-}
-
-// decodeBase64Payload decodes the payload of a base64 data: URI, which may
-// contain white space and percent escapes, and may lack padding.
-func decodeBase64Payload(payload string) ([]byte, bool) {
-	payload = strings.Map(dropURISpace, payload)
-	if u, err := url.PathUnescape(payload); err == nil {
-		payload = u
-	}
-	payload = strings.TrimRight(payload, "=")
-	data, err := base64.RawStdEncoding.DecodeString(payload)
-	if err != nil {
-		data, err = base64.RawURLEncoding.DecodeString(payload)
-	}
-	return data, err == nil
-}
-
-// dropURISpace is a strings.Map function that removes white space.
-func dropURISpace(r rune) rune {
-	if r == ' ' || r == '\t' || r == '\n' || r == '\r' {
-		return -1
-	}
-	return r
-}
-
-func cutPrefixFold(s, prefix string) (string, bool) {
-	if len(s) >= len(prefix) && strings.EqualFold(s[:len(prefix)], prefix) {
-		return s[len(prefix):], true
-	}
-	return s, false
-}
-
-func cutSuffixFold(s, suffix string) (string, bool) {
-	if len(s) >= len(suffix) && strings.EqualFold(s[len(s)-len(suffix):], suffix) {
-		return s[:len(s)-len(suffix)], true
-	}
-	return s, false
-}
-
 func (c *compiler) image(n *dom.Node, st *style, vp viewport) *node {
 	if !st.visible {
 		return nil
@@ -949,10 +891,10 @@ func (c *compiler) imageData(ref string) []byte {
 	if ref == "" {
 		return nil
 	}
-	if data, ok := decodeDataURI(ref); ok {
+	if _, data, err := datauri.Decode(ref); err == nil {
 		return data
 	}
-	if _, isData := cutPrefixFold(ref, "data:"); isData || c.opts.LoadImage == nil {
+	if datauri.Is(ref) || c.opts.LoadImage == nil {
 		return nil
 	}
 	data, err := c.opts.LoadImage(ImageRef{Href: ref, Base: c.imageBase, Depth: c.imageDepth})
@@ -971,7 +913,7 @@ func (c *compiler) imageSource(data []byte, ref string) (natural rect, sub *Imag
 			return rect{}, nil, false
 		}
 		base := ref
-		if _, isData := cutPrefixFold(ref, "data:"); isData {
+		if datauri.Is(ref) {
 			base = c.imageBase
 		}
 		parsed, err := parseBytes(data, c.opts, c.imageDepth+1, base, c.shared)

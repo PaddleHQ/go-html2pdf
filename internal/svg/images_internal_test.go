@@ -198,29 +198,6 @@ func TestImages(t *testing.T) {
 	assert.Equal(t, 2, strings.Count(buf.String(), "/Im1 Do"), "image draws")
 }
 
-func TestDataURI(t *testing.T) {
-	for _, tc := range []struct {
-		in, want string
-		ok       bool
-	}{
-		{"data:text/plain;base64,aGVsbG8=", "hello", true},
-		{"data:;base64,aGVsbG8", "hello", true},
-		{"DATA:image/png;BASE64,aGVs\n bG8=", "hello", true},
-		{"data:text/plain;base64,aGVsbG8%3D", "hello", true},
-		{"data:,hello%20world", "hello world", true},
-		{"data:image/svg+xml;utf8,<svg/>", "<svg/>", true},
-		{"data:text/plain,100%", "100%", true},
-		{"data:text/plain;base64,@@@", "", false},
-		{"data:nocomma", "", false},
-		{"http://example.com/a.png", "", false},
-		{"", "", false},
-	} {
-		got, ok := decodeDataURI(tc.in)
-		assert.Equal(t, tc.ok, ok, "decodeDataURI(%q) ok", tc.in)
-		assert.Equal(t, tc.want, string(got), "decodeDataURI(%q)", tc.in)
-	}
-}
-
 func TestInlineHTML(t *testing.T) {
 	root := inlineSVG(t)
 	im, err := Parse(root, testOptions)
