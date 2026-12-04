@@ -55,28 +55,26 @@ func (f *Face) Kern(left, right uint16) float64 {
 	if t == nil {
 		return 0
 	}
-	t.kernOnce.Do(func() { t.kern = f.loadKerning() })
+	t.kernOnce.Do(func() { t.kern = f.loadKerning(t.dir) })
 	if t.kern == nil {
 		return 0
 	}
 	return float64(t.kern.get(left, right)) * t.scale
 }
 
-// loadKerning reads the face's kerning tables, or returns nil if it has none.
-func (f *Face) loadKerning() *kerning {
+// loadKerning reads the face's kerning tables, found through the table
+// directory the face loaded, or returns nil if it has none.
+func (f *Face) loadKerning(dir tableDir) *kerning {
+	// Uncached, like Subset: the kerning keeps its own copy of the tables.
 	r, done, err := f.src.open()
 	if err != nil {
 		return nil
 	}
 	defer done()
-	return readKerning(r, f.src.offset)
+	return readKerning(r, dir)
 }
 
-func readKerning(r io.ReaderAt, off uint32) *kerning {
-	dir, err := readDir(r, off)
-	if err != nil {
-		return nil
-	}
+func readKerning(r io.ReaderAt, dir tableDir) *kerning {
 	read := func(tag string) []byte {
 		if rec, ok := dir[tag]; !ok || rec.length > maxKernTable {
 			return nil
