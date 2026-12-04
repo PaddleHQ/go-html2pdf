@@ -297,6 +297,23 @@ func TestCSSString(t *testing.T) {
 	assert.Equal(t, "�", cssString(`"\0"`, attr), "NUL escape")
 }
 
+func TestInlineSVGGetsAncestorCustomProperties(t *testing.T) {
+	doc := dom.Parse(`<html style="--a:1;--b:2"><body style="--b:3"><p style="--c:4"><svg></svg></p></body></html>`)
+	cas := css.NewCascade()
+	cas.Add(css.DefaultUA(), css.OriginUA)
+	var inherited map[string]string
+	Layout(doc, Config{
+		Width: 400, Fonts: font.NewEmptyCollection(), Cascade: cas,
+		InlineSVG: func(_ *dom.Node, inh map[string]string, _ float64) (string, float64, float64, bool) {
+			inherited = inh
+			return "svg1", 30, 15, true
+		},
+	})
+	for name, want := range map[string]string{"--a": "1", "--b": "3", "--c": "4"} {
+		assert.Equal(t, want, inherited[name], name)
+	}
+}
+
 func TestInlineSVGGetsParentAndRootFontSize(t *testing.T) {
 	doc := dom.Parse(`<html style="font-size:20px"><body><p style="font-size:10px;color:red"><svg></svg></p></body></html>`)
 	cas := css.NewCascade()
