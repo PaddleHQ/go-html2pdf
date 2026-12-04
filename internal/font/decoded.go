@@ -21,33 +21,18 @@ const decodedFaceOverhead = 4 << 10
 // accepts. It keeps a copy of data and fails, as AddData would, if no face
 // is usable.
 func Decode(data []byte) (*Decoded, error) {
-	data, err := unwrapFont(bytes.Clone(data))
+	faces, err := memoryFaces(bytes.Clone(data))
 	if err != nil {
 		return nil, err
 	}
-	faces, err := scanReader(bytes.NewReader(data))
+	usable, err := usableFaces(faces)
 	if err != nil {
 		return nil, err
 	}
-	d := &Decoded{size: int64(len(data))}
-	var firstErr error
-	for _, f := range faces {
-		f.src.data = data
+	d := &Decoded{faces: usable, size: int64(len(usable[0].src.data))}
+	for _, f := range usable {
 		t := f.load()
-		if t == nil {
-			if firstErr == nil {
-				firstErr = f.src.err
-			}
-			continue
-		}
-		d.faces = append(d.faces, f)
 		d.size += int64(len(t.hmtx)+len(t.cmap)+len(f.psName)+len(f.family)+len(f.legacyFamily)+len(f.subfamily)) + decodedFaceOverhead
-	}
-	if len(d.faces) == 0 {
-		if firstErr == nil {
-			firstErr = errNoGlyf
-		}
-		return nil, firstErr
 	}
 	return d, nil
 }
