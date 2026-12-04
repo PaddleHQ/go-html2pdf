@@ -32,10 +32,10 @@ func (r *run) startTagging() error {
 	}
 	r.tagElems = map[tagKey][]*pdf.StructElem{}
 	if strings.TrimSpace(r.pdf.Info.Title) == "" {
-		r.logf(logWarn, "tagged PDF: the document has no title; set one with a <title> element or the Title option")
+		r.log.WarnContext(r.ctx, "tagged PDF: the document has no title; set one with a <title> element or the Title option")
 	}
 	if strings.TrimSpace(r.pdf.Info.Lang) == "" {
-		r.logf(logWarn, "tagged PDF: the document has no language; set it with <html lang> or the Lang option")
+		r.log.WarnContext(r.ctx, "tagged PDF: the document has no language; set it with <html lang> or the Lang option")
 	}
 	return nil
 }
@@ -73,17 +73,17 @@ func (r *run) addStructElem(t *layout.Tag, parent *pdf.StructElem, inherited str
 	if t.Lang != "" {
 		lang = t.Lang
 	}
-	if differs && typ == "" {
-		typ = "Div" // the root element's language is not the document's
+	if differs && typ == pdf.StructGroup {
+		typ = pdf.StructDiv // the root element's language is not the document's
 	}
 	e = r.pdf.AddStructElem(parent, typ)
 	if differs {
 		e.SetLang(t.Lang)
 	}
-	switch typ {
-	case "Figure":
+	switch typ { //nolint:exhaustive // only these types take attributes
+	case pdf.StructFigure:
 		e.SetAlt(t.Alt)
-	case "TH", "TD":
+	case pdf.StructTH, pdf.StructTD:
 		e.SetTableAttrs(t.Scope, t.RowSpan, t.ColSpan)
 	}
 	return e, lang
@@ -106,7 +106,7 @@ func (r *run) structFunc(st *objState) func(int32) *pdf.StructElem {
 
 // annotElem returns the element of type typ (Link or Form) that an item's
 // Tag belongs to, with its alternate description, for SetAnnotTag.
-func (r *run) annotElem(st *objState, tag int32, typ string) (elem *pdf.StructElem, alt string) {
+func (r *run) annotElem(st *objState, tag int32, typ pdf.StructType) (elem *pdf.StructElem, alt string) {
 	if !r.g.tagged {
 		return nil, ""
 	}
@@ -120,10 +120,10 @@ func (r *run) annotElem(st *objState, tag int32, typ string) (elem *pdf.StructEl
 	return nil, ""
 }
 
-// hfArtifact returns the artifact subtype of a page header or footer.
-func hfArtifact(hs *hfState) string {
+// hfArtifact returns the artifact kind of a page header or footer.
+func hfArtifact(hs *hfState) pdf.ArtifactKind {
 	if hs.header {
-		return "Header"
+		return pdf.ArtifactHeader
 	}
-	return "Footer"
+	return pdf.ArtifactFooter
 }
