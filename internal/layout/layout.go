@@ -161,7 +161,7 @@ func (c *ctx) marginTop(b *Box, cw float64) float64 {
 	if b.collapsesTop(cw) {
 		for _, k := range b.Kids {
 			if inFlowBlock(k) {
-				if k.St.Clear == kwNone {
+				if k.St.Clear == clearNone {
 					m = collapse(m, c.marginTop(k, cw))
 				}
 				break
@@ -303,12 +303,13 @@ func (l *blockLayout) autoSides() (la, ra bool) {
 		return la, ra
 	}
 	switch l.b.parentAlign {
-	case kwCenter:
+	case alignCenter:
 		return true, true
-	case kwLeft:
+	case alignLeft:
 		return false, true
-	case kwRight:
+	case alignRight:
 		return true, false
+	case alignStart, alignEnd, alignJustify:
 	}
 	return la, ra
 }
@@ -358,7 +359,7 @@ func (l *blockLayout) decorate() {
 
 func (c *ctx) boxItem(st *Style, x, y, w, h float64) Item {
 	it := Item{Kind: IRect, X: x, Y: y, W: w, H: h}
-	if st.Visibility == kwHidden {
+	if st.Visibility == visHidden {
 		return Item{}
 	}
 	if !c.cfg.NoBackground {
@@ -407,7 +408,7 @@ func (c *ctx) flowKid(l *kidsLayout, k *Box) {
 func (c *ctx) kidTop(l *kidsLayout, k *Box) float64 {
 	st := k.St
 	mt := c.marginTop(k, l.w)
-	if l.first && l.hoistTop && st.Clear == kwNone {
+	if l.first && l.hoistTop && st.Clear == clearNone {
 		mt = 0
 	}
 	cy := l.cursor + collapse(l.pend, mt)
