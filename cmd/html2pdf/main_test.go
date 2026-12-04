@@ -5,6 +5,7 @@ import (
 	"context"
 	"image"
 	"image/png"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -442,4 +444,39 @@ func TestExitStatuses(t *testing.T) {
 	}
 	r := runArgs(t, "", srv.URL+"/missing", "out.pdf")
 	assert.Contains(t, r.stderr, "Exit with code 2 due to http error: 404 Not Found")
+}
+
+// An input of "-" in --read-args-from-stdin is a usage error: stdin holds
+// the arguments.
+func TestReadArgsFromStdinRejectsDash(t *testing.T) {
+	workdir(t)
+	r := runArgs(t, "a.html a.pdf\n- dash.pdf\nb.html b.pdf\n", "-q", "--read-args-from-stdin")
+	assert.Equal(t, exitUsageError, r.status)
+	assert.Contains(t, r.stderr, "- cannot be used as an input with --read-args-from-stdin")
+	readPDF(t, "a.pdf")
+	readPDF(t, "b.pdf")
+	assert.NoFileExists(t, "dash.pdf")
+}
+
+// Canceling the context, as a signal does, stops a wait on stdin.
+func TestCancelStopsStdinReads(t *testing.T) {
+	workdir(t)
+	for _, args := range [][]string{{"-q", "-", "out.pdf"}, {"-q", "--read-args-from-stdin"}} {
+		pr, pw := io.Pipe()
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan int, 1)
+		go func() {
+			var out, errb bytes.Buffer
+			done <- run(ctx, args, pr, &out, &errb)
+		}()
+		time.Sleep(50 * time.Millisecond)
+		cancel()
+		select {
+		case status := <-done:
+			assert.Equal(t, exitError, status, "%v", args)
+		case <-time.After(5 * time.Second):
+			t.Errorf("%v: still waiting on stdin after the cancel", args)
+		}
+		require.NoError(t, pw.Close())
+	}
 }
