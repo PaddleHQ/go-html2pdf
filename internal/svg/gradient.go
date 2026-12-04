@@ -496,6 +496,10 @@ func (c *compiler) refPaint(id string, st *style, bbox func() (rect, bool), vp v
 		return paint{}, false
 	}
 	if p, ok := def.instantiate(bbox, vp, st); ok {
+		if p.grad != nil {
+			// A tiled gradient is drawn with all its stops, per instance.
+			c.work += len(p.grad.stops) + len(p.grad.alpha)
+		}
 		return p, true
 	}
 	// A gradient without stops is no reference at all; one that does not

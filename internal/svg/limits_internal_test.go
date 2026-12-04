@@ -88,3 +88,14 @@ func TestUseFanOutCascadesOnce(t *testing.T) {
 	assert.Less(t, styled, 2*(sheet+plain)+20*time.Millisecond,
 		"10,000 instances: %v with 3,000 rules, %v with one; 10 instances with 3,000 rules: %v", styled, plain, sheet)
 }
+
+// Every stop a repeated gradient tiles to is charged to the work budget,
+// once per instance.
+func TestUseFanOutChargesTiledStops(t *testing.T) {
+	src := fanOut(`<linearGradient id="g" x2=".0001" spreadMethod="repeat">`+
+		`<stop stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient>`,
+		`<rect id=a0 width=1 height=1 fill="url(#g)"/>`, 2)
+	im, err := ParseBytes([]byte(src), Options{})
+	require.NoError(t, err)
+	assert.GreaterOrEqual(t, im.Work(), 100*maxSpreadStops, "100 instances of %d stops", maxSpreadStops)
+}
