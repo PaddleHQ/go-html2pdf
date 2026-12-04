@@ -507,7 +507,7 @@ func freezeViolations(line []*flexItem, violation float64) {
 func (c *ctx) flexColumnLayout(b *Box, kids []*Box, x, y, w, defH float64) float64 {
 	st := b.St
 	gap := st.Gap[0]
-	if strings.HasSuffix(st.FlexDir, "-reverse") {
+	if st.FlexDir.reverse() {
 		rev := make([]*Box, len(kids))
 		for i, k := range kids {
 			rev[len(kids)-1-i] = k
@@ -542,8 +542,8 @@ func (c *ctx) columnItem(st *Style, k *Box, x, w, cur float64) (it *flexItem, cy
 	ml, mr := ks.Margin[left].px(w), ks.Margin[right].px(w)
 	align := c.alignOf(st, ks)
 	stretch := -1.0
-	if align == kwStretch && !ks.Margin[left].auto() && !ks.Margin[right].auto() {
-		stretch = math.Max(w-hx-ml-mr, 0)
+	if align == flexStretch && !ks.Margin[left].auto() && !ks.Margin[right].auto() {
+		stretch = max(w-hx-ml-mr, 0)
 	}
 	fw := c.usedWidth(k, w, stretch)
 	px := columnX(st, ks, align, x, w-fw-hx-ml-mr)
@@ -554,7 +554,7 @@ func (c *ctx) columnItem(st *Style, k *Box, x, w, cur float64) (it *flexItem, cy
 
 // columnX returns the left edge of an item of a column flex container at
 // x, given the free space beside it.
-func columnX(st, ks *Style, align string, x, free float64) float64 {
+func columnX(st, ks *Style, align FlexAlign, x, free float64) float64 {
 	px := x
 	if free > 0 {
 		la, ra := ks.Margin[left].auto(), ks.Margin[right].auto()
@@ -564,9 +564,9 @@ func columnX(st, ks *Style, align string, x, free float64) float64 {
 		case la:
 			px += free
 		case ra:
-		case align == kwCenter:
+		case align == flexCenter:
 			px += free / 2
-		case align == kwFlexEnd, st.RTL && align == kwFlexStart:
+		case align == flexEnd, st.RTL && align == flexStart:
 			px += free
 		}
 	}
@@ -620,34 +620,34 @@ func (c *ctx) distributeColumn(st *Style, items []*flexItem, free float64) {
 
 // columnLead is the space justify-content puts before item i of n in a
 // column with free space free and no growing items.
-func columnLead(justify string, i int, n, free float64) float64 {
+func columnLead(justify FlexAlign, i int, n, free float64) float64 {
 	if i == 0 {
 		return firstColumnLead(justify, n, free)
 	}
 	switch justify {
-	case kwSpaceBetween:
+	case flexSpaceBetween:
 		if n > 1 {
 			return free / (n - 1)
 		}
-	case kwSpaceAround:
+	case flexSpaceAround:
 		return free / n
-	case kwSpaceEvenly:
+	case flexSpaceEvenly:
 		return free / (n + 1)
 	}
 	return 0
 }
 
 // firstColumnLead is columnLead for the first item.
-func firstColumnLead(justify string, n, free float64) float64 {
+func firstColumnLead(justify FlexAlign, n, free float64) float64 {
 	switch justify {
-	case kwFlexEnd:
+	case flexEnd:
 		return free
-	case kwCenter:
+	case flexCenter:
 		return free / 2
-	case kwSpaceAround:
+	case flexSpaceAround:
 		lead := free / n
 		return lead / 2
-	case kwSpaceEvenly:
+	case flexSpaceEvenly:
 		return free / (n + 1)
 	}
 	return 0
@@ -656,7 +656,7 @@ func firstColumnLead(justify string, n, free float64) float64 {
 // growColumnItem gives a growing item its share of the free space and
 // returns it.
 func (c *ctx) growColumnItem(it *flexItem, free, sumGrow float64) float64 {
-	extra := free * it.b.St.Grow / math.Max(sumGrow, 1)
+	extra := free * it.b.St.Grow / max(sumGrow, 1)
 	if it.b.bgIdx >= 0 && it.b.bgIdx < len(c.items) {
 		c.items[it.b.bgIdx].H += extra
 	}
