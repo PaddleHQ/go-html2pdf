@@ -1,0 +1,108 @@
+package font
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+)
+
+// systemFontSeed returns a small real font from the machine, if one is found.
+func systemFontSeed() []byte {
+	var dirs []string
+	switch runtime.GOOS {
+	case "darwin":
+		dirs = []string{"/System/Library/Fonts/Supplemental", "/Library/Fonts", "/System/Library/Fonts"}
+	case "windows":
+		dirs = []string{`C:\Windows\Fonts`}
+	default:
+		dirs = []string{"/usr/share/fonts", "/usr/local/share/fonts"}
+	}
+	var found []byte
+	for _, d := range dirs {
+		// The callback never fails: unreadable entries are skipped.
+		_ = filepath.WalkDir(d, func(p string, e os.DirEntry, err error) error {
+			if err == nil && found == nil && !e.IsDir() && isSmallTTF(p, e) {
+				found, _ = os.ReadFile(p)
+			}
+			return nil
+		})
+		if found != nil {
+			break
+		}
+	}
+	return found
+}
+
+// isSmallTTF reports whether a directory entry is a .ttf file under 150 KB.
+func isSmallTTF(p string, e os.DirEntry) bool {
+	if ext := filepath.Ext(p); ext != ".ttf" && ext != ".TTF" {
+		return false
+	}
+	info, err := e.Info()
+	return err == nil && info.Size() < 150<<10
+}
+
+// FuzzAddData feeds arbitrary bytes through Collection.AddData and then
+// exercises everything the renderer does with a face: matching, metrics,
+// glyph lookup and advances.
+func FuzzAddData(f *testing.F) {
+	var seeds [][]byte
+	for _, format := range []int{4, 6, 12} {
+		seeds = append(seeds, testFont(format, "Testy", format == 6, format == 12))
+	}
+	// FUZZ_NO_SYSFONT=1 drops the (large) real-font seed, which makes the
+	// fuzzing engine much slower while it mutates and minimizes inputs.
+	if sys := systemFontSeed(); sys != nil && os.Getenv("FUZZ_NO_SYSFONT") == "" {
+		seeds = append(seeds, sys)
+	}
+	for _, s := range seeds {
+		f.Add(s)
+		for _, n := range []int{0, 4, 12, 40, 100, len(s) / 3, len(s) / 2, len(s) - 1} {
+			if n >= 0 && n < len(s) {
+				f.Add(append([]byte(nil), s[:n]...))
+			}
+		}
+		// Mutated variants: corrupt a few header and table-directory bytes.
+		for _, off := range []int{4, 5, 12, 16, 20, 24, 28, 32, 36, 44, 50} {
+			if off >= len(s) {
+				continue
+			}
+			m := append([]byte(nil), s...)
+			m[off] ^= 0xFF
+			f.Add(m)
+			m2 := append([]byte(nil), s...)
+			m2[off] = 0x7F
+			f.Add(m2)
+		}
+	}
+	f.Add([]byte("ttcf\x00\x01\x00\x00\x00\x00\x00\x01\x00\x00\x00\x10"))
+	f.Add([]byte("OTTO\x00\x00\x00\x00"))
+	f.Add([]byte{0, 1, 0, 0, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0})
+
+	f.Fuzz(func(_ *testing.T, data []byte) {
+		if len(data) > 1<<20 {
+			return
+		}
+		c := NewEmptyCollection()
+		if err := c.AddData(data, "", 400, false); err != nil {
+			return
+		}
+		c.Match([]string{"nosuchfamily"}, 700, true)
+		for _, face := range c.added.faces {
+			_ = face.PostScriptName()
+			_, _, _, _, _ = face.Family(), face.Bold(), face.Italic(), face.IsStandard(), face.NumGlyphs()
+			_, _, _, _, _ = face.Ascent(), face.Descent(), face.LineGap(), face.XHeight(), face.CapHeight()
+			_, _, _, _ = face.UnderlinePosition(), face.UnderlineThickness(), face.ItalicAngle(), face.StemV()
+			_ = face.BBox()
+			for _, r := range []rune{'A', 'B', 'a', ' ', 0xE9, 0x627, 0x4E2D, 0x1F600, 0xFFFF, -1} {
+				face.Has(r)
+				face.Advance(r)
+				if g := face.GlyphID(r); g != 0 {
+					face.GlyphAdvance(g)
+				}
+			}
+			face.GlyphAdvance(0xFFFF)
+		}
+	})
+}
