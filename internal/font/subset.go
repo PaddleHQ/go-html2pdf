@@ -15,7 +15,7 @@ import (
 // present, cvt, fpgm and prep.
 func (f *Face) Subset(used map[uint16]bool) ([]byte, error) {
 	if f.std != nil {
-		return nil, ErrStandardSubset
+		return nil, errStandardSubset
 	}
 	t := f.load()
 	if t == nil {
@@ -64,11 +64,8 @@ func (f *Face) Subset(used map[uint16]bool) ([]byte, error) {
 
 // Errors from Subset.
 var (
-	// ErrStandardSubset reports an attempt to subset a standard font.
-	ErrStandardSubset = errors.New("font: standard fonts cannot be subset")
-	// ErrSubsetTables reports a TrueType face without the tables a subset
-	// is built from.
-	ErrSubsetTables = errors.New("font: cannot subset: required tables missing")
+	errStandardSubset = errors.New("font: standard fonts cannot be subset")
+	errSubsetTables   = errors.New("font: cannot subset: required tables missing")
 )
 
 // glyfSource is the TrueType face a subset is built from: the tables it
@@ -89,7 +86,7 @@ func readGlyfSource(dir tableDir, r io.ReaderAt, t *ttFont) (glyfSource, error) 
 	s.loca = dir.read(r, tagLoca)
 	// The lengths loadTT checked, should the file have changed since.
 	if len(s.head) < 54 || len(s.hhea) < 36 || len(s.maxp) < 6 || s.loca == nil || !dir.has(tagGlyf) {
-		return glyfSource{}, ErrSubsetTables
+		return glyfSource{}, errSubsetTables
 	}
 	return s, nil
 }
