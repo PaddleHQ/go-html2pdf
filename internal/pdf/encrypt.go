@@ -56,28 +56,36 @@ const (
 )
 
 // SetEncryption turns password protection on with the given settings, or
-// off with nil. It cannot be combined with PDF/A.
-func (d *Document) SetEncryption(e *Encryption) {
+// off with nil. It fails, and keeps the previous setting, when an AES-128
+// password has a character outside PDFDocEncoding. Encryption cannot be
+// combined with PDF/A (see PDFAProblem).
+func (d *Document) SetEncryption(e *Encryption) error {
 	if e == nil {
 		d.encryption = nil
-		return
+		return nil
 	}
-	c := *e
-	d.encryption = &c
+	s := &encryption{Encryption: *e}
+	if !e.AES128 {
+		s.user, s.owner = utf8Password(e.UserPassword), utf8Password(e.OwnerPassword)
+		d.encryption = s
+		return nil
+	}
+	var err error
+	if s.user, err = pdfDocPassword(e.UserPassword); err != nil {
+		return fmt.Errorf("%w in the user password", err)
+	}
+	if s.owner, err = pdfDocPassword(e.OwnerPassword); err != nil {
+		return fmt.Errorf("%w in the owner password", err)
+	}
+	d.encryption = s
+	return nil
 }
 
-// CheckEncryption reports settings WriteTo would reject: revision 4
-// passwords with characters outside PDFDocEncoding.
-func CheckEncryption(e *Encryption) error {
-	if e.AES128 {
-		if _, err := pdfDocPassword(e.UserPassword); err != nil {
-			return fmt.Errorf("user password: %w", err)
-		}
-		if _, err := pdfDocPassword(e.OwnerPassword); err != nil {
-			return fmt.Errorf("owner password: %w", err)
-		}
-	}
-	return nil
+// encryption is a setting of SetEncryption with its passwords encoded for
+// its revision.
+type encryption struct {
+	Encryption
+	user, owner []byte
 }
 
 // encryptor encrypts the strings and streams of one document.
@@ -103,38 +111,36 @@ func permissionValue(perms uint32) uint32 {
 	return 0xFFFFF0C0 | perms&PermAll
 }
 
-func newEncryptor(e *Encryption) (*encryptor, error) {
-	enc := &encryptor{id: randomBytes(16)}
-	p := permissionValue(e.Permissions)
-	if e.AES128 {
-		user, err := pdfDocPassword(e.UserPassword)
-		if err != nil {
-			return nil, fmt.Errorf("pdf: user password: %w", err)
-		}
-		owner, err := pdfDocPassword(e.OwnerPassword)
-		if err != nil {
-			return nil, fmt.Errorf("pdf: owner password: %w", err)
-		}
-		if len(owner) == 0 {
-			owner = randomBytes(32)
-		}
-		enc.rev = 4
-		o := r4OwnerHash(owner, user)
-		enc.key = r4FileKey(user, o, p, enc.id)
-		u := r4UserHash(enc.key, enc.id)
-		enc.dict = fmt.Sprintf("<< /Filter /Standard /V 4 /R 4 /Length 128"+
-			" /CF << /StdCF << /Type /CryptFilter /CFM /AESV2 /AuthEvent /DocOpen /Length 16 >> >>"+
-			" /StmF /StdCF /StrF /StdCF /O %s /U %s /P %d /EncryptMetadata true >>",
-			hexString(o), hexString(u), int32(p))
-		return enc, nil
-	}
-
-	user, owner := utf8Password(e.UserPassword), utf8Password(e.OwnerPassword)
+// newEncryptor returns the encryptor of a document with encryption e. An
+// empty owner password is replaced by a random one.
+func newEncryptor(e *encryption) *encryptor {
+	owner := e.owner
 	if len(owner) == 0 {
 		owner = randomBytes(32)
 	}
-	enc.rev = 6
-	enc.key = randomBytes(32)
+	p := permissionValue(e.Permissions)
+	if e.AES128 {
+		return newR4Encryptor(e.user, owner, p)
+	}
+	return newR6Encryptor(e.user, owner, p)
+}
+
+// newR4Encryptor sets up revision 4, AES-128 (ISO 32000-1 7.6.3).
+func newR4Encryptor(user, owner []byte, p uint32) *encryptor {
+	enc := &encryptor{rev: 4, id: randomBytes(16)}
+	o := r4OwnerHash(owner, user)
+	enc.key = r4FileKey(user, o, p, enc.id)
+	u := r4UserHash(enc.key, enc.id)
+	enc.dict = fmt.Sprintf("<< /Filter /Standard /V 4 /R 4 /Length 128"+
+		" /CF << /StdCF << /Type /CryptFilter /CFM /AESV2 /AuthEvent /DocOpen /Length 16 >> >>"+
+		" /StmF /StdCF /StrF /StdCF /O %s /U %s /P %d /EncryptMetadata true >>",
+		hexString(o), hexString(u), int32(p))
+	return enc
+}
+
+// newR6Encryptor sets up revision 6, AES-256 (ISO 32000-2 7.6.4).
+func newR6Encryptor(user, owner []byte, p uint32) *encryptor {
+	enc := &encryptor{rev: 6, id: randomBytes(16), key: randomBytes(32)}
 	u, ue := r6Hashes(enc.key, user, nil)
 	o, oe := r6Hashes(enc.key, owner, u)
 	perms := make([]byte, 16)
@@ -147,7 +153,7 @@ func newEncryptor(e *Encryption) (*encryptor, error) {
 		" /CF << /StdCF << /Type /CryptFilter /CFM /AESV3 /AuthEvent /DocOpen /Length 32 >> >>"+
 		" /StmF /StdCF /StrF /StdCF /O %s /U %s /OE %s /UE %s /P %d /Perms %s /EncryptMetadata true >>",
 		hexString(o), hexString(u), hexString(oe), hexString(ue), int32(p), hexString(perms))
-	return enc, nil
+	return enc
 }
 
 // encrypt returns data encrypted for object id: a random 16-byte IV
@@ -272,7 +278,7 @@ func pdfDocPassword(s string) ([]byte, error) {
 		case r == '\t', r == '\n', r == '\r', r >= 0x20 && r < 0x7F, r >= 0xA1 && r <= 0xFF && r != 0xAD:
 			b = append(b, byte(r))
 		default:
-			return nil, fmt.Errorf("%q %w", r, ErrPasswordEncoding)
+			return nil, fmt.Errorf("%w: %q", errPasswordEncoding, r)
 		}
 	}
 	if len(b) > 32 {
@@ -366,9 +372,9 @@ func (w *pdfWriter) objectWith(id int, build func(o *objBuf) string) {
 	w.object(id, build(&objBuf{w: w, id: id}))
 }
 
-// ErrPasswordEncoding is returned, after the offending character, for an
-// AES-128 password with characters outside PDFDocEncoding.
-var ErrPasswordEncoding = errors.New("cannot be encoded for AES-128 encryption (PDFDocEncoding); use AES-256")
+// errPasswordEncoding is returned, followed by the character, for an AES-128
+// password with a character outside PDFDocEncoding.
+var errPasswordEncoding = errors.New("pdf: AES-128 passwords must be in PDFDocEncoding (use AES-256)")
 
 // errEncryptPDFA is returned when encryption and PDF/A are combined.
-var errEncryptPDFA = errors.New("encryption is not allowed in PDF/A")
+var errEncryptPDFA = errors.New("pdf: PDF/A does not allow encryption")

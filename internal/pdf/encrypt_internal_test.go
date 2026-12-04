@@ -67,7 +67,7 @@ func TestEncryptionRoundTrip(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			d := secureDoc(t)
-			d.SetEncryption(&c.enc)
+			require.NoError(t, d.SetEncryption(&c.enc))
 			d.SetCompression(!c.uncompressed)
 			data := render(t, d)
 			content := make([][]byte, 0, len(d.pages))
@@ -177,7 +177,7 @@ func checkSecureContent(t *testing.T, r *reader, c secureCase, content [][]byte)
 func TestEncryptionKeysAreFresh(t *testing.T) {
 	build := func() []byte {
 		d := secureDoc(t)
-		d.SetEncryption(&Encryption{UserPassword: "u"})
+		require.NoError(t, d.SetEncryption(&Encryption{UserPassword: "u"}))
 		return render(t, d)
 	}
 	a, b := build(), build()
@@ -194,7 +194,7 @@ func TestEncryptionPasswords(t *testing.T) {
 	// is not the empty string, so the result is restricted.
 	for _, aes128 := range []bool{false, true} {
 		d := secureDoc(t)
-		d.SetEncryption(&Encryption{Permissions: PermPrint, AES128: aes128})
+		require.NoError(t, d.SetEncryption(&Encryption{Permissions: PermPrint, AES128: aes128}))
 		r, err := openPDF(render(t, d), "")
 		require.NoError(t, err, "aes128=%v", aes128)
 		assert.False(t, r.owner, "aes128=%v: the empty password must not be the owner password", aes128)
@@ -203,7 +203,7 @@ func TestEncryptionPasswords(t *testing.T) {
 		// A user password only: the owner password is random, not the
 		// user password.
 		d = secureDoc(t)
-		d.SetEncryption(&Encryption{UserPassword: "only", AES128: aes128})
+		require.NoError(t, d.SetEncryption(&Encryption{UserPassword: "only", AES128: aes128}))
 		r, err = openPDF(render(t, d), "only")
 		if assert.NoError(t, err, "aes128=%v: user-only password", aes128) {
 			assert.False(t, r.owner, "aes128=%v: user-only password", aes128)
@@ -213,19 +213,18 @@ func TestEncryptionPasswords(t *testing.T) {
 	// Revision 6 truncates passwords to 127 bytes.
 	long := strings.Repeat("x", 127)
 	d := secureDoc(t)
-	d.SetEncryption(&Encryption{UserPassword: long + "ignored", OwnerPassword: "o"})
+	require.NoError(t, d.SetEncryption(&Encryption{UserPassword: long + "ignored", OwnerPassword: "o"}))
 	_, err := openPDF(render(t, d), long)
 	assert.NoError(t, err, "127-byte prefix")
 	// Revision 4 truncates to 32 bytes.
 	d = secureDoc(t)
-	d.SetEncryption(&Encryption{UserPassword: strings.Repeat("y", 32) + "ignored", OwnerPassword: "o", AES128: true})
+	require.NoError(t, d.SetEncryption(&Encryption{UserPassword: strings.Repeat("y", 32) + "ignored", OwnerPassword: "o", AES128: true}))
 	_, err = openPDF(render(t, d), strings.Repeat("y", 32))
 	assert.NoError(t, err, "32-byte prefix")
 	// Revision 4 cannot encode characters outside PDFDocEncoding.
 	d = secureDoc(t)
-	d.SetEncryption(&Encryption{UserPassword: "✓", AES128: true})
-	_, err = d.WriteTo(&bytes.Buffer{})
-	assert.ErrorContains(t, err, "PDFDocEncoding", "unencodable revision 4 password")
+	err = d.SetEncryption(&Encryption{UserPassword: "✓", AES128: true})
+	assert.ErrorIs(t, err, errPasswordEncoding, "unencodable revision 4 password")
 }
 
 func TestEncryptionPermissionBits(t *testing.T) {
@@ -241,7 +240,7 @@ func TestEncryptionPermissionBits(t *testing.T) {
 		for _, aes128 := range []bool{false, true} {
 			d := New()
 			d.AddPage(10, 10)
-			d.SetEncryption(&Encryption{UserPassword: "u", Permissions: perms, AES128: aes128})
+			require.NoError(t, d.SetEncryption(&Encryption{UserPassword: "u", Permissions: perms, AES128: aes128}))
 			r, err := openPDF(render(t, d), "u") // validates /Perms for revision 6
 			require.NoError(t, err)
 			p := r.permissions()
@@ -256,34 +255,36 @@ func TestEncryptionPDFA(t *testing.T) {
 	d := New()
 	d.AddPage(10, 10)
 	require.NoError(t, d.SetPDFA(2))
-	d.SetEncryption(&Encryption{UserPassword: "u"})
+	require.NoError(t, d.SetEncryption(&Encryption{UserPassword: "u"}))
 	assert.ErrorIs(t, d.PDFAProblem(), errEncryptPDFA, "PDFAProblem with encryption")
 	_, err := d.WriteTo(&bytes.Buffer{})
 	assert.ErrorIs(t, err, errEncryptPDFA, "PDF/A with encryption")
 
-	d.SetEncryption(nil)
+	require.NoError(t, d.SetEncryption(nil))
 	require.NoError(t, d.PDFAProblem(), "PDFAProblem after dropping the encryption")
 	_, err = d.WriteTo(&bytes.Buffer{})
 	assert.NoError(t, err, "WriteTo after a rejected option")
 }
 
-func TestEncryptionOptionsCheckedBeforeWriting(t *testing.T) {
+func TestEncryptionOptionsChecked(t *testing.T) {
 	d := New()
 	d.AddPage(10, 10)
-	d.SetEncryption(&Encryption{UserPassword: "✓", AES128: true})
-	_, err := d.WriteTo(&bytes.Buffer{})
-	assert.ErrorIs(t, err, ErrPasswordEncoding, "unencodable AES-128 password")
+	err := d.SetEncryption(&Encryption{UserPassword: "u", OwnerPassword: "✓", AES128: true})
+	require.ErrorIs(t, err, errPasswordEncoding, "unencodable AES-128 password")
+	assert.ErrorContains(t, err, "owner password")
+	assert.Nil(t, d.encryption, "a rejected setting is kept")
 
-	d.SetEncryption(&Encryption{UserPassword: "u", AES128: true})
+	require.NoError(t, d.SetEncryption(&Encryption{UserPassword: "u", AES128: true}), "corrected password")
 	_, err = d.WriteTo(&bytes.Buffer{})
-	assert.NoError(t, err, "retry after correcting the password")
+	assert.NoError(t, err)
 }
 
 // TestObjBufEncryptsForItsObject checks that a string token built for an
 // object decrypts with that object's key and not with another's.
 func TestObjBufEncryptsForItsObject(t *testing.T) {
-	enc, err := newEncryptor(&Encryption{UserPassword: "u", AES128: true})
-	require.NoError(t, err)
+	d := New()
+	require.NoError(t, d.SetEncryption(&Encryption{UserPassword: "u", AES128: true}))
+	enc := newEncryptor(d.encryption)
 	w := &pdfWriter{enc: enc}
 	secret := []byte("secret")
 	tok := (&objBuf{w: w, id: 5}).str(secret)
@@ -306,7 +307,7 @@ func TestObjBufEncryptsForItsObject(t *testing.T) {
 func TestEncryptedDocumentStringsDecrypt(t *testing.T) {
 	for _, aes128 := range []bool{false, true} {
 		d := secureDoc(t)
-		d.SetEncryption(&Encryption{UserPassword: "u", AES128: aes128})
+		require.NoError(t, d.SetEncryption(&Encryption{UserPassword: "u", AES128: aes128}))
 		r, err := openPDF(render(t, d), "u")
 		require.NoError(t, err, "aes128=%v", aes128)
 		total := 0
