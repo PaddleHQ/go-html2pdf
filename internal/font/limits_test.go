@@ -30,7 +30,7 @@ func TestTruncatedTablesDoNotAllocate(t *testing.T) {
 	runtime.ReadMemStats(&before)
 	for range 10 {
 		c := font.NewCollection()
-		require.Error(t, c.AddData(data, "X", false, false), "malformed font accepted")
+		require.Error(t, c.AddData(data, "X", 400, false), "malformed font accepted")
 	}
 	runtime.ReadMemStats(&after)
 	mb := (after.TotalAlloc - before.TotalAlloc) >> 20
