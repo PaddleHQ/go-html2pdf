@@ -36,16 +36,16 @@ func (d *Document) SetPDFA(part int) error {
 		d.meta.pdfaPart = part
 		return nil
 	}
-	return fmt.Errorf("%w %d", ErrPDFAPart, part)
+	return fmt.Errorf("%w: %d", errPDFAPart, part)
 }
 
-// Errors of SetPDFA and PDFAProblem. The messages of the last two are
-// completed with the font and character concerned.
+// Errors of SetPDFA and PDFAProblem. PDFAProblem adds the font and character
+// concerned after a colon.
 var (
-	ErrPDFAPart         = errors.New("pdf: unsupported PDF/A part")
-	ErrPDFAFormFields   = errors.New("interactive form fields are not supported")
-	ErrPDFAStandardFont = errors.New("which is not embedded: no TrueType or OpenType font was available for it")
-	ErrPDFANoGlyph      = errors.New("no available font has a glyph for")
+	errPDFAPart         = errors.New("pdf: unsupported PDF/A part")
+	errPDFAFormFields   = errors.New("pdf: PDF/A does not allow interactive form fields")
+	errPDFAStandardFont = errors.New("pdf: PDF/A requires embedded fonts, and text uses a standard font")
+	errPDFANoGlyph      = errors.New("pdf: PDF/A does not allow drawing .notdef, and no available font has a glyph for a character")
 )
 
 // PDFAProblem reports why the document as drawn so far cannot be written as
@@ -56,15 +56,15 @@ func (d *Document) PDFAProblem() error {
 	}
 	if len(d.fields) > 0 {
 		// Text fields rely on the unembedded Helvetica and NeedAppearances.
-		return ErrPDFAFormFields
+		return errPDFAFormFields
 	}
 	for _, f := range d.fonts.list {
 		if f.face.IsStandard() {
-			return fmt.Errorf("text uses the standard font %s, %w", f.face.PostScriptName(), ErrPDFAStandardFont)
+			return fmt.Errorf("%w: %s, for which no TrueType or OpenType font was available", errPDFAStandardFont, f.face.PostScriptName())
 		}
 	}
 	if f := d.meta.noGlyph; f != nil {
-		return fmt.Errorf("%w %U %q (font %s would draw .notdef)", ErrPDFANoGlyph, d.meta.noGlyphOf, d.meta.noGlyphOf, f.PostScriptName())
+		return fmt.Errorf("%w: %U %q in font %s", errPDFANoGlyph, d.meta.noGlyphOf, d.meta.noGlyphOf, f.PostScriptName())
 	}
 	return nil
 }
