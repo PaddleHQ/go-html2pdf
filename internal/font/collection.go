@@ -55,7 +55,9 @@ type Collection struct {
 }
 
 // NewCollection returns a collection that includes the fonts installed on the
-// system. The system is scanned lazily, once per process.
+// system. The font directories are scanned once per process, when a
+// collection first needs them, and every collection shares that scan: fonts
+// installed later are not seen until the process restarts.
 func NewCollection() *Collection { return &Collection{system: installedFonts} }
 
 // NewEmptyCollection returns a collection without system fonts: only added
