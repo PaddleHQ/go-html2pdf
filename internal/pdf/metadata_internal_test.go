@@ -299,22 +299,23 @@ func TestPDFA(t *testing.T) {
 }
 
 func TestPDFAProblems(t *testing.T) {
-	assert.Error(t, New().SetPDFA(1), "PDF/A-1 accepted")
+	require.ErrorIs(t, New().SetPDFA(1), errPDFAPart, "PDF/A-1 accepted")
 	date := time.Date(2024, 3, 9, 0, 0, 0, 0, time.UTC)
 	cases := []struct {
-		name string
-		draw func(p *Page)
-		want string
+		name    string
+		draw    func(p *Page)
+		wantErr error
+		want    string
 	}{
-		{"standard font", func(p *Page) { p.DrawText(font.Standard("Helvetica"), 12, 10, 20, "x", 0, 0) }, "Helvetica"},
-		{"form field", func(p *Page) { p.TextField("f", "v", 10, 10, 50, 20, 0, false) }, "form fields"},
+		{"standard font", func(p *Page) { p.DrawText(font.Standard("Helvetica"), 12, 10, 20, "x", 0, 0) }, errPDFAStandardFont, "Helvetica"},
+		{"form field", func(p *Page) { p.TextField("f", "v", 10, 10, 50, 20, 0, false) }, errPDFAFormFields, "form fields"},
 		{"missing glyph", func(p *Page) {
 			face := sansFace(400, false)
 			if face == nil {
 				t.Skip("no embeddable system font")
 			}
 			p.DrawText(face, 12, 10, 20, "a\U0010FFFDb", 0, 0)
-		}, "U+10FFFD"},
+		}, errPDFANoGlyph, "U+10FFFD"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -322,6 +323,7 @@ func TestPDFAProblems(t *testing.T) {
 			require.NoError(t, d.SetPDFA(2))
 			d.Info.Created = date
 			c.draw(d.AddPage(100, 100))
+			require.ErrorIs(t, d.PDFAProblem(), c.wantErr, "PDFAProblem()")
 			assert.ErrorContains(t, d.PDFAProblem(), c.want, "PDFAProblem()")
 			var buf bytes.Buffer
 			_, err := d.WriteTo(&buf)
