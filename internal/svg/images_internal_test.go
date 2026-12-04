@@ -258,3 +258,24 @@ func TestImageLoadFailuresWarn(t *testing.T) {
 	assert.ErrorIs(t, warnings[0], errMissing)
 	assert.ErrorIs(t, warnings[1], datauri.ErrInvalidBase64)
 }
+
+// An SVG image is a document of its own: it does not inherit the including
+// document's color or root font size.
+func TestImageDocumentIsIsolated(t *testing.T) {
+	t.Parallel()
+	o := testOptions
+	o.RootFontSize = 40
+	inner := `<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'><rect width='1rem' height='1' fill='currentColor'/></svg>`
+	im, err := ParseBytes([]byte(`<svg width="100" height="100"><image href="data:image/svg+xml,`+inner+`" width="10" height="10"/></svg>`), o)
+	require.NoError(t, err)
+	var shapes []*shapeLeaf
+	for _, l := range allLeaves(im) {
+		if s, ok := l.leaf.(*shapeLeaf); ok {
+			shapes = append(shapes, s)
+		}
+	}
+	require.Len(t, shapes, 1)
+	assert.Equal(t, "#000000", hex(shapes[0].fill.c), "currentColor")
+	b, _ := shapes[0].path.bbox()
+	assert.InDelta(t, 16, b.w, 1e-9, "1rem")
+}
