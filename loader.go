@@ -472,12 +472,13 @@ func fsName(p string) string {
 
 // read reads a document or resource to the end. It fails if it holds more
 // than MaxResourceSize bytes, or than is left of MaxTotalResourceSize for
-// the conversion, which every byte read counts against.
+// the conversion, which every byte read counts against as it arrives, so
+// that concurrent prefetches cannot each read the whole remaining budget.
 func (l *loader) read(r io.Reader) ([]byte, error) {
 	limit, total := l.maxSize(), or(l.g.MaxTotalResourceSize, DefaultMaxTotalResourceSize)
-	left := max(total-l.fetched.Load(), 0)
-	data, err := io.ReadAll(io.LimitReader(r, min(limit, left)+1))
-	if l.fetched.Add(int64(len(data))) > total {
+	cr := &countingReader{r: io.LimitReader(r, limit+1), n: l.fetched, max: total}
+	data, err := io.ReadAll(cr)
+	if cr.over {
 		return nil, fmt.Errorf("%w: bytes fetched (limit %d)", ErrLimitExceeded, total)
 	}
 	if err != nil {
@@ -487,6 +488,34 @@ func (l *loader) read(r io.Reader) ([]byte, error) {
 		return nil, fmt.Errorf("%w of %d bytes", ErrResourceTooLarge, limit)
 	}
 	return data, nil
+}
+
+// maxCountedRead bounds one read of a countingReader, and so how far the
+// loads in flight can take the count past its maximum.
+const maxCountedRead = 32 << 10
+
+// countingReader adds the bytes it reads to n, shared by the loads of a
+// conversion, and stops with over set once n passes max.
+type countingReader struct {
+	r    io.Reader
+	n    *atomic.Int64
+	max  int64
+	over bool
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	left := c.max - c.n.Load()
+	if left < 0 {
+		c.over = true
+		return 0, ErrLimitExceeded
+	}
+	p = p[:min(int64(len(p)), left+1, maxCountedRead)]
+	n, err := c.r.Read(p)
+	if c.n.Add(int64(n)) > c.max {
+		c.over = true
+		return n, ErrLimitExceeded
+	}
+	return n, err //nolint:wrapcheck // io.EOF must reach io.ReadAll unwrapped
 }
 
 // closeQuietly closes c and discards the error: it is used for files opened
