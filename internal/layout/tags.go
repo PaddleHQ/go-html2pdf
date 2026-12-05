@@ -320,7 +320,7 @@ func (w *tagWalker) tablePartType(b, pb *Box, fl *tagFlags, t *Tag) pdf.StructTy
 
 // tagSpans returns the RowSpan and ColSpan of a cell's Tag: zero for a
 // cell spanning one row and column.
-func tagSpans(rs, cs int) (int, int) {
+func tagSpans(rs, cs int) (rowSpan, colSpan int) {
 	if rs == 1 && cs == 1 {
 		return 0, 0
 	}
