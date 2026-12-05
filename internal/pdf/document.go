@@ -35,8 +35,14 @@ type Document struct {
 	gray     bool
 	pages    []*Page
 
-	extGStates    map[[2]float64]*extGState
-	extGStateList []*extGState
+	resources []*resource // every registered resource, in registration order
+	resCount  [len(resKinds)]int
+	images    registry[imageKey, Image]
+	gstates   registry[[2]float64, extGState]
+
+	maxImagePixels, maxDecodedPixels int64 // see SetImageLimits
+	decodedPixels                    int64
+	imageBudgetHit                   bool
 
 	written bool
 }
@@ -44,8 +50,7 @@ type Document struct {
 // New returns an empty document with stream compression enabled.
 func New() *Document {
 	return &Document{
-		compress:   true,
-		extGStates: map[[2]float64]*extGState{},
+		compress: true,
 	}
 }
 
@@ -139,7 +144,8 @@ func (w *pdfWriter) stream(id int, dict string, data []byte, flate bool) {
 		return // the output is already unusable: skip compression
 	}
 	if flate && w.compress {
-		buf := w.deflate(data)
+		buf, err := deflate(data)
+		w.fail(err)
 		defer putBuf(buf)
 		data = buf.Bytes()
 		dict += " /Filter /FlateDecode"
@@ -152,8 +158,8 @@ func (w *pdfWriter) stream(id int, dict string, data []byte, flate bool) {
 
 // deflate returns data Flate-compressed into a pooled buffer, which the
 // caller hands back with putBuf. Writing to a bytes.Buffer cannot fail, but
-// any error is recorded in w.err all the same.
-func (w *pdfWriter) deflate(data []byte) *bytes.Buffer {
+// any error is returned all the same.
+func deflate(data []byte) (*bytes.Buffer, error) {
 	buf, ok := bufPool.Get().(*bytes.Buffer)
 	if !ok {
 		buf = new(bytes.Buffer)
@@ -165,11 +171,12 @@ func (w *pdfWriter) deflate(data []byte) *bytes.Buffer {
 	}
 	zw.Reset(buf)
 	_, err := zw.Write(data)
-	w.fail(err)
-	w.fail(zw.Close())
+	if cerr := zw.Close(); err == nil {
+		err = cerr
+	}
 	zw.Reset(nil) // drop the reference to buf
 	zlibPool.Put(zw)
-	return buf
+	return buf, err
 }
 
 // putBuf returns a buffer from deflate to the pool unless it is too large.
@@ -219,7 +226,10 @@ func (d *Document) WriteTo(out io.Writer) (int64, error) {
 // writeBody writes the fonts, images, graphics states, shadings, form
 // fields and pages, in that order.
 func (d *Document) writeBody(w *pdfWriter) {
-	for _, g := range d.extGStateList {
+	for _, img := range d.images.list {
+		img.write(w)
+	}
+	for _, g := range d.gstates.list {
 		g.id = w.alloc()
 		w.object(g.id, fmt.Sprintf("<< /Type /ExtGState /ca %s /CA %s >>", num(g.fill), num(g.stroke)))
 	}
