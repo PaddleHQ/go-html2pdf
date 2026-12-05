@@ -1,12 +1,12 @@
 package font
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
 	"os"
 	"path/filepath"
-	"sort"
 	"testing"
 	"time"
 
@@ -18,6 +18,7 @@ const (
 	arialPath     = "/System/Library/Fonts/Supplemental/Arial.ttf"
 	arialBoldPath = "/System/Library/Fonts/Supplemental/Arial Bold.ttf"
 	timesPath     = "/System/Library/Fonts/Supplemental/Times New Roman.ttf"
+	helveticaTTC  = "/System/Library/Fonts/Helvetica.ttc"
 )
 
 func needFile(t *testing.T, path string) {
@@ -206,6 +207,63 @@ func TestSyntheticStyles(t *testing.T) {
 	assert.Error(t, c.AddData([]byte("not a font at all"), "", 400, false), "AddData accepted garbage")
 }
 
+func TestSyntheticSubset(t *testing.T) {
+	data := testFont(4, "Testy", false, false)
+	c := NewEmptyCollection()
+	require.NoError(t, c.AddData(data, "", 400, false))
+	f := c.Match([]string{"Testy"}, 400, false)
+	sub, err := f.Subset(map[uint16]bool{2: true}) // composite 'B' pulls in glyph 1
+	require.NoError(t, err)
+	checkSubset(t, f, sub, []uint16{0, 1, 2}, []uint16{})
+	sub, err = f.Subset(map[uint16]bool{4: true, 1: true, 99: true})
+	require.NoError(t, err)
+	checkSubset(t, f, sub, []uint16{0, 1}, []uint16{2, 3, 4})
+}
+
+// checkSubset re-parses a subset and verifies structure, checksums, advances
+// and which glyphs kept their outlines.
+func checkSubset(t *testing.T, f *Face, sub []byte, kept, empty []uint16) {
+	t.Helper()
+	r := bytes.NewReader(sub)
+	assert.Equal(t, uint32(0xB1B0AFBA), tableChecksum(sub), "whole-file checksum")
+	dir, err := readDir(r, 0)
+	require.NoError(t, err)
+	for tag, rec := range dir {
+		assert.True(t, rec.offset%4 == 0 && int(rec.offset+rec.length) <= len(sub), "table %q badly placed", tag)
+	}
+	require.True(t, dir.has("head", "hhea", "maxp", "hmtx", "loca", "glyf"), "tables missing: %v", dir)
+	for tag := range dir {
+		switch tag {
+		case "head", "hhea", "maxp", "hmtx", "loca", "glyf":
+		default:
+			assert.Failf(t, "unexpected table", "unexpected table %q", tag)
+		}
+	}
+	tt, err := loadTT(r, 0)
+	require.NoError(t, err, "subset does not re-parse")
+	head := dir.read(r, "head")
+	loca := dir.read(r, "loca")
+	require.Equal(t, int16(1), i16(head, 50), "loca format")
+	require.Len(t, loca, 4*(tt.numGlyphs+1), "loca: %d bytes for %d glyphs", len(loca), tt.numGlyphs)
+	assert.Equal(t, dir["glyf"].length, u32(loca, 4*tt.numGlyphs), "last loca entry does not match glyf length")
+	size := func(g uint16) uint32 { return u32(loca, 4*int(g)+4) - u32(loca, 4*int(g)) }
+	for _, g := range kept {
+		require.Less(t, int(g), tt.numGlyphs, "glyph %d beyond subset glyph count", g)
+		assert.InDelta(t, f.GlyphAdvance(g), tt.advance(g), 1e-9, "glyph %d advance", g)
+	}
+	for _, g := range empty {
+		if int(g) < tt.numGlyphs {
+			assert.Zero(t, size(g), "unused glyph %d kept %d bytes", g, size(g))
+		}
+	}
+	if f.src.path == "" {
+		assert.NotZero(t, size(0), ".notdef lost its outline")
+	}
+	assert.InDelta(t, f.Ascent(), tt.ascent, 1e-9, "ascent changed in subset")
+	assert.InDelta(t, f.Descent(), tt.descent, 1e-9, "descent changed in subset")
+	assert.Equal(t, f.BBox(), tt.bbox, "bbox changed in subset")
+}
+
 func TestStandard(t *testing.T) {
 	names := []string{
 		"Helvetica", "Helvetica-Bold", "Helvetica-Oblique", "Helvetica-BoldOblique",
@@ -223,6 +281,8 @@ func TestStandard(t *testing.T) {
 		assert.Positive(t, f.XHeight(), "%s: bad metrics", n)
 		assert.Positive(t, f.CapHeight(), "%s: bad metrics", n)
 		assert.Positive(t, f.UnderlineThickness(), "%s: bad metrics", n)
+		_, err := f.Subset(nil)
+		assert.Error(t, err, "%s: Subset should fail", n)
 	}
 	assert.Nil(t, Standard("Arial"), "unknown standard font returned")
 	assert.Nil(t, Standard(""), "unknown standard font returned")
@@ -447,6 +507,102 @@ func TestTimesNewRoman(t *testing.T) {
 	assert.Same(t, f, c.Match([]string{"Liberation Serif"}, 400, false), "alias")
 }
 
+func TestCollectionFile(t *testing.T) {
+	needFile(t, helveticaTTC)
+	faces, err := scanFile(helveticaTTC)
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, len(faces), 4, "only %d faces in Helvetica.ttc", len(faces))
+	c := NewEmptyCollection()
+	require.NoError(t, c.AddFile(helveticaTTC))
+	for _, st := range [][2]bool{{false, false}, {true, false}, {false, true}, {true, true}} {
+		f := c.Match([]string{"Helvetica"}, boldWeight(st[0]), st[1])
+		assert.False(t, f.IsStandard(), "Match(Helvetica, %v) = %s (bold %v italic %v)", st, f.PostScriptName(), f.Bold(), f.Italic())
+		assert.Equal(t, "Helvetica", f.Family(), "Match(Helvetica, %v) = %s (bold %v italic %v)", st, f.PostScriptName(), f.Bold(), f.Italic())
+		assert.Equal(t, st[0], f.Bold(), "Match(Helvetica, %v) = %s (bold %v italic %v)", st, f.PostScriptName(), f.Bold(), f.Italic())
+		assert.Equal(t, st[1], f.Italic(), "Match(Helvetica, %v) = %s (bold %v italic %v)", st, f.PostScriptName(), f.Bold(), f.Italic())
+		assert.InDelta(t, Standard("Helvetica").Advance('A'), f.Advance('A'), 60, "%s: advance of A", f.PostScriptName())
+		assert.True(t, f.Has(0xE9), "%s: lacks é", f.PostScriptName())
+	}
+	regular := c.Match([]string{"Helvetica"}, 400, false)
+	assert.Equal(t, "Helvetica", regular.PostScriptName(), "regular")
+	assert.InDelta(t, 667, regular.Advance('A'), 1, "regular: advance of A")
+	// Arial aliases to Helvetica when absent.
+	alias := c.Match([]string{"Arial"}, 700, false)
+	assert.Equal(t, "Helvetica", alias.Family(), "alias = %s", alias.PostScriptName())
+	assert.True(t, alias.Bold(), "alias = %s", alias.PostScriptName())
+	// Subsetting a face inside a collection.
+	f := c.Match([]string{"Helvetica"}, 700, false)
+	used := map[uint16]bool{}
+	for _, r := range "Héllo" {
+		used[f.GlyphID(r)] = true
+	}
+	sub, err := f.Subset(used)
+	require.NoError(t, err)
+	kept := make([]uint16, 0, len(used))
+	for g := range used {
+		kept = append(kept, g)
+	}
+	checkSubset(t, f, sub, kept, nil)
+}
+
+func TestSubsetArial(t *testing.T) {
+	needFile(t, arialPath)
+	c := NewEmptyCollection()
+	require.NoError(t, c.AddFile(arialPath))
+	f := c.Match([]string{"Arial"}, 400, false)
+	used := map[uint16]bool{}
+	const text = "Hello, Wörld é € Ж"
+	kept := make([]uint16, 0, len(text))
+	for _, r := range text {
+		g := f.GlyphID(r)
+		require.NotZero(t, g, "no glyph for %q", r)
+		used[g] = true
+		kept = append(kept, g)
+	}
+	sub, err := f.Subset(used)
+	require.NoError(t, err)
+	orig, _ := os.ReadFile(arialPath)
+	assert.LessOrEqual(t, len(sub), len(orig)/4, "subset is %d bytes of %d", len(sub), len(orig))
+	t.Logf("Arial subset: %d of %d bytes", len(sub), len(orig))
+	empty := make([]uint16, 0, 4)
+	for _, r := range "QZqz" {
+		empty = append(empty, f.GlyphID(r))
+	}
+	checkSubset(t, f, sub, kept, empty)
+
+	// Glyph data must be the original without its hinting, and composite
+	// glyphs (é is one in Arial) must bring their components along.
+	r := bytes.NewReader(sub)
+	dir, _ := readDir(r, 0)
+	odir, _ := readDir(bytes.NewReader(orig), 0)
+	ohead := odir.read(bytes.NewReader(orig), "head")
+	composites := 0
+	for _, g := range kept {
+		s, e := glyphRange(dir, r, 1, int(g))
+		oStart, oEnd := glyphRange(odir, bytes.NewReader(orig), int(i16(ohead, 50)), int(g))
+		got := dir.readRange(r, "glyf", s, e-s)
+		want := odir.readRange(bytes.NewReader(orig), "glyf", oStart, oEnd-oStart)
+		assert.Equal(t, bytes.TrimRight(stripHinting(want), "\x00"), bytes.TrimRight(got, "\x00"), "glyph %d differs from the original", g)
+		if len(got) >= 10 && i16(got, 0) < 0 {
+			composites++
+			comp := u16(got, 12)
+			cs, ce := glyphRange(dir, r, 1, int(comp))
+			assert.Greater(t, ce, cs, "component %d of composite %d was dropped", comp, g)
+		}
+	}
+	if composites == 0 {
+		t.Log("no composite glyphs among the test characters")
+	}
+
+	// The subset can itself be loaded as a font.
+	c2 := NewEmptyCollection()
+	require.NoError(t, c2.AddData(sub, "Subset", 400, false))
+	f2 := c2.Match([]string{"Subset"}, 400, false)
+	for _, g := range kept {
+		assert.InDelta(t, f.GlyphAdvance(g), f2.GlyphAdvance(g), 1e-9, "glyph %d: advance", g)
+	}
+}
+
 func TestSystemCollection(t *testing.T) {
 	sys := installedFonts()
 	t.Logf("system scan: %d faces in %d families", len(sys.faces), len(sys.families))
@@ -547,63 +703,6 @@ func TestNameDecoding(t *testing.T) {
 	assert.Equal(t, "A\U0001F600", decodeUTF16BE([]byte{0, 'A', 0xD8, 0x3D, 0xDE, 0x00}), "utf16")
 }
 
-func tableChecksum(b []byte) uint32 {
-	var sum uint32
-	for i := 0; i+4 <= len(b); i += 4 {
-		sum += uint32(b[i])<<24 | uint32(b[i+1])<<16 | uint32(b[i+2])<<8 | uint32(b[i+3])
-	}
-	if rem := len(b) % 4; rem != 0 {
-		var last [4]byte
-		copy(last[:], b[len(b)-rem:])
-		sum += uint32(last[0])<<24 | uint32(last[1])<<16 | uint32(last[2])<<8 | uint32(last[3])
-	}
-	return sum
-}
-
-// buildSFNT serializes tables into a TrueType file with correct checksums.
-func buildSFNT(tables map[string][]byte) []byte {
-	tags := make([]string, 0, len(tables))
-	for t := range tables {
-		tags = append(tags, t)
-	}
-	sort.Strings(tags)
-	n := len(tags)
-	entrySelector := 0
-	for 1<<(entrySelector+1) <= n {
-		entrySelector++
-	}
-	searchRange := 16 << entrySelector
-
-	size := 12 + 16*n
-	for _, t := range tags {
-		size += (len(tables[t]) + 3) &^ 3
-	}
-	out := make([]byte, size)
-	put32(out, 0, 0x00010000)
-	put16(out, 4, uint16(n))
-	put16(out, 6, uint16(searchRange))
-	put16(out, 8, uint16(entrySelector))
-	put16(out, 10, uint16(16*n-searchRange))
-	off := 12 + 16*n
-	headOff := 0
-	for i, t := range tags {
-		rec := 12 + 16*i
-		copy(out[rec:], t)
-		put32(out, rec+4, tableChecksum(tables[t]))
-		put32(out, rec+8, uint32(off))
-		put32(out, rec+12, uint32(len(tables[t])))
-		copy(out[off:], tables[t])
-		if t == tagHead {
-			headOff = off
-		}
-		off += (len(tables[t]) + 3) &^ 3
-	}
-	if headOff != 0 {
-		put32(out, headOff+8, 0xB1B0AFBA-tableChecksum(out))
-	}
-	return out
-}
-
 func TestConcurrentUse(t *testing.T) {
 	c := NewCollection()
 	require.NoError(t, c.AddData(testFont(12, "Testy", false, false), "", 400, false))
@@ -637,4 +736,13 @@ func boldWeight(bold bool) int {
 		return 700
 	}
 	return 400
+}
+
+// buildSFNT serializes tables into a TrueType sfnt.
+func buildSFNT(tables map[string][]byte) []byte {
+	list := make([]sfntTable, 0, len(tables))
+	for tag, data := range tables {
+		list = append(list, sfntTable{tag, data})
+	}
+	return assembleSFNT(0x00010000, list)
 }
