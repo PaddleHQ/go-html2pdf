@@ -16,6 +16,10 @@ type Declaration struct {
 	// declared (Name or a shorthand of it); Value is then the declared value,
 	// unsubstituted. Computed.Resolve finishes the job.
 	Pending string
+	// Quirky is set when only a quirks-mode parser accepts Value, such as
+	// a unitless length: a standards-mode cascade drops the declaration,
+	// as QtWebKit's parser does, so an earlier one stays in force.
+	Quirky bool
 }
 
 type rawDecl struct {
@@ -227,8 +231,11 @@ var (
 func expand(dst []Declaration, name, v string, imp bool) []Declaration {
 	longs, isShorthand := shorthands[name]
 	if !isShorthand {
-		if lv, ok := longhandValue(name, v); ok && validLonghand(name, lv) {
-			dst = append(dst, Declaration{Name: name, Value: lv, Important: imp})
+		if lv, ok := longhandValue(name, v); ok {
+			lv, quirky := quirksValue(name, lv)
+			if validLonghand(name, lv) {
+				dst = append(dst, Declaration{Name: name, Value: lv, Important: imp, Quirky: quirky})
+			}
 		}
 		return dst
 	}
@@ -236,8 +243,18 @@ func expand(dst []Declaration, name, v string, imp bool) []Declaration {
 		return appendAll(dst, longs, v, imp)
 	}
 	var buf [12]string
-	if vals, ok := shorthandValues(buf[:0], name, v); ok && len(vals) == len(longs) && validLonghands(longs, vals) {
+	if vals, ok := shorthandValues(buf[:0], name, v); ok && len(vals) == len(longs) {
+		quirky := quirkyLonghands(longs, vals)
+		if !validLonghands(longs, vals) {
+			return dst
+		}
+		n := len(dst)
 		dst = appendLongs(dst, longs, vals, imp)
+		if quirky {
+			for i := n; i < len(dst); i++ {
+				dst[i].Quirky = true // one quirky component makes the whole shorthand so
+			}
+		}
 	}
 	return dst
 }

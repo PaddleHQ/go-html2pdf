@@ -1,6 +1,8 @@
 package css
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
@@ -21,8 +23,11 @@ func validLonghand(name, v string) bool {
 	if isWide(v) || strings.Contains(v, "var(") {
 		return true // var() is only checked once substituted
 	}
-	if lengthProps.Has(name) {
+	switch {
+	case lengthProps.Has(name):
 		return validLength(name, v)
+	case colorProps.Has(name):
+		return validColor(v)
 	}
 	if name == propFontWeight {
 		return validFontWeight(v)
@@ -51,6 +56,26 @@ func validFontWeight(v string) bool {
 		return n >= 100 && n <= 900 && n == float64(int(n)/100*100)
 	}
 	return isMathFunction(v) // checked once computed
+}
+
+// colorProps lists the longhands whose value is a color.
+var colorProps = ascii.Words(`color background-color border-top-color border-right-color border-bottom-color
+	border-left-color outline-color`)
+
+// colorKeywords are the color keywords QtWebKit accepts besides those
+// ParseColor resolves: currentColor, the CSS 2 system colors and its own.
+var colorKeywords = ascii.Words(`currentcolor activeborder activecaption appworkspace background buttonface
+	buttonhighlight buttonshadow buttontext captiontext graytext highlight highlighttext inactiveborder
+	inactivecaption inactivecaptiontext infobackground infotext menu menutext scrollbar threeddarkshadow
+	threedface threedhighlight threedlightshadow threedshadow window windowframe windowtext
+	-webkit-text -webkit-link -webkit-activelink -webkit-focus-ring-color`)
+
+// validColor reports whether v is a color.
+func validColor(v string) bool {
+	if _, ok := ParseColor(v); ok {
+		return true
+	}
+	return colorKeywords.Has(ascii.ToLower(v))
 }
 
 // validLength reports whether v is a valid value of the length longhand
@@ -87,6 +112,86 @@ var lengthKeywords = func() map[string]ascii.WordSet {
 	set(`vertical-align`, `baseline sub super text-top text-bottom middle top bottom -webkit-baseline-middle`)
 	return m
 }()
+
+// quirkyLonghand reports whether only a quirks-mode parser accepts v for
+// the longhand name: QtWebKit takes a unitless non-zero number as pixels
+// there, outside line-height, where a number is valid in any mode.
+func quirkyLonghand(name, v string) bool {
+	switch {
+	case lengthProps.Has(name) && name != "line-height":
+		return unitlessNumber(v)
+	case name == "background-position" || name == "background-size":
+		for _, layer := range splitTop(v, ',') {
+			if slices.ContainsFunc(fields(layer), unitlessNumber) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// unitlessNumber reports whether v is one non-zero number.
+func unitlessNumber(v string) bool {
+	t, whole := firstToken(v)
+	return whole && t.kind == tkNumber && t.num != 0
+}
+
+// quirksValue returns v as a quirks-mode parser reads it for the longhand
+// name, and whether only such a parser accepts it.
+func quirksValue(name, v string) (string, bool) {
+	if colorProps.Has(name) && !validColor(v) {
+		if hex, ok := hashlessColor(v); ok {
+			return hex, true
+		}
+	}
+	return v, quirkyLonghand(name, v)
+}
+
+// hashlessColor reads v as QtWebKit's quirks-mode parser reads a color
+// without '#': three or six hex digits, or a number below 1000000 padded
+// to six digits.
+func hashlessColor(v string) (string, bool) {
+	t, whole := firstToken(v)
+	if !whole {
+		return "", false
+	}
+	h := t.raw
+	switch t.kind {
+	case tkNumber:
+		if t.num < 0 || t.num >= 1000000 {
+			return "", false
+		}
+		h = fmt.Sprintf("%06d", int(t.num+0.5))
+	case tkIdent, tkDimension:
+	default:
+		return "", false
+	}
+	if len(h) != 3 && len(h) != 6 || !allHex(h) {
+		return "", false
+	}
+	return "#" + h, true
+}
+
+func allHex(s string) bool {
+	for i := range len(s) {
+		if !ascii.IsHex(s[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// quirkyLonghands rewrites the values a shorthand expands to as a
+// quirks-mode parser reads them, and reports whether any is quirky.
+func quirkyLonghands(longs, vals []string) bool {
+	quirky := false
+	for i, l := range longs {
+		var q bool
+		vals[i], q = quirksValue(l, vals[i])
+		quirky = quirky || q
+	}
+	return quirky
+}
 
 // validLonghands reports whether every value a shorthand expands to is
 // valid for its longhand; one invalid component drops the shorthand.
