@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"syscall"
@@ -40,10 +41,15 @@ func TestSignalKills(t *testing.T) {
 		require.NoError(t, cmd.Start())
 		time.Sleep(500 * time.Millisecond)
 		require.NoError(t, cmd.Process.Signal(os.Interrupt))
-		done := make(chan error, 1)
-		go func() { done <- cmd.Wait() }()
+		var waitErr error
+		done := make(chan struct{})
+		go func() { waitErr = cmd.Wait(); close(done) }()
 		select {
 		case <-done:
+			var exitErr *exec.ExitError
+			if waitErr != nil && !errors.As(waitErr, &exitErr) {
+				t.Errorf("%v: wait: %v", args, waitErr)
+			}
 		case <-time.After(5 * time.Second):
 			_ = cmd.Process.Kill()
 			<-done
