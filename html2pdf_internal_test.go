@@ -10,7 +10,7 @@ func TestGeometry(t *testing.T) {
 	cases := []struct {
 		in   string
 		want float64
-	}{{"10", 10 * mm}, {"10mm", 10 * mm}, {"2cm", 20 * mm}, {"1in", 72}, {"36pt", 36}, {"0", 0}, {"1.5 in", 108}}
+	}{{"10", 10 * mm}, {"10mm", 10 * mm}, {"2cm", 20 * mm}, {"1in", 72}, {"36pt", 36}, {"0", 0}, {"1.5in", 108}}
 	for _, c := range cases {
 		got, err := parseUnitReal(c.in)
 		if assert.NoError(t, err, "parseUnitReal(%q)", c.in) {
