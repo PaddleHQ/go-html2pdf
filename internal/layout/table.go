@@ -757,8 +757,9 @@ func (t *tableLayout) row(ri int, r *tRow, cur float64) float64 {
 	t.finishRow(ri, cur, h)
 	t.onPage = true
 	t.overlayHeads(r, cur, h)
-	cur = t.rowEnd(r, cur, h+gap) + t.vs
-	if t.breaksAfter(ri, r) {
+	end, moved := t.rowEnd(ri, r, cur, h+gap)
+	cur = end + t.vs
+	if !moved && t.breaksAfter(ri, r) {
 		cur = c.nextPage(cur - eps*2)
 	}
 	return cur
@@ -791,15 +792,23 @@ func (t *tableLayout) roomBelow(r *tRow, h float64) float64 {
 	return room
 }
 
-// rowEnd returns where the space of row r, at cur and h high, ends.
-func (t *tableLayout) rowEnd(r *tRow, cur, h float64) float64 {
+// rowEnd returns where the space of row ri (r), at cur and h high, ends,
+// and whether it moved to the next page.
+func (t *tableLayout) rowEnd(ri int, r *tRow, cur, h float64) (float64, bool) {
 	c := t.c
-	if c.paginating() && !c.atPageTop(cur) && c.atPageTop(cur+h) {
-		// QtWebKit takes a row ending on a page boundary for one crossing
-		// it: it moves the row's space, not its content, to the next page.
-		return t.newPage(r, cur) + h
+	if !c.paginating() || c.atPageTop(cur) || !c.atPageTop(cur+h) {
+		return cur + h, false
 	}
-	return cur + h
+	// QtWebKit takes a row ending on a page boundary for one crossing it:
+	// it moves the row's space, not its content, to the next page, which
+	// satisfies a break after the row. A header row's space there holds a
+	// copy of the header rows so far, painted over what follows it.
+	if r.head {
+		top := c.nextPage(cur)
+		t.repeatRows(0, ri+1, top)
+		return top + h, true
+	}
+	return t.newPage(r, cur) + h, true
 }
 
 // screenRow is the layout of a row at its offset in the screen layout.

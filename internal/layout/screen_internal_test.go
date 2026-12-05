@@ -74,17 +74,55 @@ func TestRowEndingOnPageBoundaryMovesItsSpace(t *testing.T) {
 	}
 	r := run(t, b.String()+"</table>", 400, 100)
 	y := func(s string) float64 { return find(t, r, s).Y }
-	heads := 0
-	for _, it := range r.Items {
-		if it.Kind == IText && it.Text == "HEAD" {
-			heads++
-		}
-	}
 	// R4 ends on the page boundary: it stays painted at 80, but the next
 	// row starts below a repeated header and a blank band of R4's height.
 	assert.InDelta(t, 60, y("R4")-y("R1"), 0.01)
 	assert.InDelta(t, 120, y("R5")-y("R1"), 0.01)
-	assert.Equal(t, 2, heads)
+	assert.Len(t, textYs(r, "HEAD"), 2)
+}
+
+// boundaryTable returns a table of a header row HEAD and n 20px rows
+// R1..Rn after a spacer of h px; tr opens the rows.
+func boundaryTable(h int, tr func(i int) string, n int) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, reset+`<style>table{border-spacing:0} td{padding:0;height:20px}</style><div style="height:%dpx"></div>`, h)
+	b.WriteString(`<table width="100%"><thead><tr><td>HEAD</td></tr></thead>`)
+	for i := 1; i <= n; i++ {
+		fmt.Fprintf(&b, "%s<td>R%d</td></tr>", tr(i), i)
+	}
+	return b.String() + "</table>"
+}
+
+func textYs(r *Result, s string) []float64 {
+	var ys []float64
+	for i := range r.Items {
+		if it := &r.Items[i]; it.Kind == IText && it.Text == s {
+			ys = append(ys, it.Y)
+		}
+	}
+	return ys
+}
+
+func TestHeaderEndingOnPageBoundaryRepeatsInItsSpace(t *testing.T) {
+	r := run(t, boundaryTable(80, func(int) string { return "<tr>" }, 3), 400, 100)
+	// As in wkhtmltopdf: the header's space moves to the next page, where
+	// a copy of the header fills it.
+	assert.Equal(t, []float64{80, 100}, textYs(r, "HEAD"))
+	assert.InDelta(t, 120, find(t, r, "R1").Y, 0.01)
+}
+
+func TestBreakAfterRowEndingOnPageBoundary(t *testing.T) {
+	tr := func(i int) string {
+		if i == 4 {
+			return `<tr style="page-break-after:always">`
+		}
+		return "<tr>"
+	}
+	r := run(t, boundaryTable(0, tr, 6), 400, 100)
+	// R4 ends on the page boundary: moving its space to the next page
+	// is its break, as in wkhtmltopdf.
+	assert.InDelta(t, 120, find(t, r, "R5").Y-find(t, r, "R1").Y, 0.01)
+	assert.Equal(t, []float64{0, 100}, textYs(r, "HEAD"))
 }
 
 func TestOnceSVGRegistersEachElementOnce(t *testing.T) {
