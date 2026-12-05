@@ -1108,8 +1108,11 @@ func (c *ctx) minMax(b *Box) (mn, mx float64) {
 // inlineBoxMinMax is minMax for a block container of inline content.
 func (c *ctx) inlineBoxMinMax(b *Box) (mn, mx float64) {
 	var cur float64
+	slack := c.mmSlack
+	c.mmSlack = 0
 	c.inlineMinMax(b.Kids, &mn, &mx, &cur)
-	mx = max(mx, cur)
+	mx = max(mx, c.endMinMaxLine(cur))
+	c.mmSlack = slack
 	if ind := b.St.TextIndent; ind > 0 {
 		mn, mx = mn+ind, mx+ind
 	}
@@ -1163,7 +1166,7 @@ func (c *ctx) inlineMinMax(kids []*Box, mn, mx, cur *float64) {
 	for _, k := range kids {
 		switch {
 		case k.Kind == KBreak:
-			*mx = max(*mx, *cur)
+			*mx = max(*mx, c.endMinMaxLine(*cur))
 			*cur = 0
 		case k.Kind == KText:
 			c.textMinMax(k, mn, mx, cur)
@@ -1174,11 +1177,50 @@ func (c *ctx) inlineMinMax(kids []*Box, mn, mx, cur *float64) {
 			*cur += e
 			c.inlineMinMax(k.Kids, mn, mx, cur)
 		default:
+			slack := c.mmSlack
 			kn, kx := c.outerMinMax(k)
+			c.mmSlack = slack
 			*mn = max(*mn, kn)
 			*cur += kx
 		}
 	}
+}
+
+// QtWebKit takes intrinsic widths from Qt's hinted metrics, whose advances
+// are whole pixels, but breaks lines with the exact widths: text set at its
+// max-content width wraps when the exact width is wider by two pixels or
+// more (measured against wkhtmltopdf; one and a third does not wrap).
+const hintSlack = 2
+
+// fitWidth returns the intrinsic width of text that is exact wide as laid
+// out and hinted wide in Qt's hinted metrics.
+func fitWidth(exact, hinted float64) float64 {
+	if exact-hinted < hintSlack {
+		return max(exact, hinted)
+	}
+	return hinted
+}
+
+// endMinMaxLine returns the max-content width of a line of inline content
+// measured as cur with hinted advances (see fitWidth), and starts the next
+// line.
+func (c *ctx) endMinMaxLine(cur float64) float64 {
+	slack := c.mmSlack
+	c.mmSlack = 0
+	return fitWidth(cur+slack, cur)
+}
+
+// measureRunsHinted is measureRuns as Qt's hinted metrics have it: every
+// glyph advance rounded to whole pixels, and no kerning.
+func (c *ctx) measureRunsHinted(st *Style, sel *font.Selection, s string) float64 {
+	w := 0.0
+	for _, r := range s {
+		w += pixelRound(c.faceFor(sel, r).Advance(r)*st.FontSize/1000) + st.LetterSp
+		if r == ' ' {
+			w += st.WordSp
+		}
+	}
+	return w
 }
 
 // textMeasure measures the text of a text box for its intrinsic widths.
@@ -1189,9 +1231,16 @@ type textMeasure struct {
 	kern bool // kerned as laid out
 	ws   WhiteSpace
 	wrap bool
+	// hinted measures with whole-pixel advances (see fitWidth).
+	hinted bool
 }
 
-func (m *textMeasure) measure(s string) float64 { return m.c.measureRuns(m.st, m.sel, s, m.kern) }
+func (m *textMeasure) measure(s string) float64 {
+	if m.hinted {
+		return m.c.measureRunsHinted(m.st, m.sel, s)
+	}
+	return m.c.measureRuns(m.st, m.sel, s, m.kern)
+}
 
 // textMinMax is inlineMinMax for the text box k.
 func (c *ctx) textMinMax(k *Box, mn, mx, cur *float64) {
@@ -1211,7 +1260,7 @@ func (c *ctx) textMinMax(k *Box, mn, mx, cur *float64) {
 	}
 	for li, ln := range lines {
 		if li > 0 {
-			*mx = max(*mx, *cur)
+			*mx = max(*mx, c.endMinMaxLine(*cur))
 			*cur = 0
 		}
 		m.line(ln, mn, cur)
@@ -1220,15 +1269,14 @@ func (c *ctx) textMinMax(k *Box, mn, mx, cur *float64) {
 
 // line adds a line of the text to the intrinsic widths.
 func (m *textMeasure) line(ln string, mn, cur *float64) {
-	var w float64
-	if m.ws == wsPre || m.ws == wsPreWrap {
-		w = m.measure(strings.ReplaceAll(ln, "\t", "        "))
-	} else {
-		w = m.collapsed(ln, *cur)
-	}
-	*cur += w
+	w := m.lineWidth(ln, *cur)
+	m.hinted = true
+	wh := m.lineWidth(ln, *cur)
+	m.hinted = false
+	*cur += wh
+	m.c.mmSlack += w - wh
 	if !m.wrap {
-		*mn = max(*mn, w)
+		*mn = max(*mn, fitWidth(w, wh))
 		return
 	}
 	if m.st.BreakWord {
@@ -1238,6 +1286,15 @@ func (m *textMeasure) line(ln string, mn, cur *float64) {
 	for word := range ascii.Fields(ln) {
 		*mn = max(*mn, m.word(word))
 	}
+}
+
+// lineWidth returns the width of a line of the text, cur being the width
+// before it on the line.
+func (m *textMeasure) lineWidth(ln string, cur float64) float64 {
+	if m.ws == wsPre || m.ws == wsPreWrap {
+		return m.measure(strings.ReplaceAll(ln, "\t", "        "))
+	}
+	return m.collapsed(ln, cur)
 }
 
 // collapsed returns the width of a line of text with its white space
@@ -1273,30 +1330,37 @@ func (m *textMeasure) collapsed(ln string, cur float64) float64 {
 // the break opportunities addText takes.
 func (m *textMeasure) word(word string) float64 {
 	st := m.st
-	w, seg := 0.0, 0.0
+	w, seg, segH := 0.0, 0.0, 0.0 // segH: seg in hinted advances
+	end := func() { w, seg, segH = max(w, fitWidth(seg, segH)), 0, 0 }
 	var prevR rune
 	var prevF *font.Face
 	n := 0 // characters in the current piece
 	rs := []rune(word)
 	for i, r := range rs {
 		if r == 0x200B { // a break with no advance, as in addText
-			w, seg, n, prevF = max(w, seg), 0, 0, nil
+			end()
+			n, prevF = 0, nil
 			continue
 		}
 		if n > 0 && isCJK(r) {
-			w, seg, n, prevF = max(w, seg), 0, 0, nil
+			end()
+			n, prevF = 0, nil
 		}
 		rf := m.c.faceFor(m.sel, r)
-		a := rf.Advance(r)*st.FontSize/1000 + st.LetterSp
+		adv := rf.Advance(r) * st.FontSize / 1000
+		a := adv + st.LetterSp
 		if m.kern && !rf.IsStandard() && seg > 0 && rf == prevF {
 			a += rf.Kern(rf.GlyphID(prevR), rf.GlyphID(r)) * st.FontSize / 1000
 		}
 		seg += a
+		segH += pixelRound(adv) + st.LetterSp
 		n++
 		prevR, prevF = r, rf
 		if breakAfter(r, runeAt(rs, i+1), n) {
-			w, seg, n, prevF = max(w, seg), 0, 0, nil
+			end()
+			n, prevF = 0, nil
 		}
 	}
-	return max(w, seg)
+	end()
+	return w
 }
