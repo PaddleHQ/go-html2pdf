@@ -1,15 +1,14 @@
 package font
 
+// stdFont holds a standard font's widths and metrics. The line box (ascent,
+// descent, line gap) is that of the metric-compatible TrueType font (Arial,
+// Times New Roman, Courier New); the other metrics are the AFM values.
 type stdFont struct {
-	name, family       string
-	bold, italic       bool
-	widths             *[224]uint16
-	ascent, descent    float64
-	capHeight, xHeight float64
-	ulPos, ulThick     float64
-	bbox               [4]float64
-	italicAngle        float64
-	stemV              float64
+	metrics
+	name, family string
+	bold, italic bool
+	widths       *[224]uint16
+	stemV        float64
 }
 
 var standardFaces = func() map[string]*Face {
