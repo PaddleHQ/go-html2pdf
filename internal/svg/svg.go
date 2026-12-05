@@ -4,9 +4,64 @@ package svg
 
 import (
 	"bytes"
+	"errors"
+	"math"
+	"strings"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
+	"github.com/PaddleHQ/go-html2pdf/internal/css"
+	"github.com/PaddleHQ/go-html2pdf/internal/dom"
+	"github.com/PaddleHQ/go-html2pdf/internal/pdf"
 )
+
+var (
+	// errNoSVG is returned by ParseBytes when the data has no <svg> element.
+	errNoSVG = errors.New("svg: no <svg> element")
+	// errNotSVG is returned by Parse when the node is not an <svg> element.
+	errNotSVG = errors.New("svg: not an <svg> element")
+)
+
+// Image is a parsed SVG document, immutable and safe for concurrent Draw
+// calls.
+type Image struct {
+	// Width and Height are the intrinsic size in CSS px: the width and
+	// height attributes (px, pt, mm, cm, in, em = 16px or unitless), else
+	// the viewBox size, else 300x150.
+	Width, Height float64
+
+	root    *node
+	viewBox rect
+	aspect  aspect
+	clip    bool // overflow is hidden: drawing is clipped to the target rectangle
+}
+
+// Options controls parsing.
+type Options struct {
+	// CurrentColor is the value of currentColor, as RGB in 0..1.
+	CurrentColor [3]float64
+}
+
+// ParseBytes parses a standalone SVG file. It uses the HTML parser of
+// internal/dom, not an XML parser, so element and attribute names are
+// lower-cased (compare with tagLinearGradient, "viewbox"), HTML entities
+// are decoded and DOCTYPE entities are not, self-closing tags are
+// honored only inside an element named svg, and namespace prefixes such
+// as xlink: are matched literally.
+func ParseBytes(data []byte, o Options) (*Image, error) {
+	src := string(data)
+	doc := dom.Parse(src)
+	var root *dom.Node
+	doc.Walk(func(n *dom.Node) bool {
+		if root == nil && n.Type == dom.ElementNode && tagOf(n) == tagSVG {
+			root = n
+		}
+		return root == nil
+	})
+	if root == nil {
+		return nil, errNoSVG
+	}
+	return Parse(root, o)
+}
 
 // IsSVG reports whether data looks like an SVG document: optional byte
 // order mark, white space, XML declaration, comments and DOCTYPE, followed
@@ -26,9 +81,8 @@ func IsSVG(data []byte) bool {
 	}
 }
 
-// skipProlog skips an XML declaration or processing instruction, a comment
-// or a DOCTYPE at the start of data. skipped is false when data starts with
-// none of them; ok is false when one is not terminated.
+// skipProlog skips a processing instruction, comment or DOCTYPE at the start
+// of data. skipped is false when there is none; ok is false when unterminated.
 func skipProlog(data []byte) (rest []byte, skipped, ok bool) {
 	switch {
 	case bytes.HasPrefix(data, []byte("<?")):
@@ -94,4 +148,134 @@ func hasSVGTag(data []byte) bool {
 		}
 	}
 	return false
+}
+
+// Parse builds an Image from an <svg> element of an HTML or SVG DOM, where
+// element and attribute names are lower-cased.
+func Parse(root *dom.Node, o Options) (*Image, error) {
+	if root == nil || root.Type != dom.ElementNode || tagOf(root) != tagSVG {
+		return nil, errNotSVG
+	}
+	c := newCompiler(o)
+
+	im := &Image{aspect: parseAspect(root.Attr("preserveaspectratio")), clip: true}
+	vb, hasVB := parseViewBox(root.Attr("viewbox"))
+	w, h := intrinsicSize(root, vb, hasVB)
+	im.Width, im.Height = w, h
+	if hasVB && vb.empty() {
+		return im, nil // a zero-sized viewBox disables rendering
+	}
+	if !hasVB {
+		vb = rect{0, 0, w, h}
+	}
+	im.viewBox = vb
+
+	p := c.props(root)
+	if strings.EqualFold(p.get("display"), keywordNone) {
+		return im, nil
+	}
+	im.clip = !overflowVisible(p)
+	vp := viewport{vb.w, vb.h}
+	c.initial.outer = viewport{w, h}
+	st := rootStyle(computeStyle(c.initial, p))
+	g := c.group(root, st, vp, 0)
+	if len(g.kids) == 0 {
+		return im, nil
+	}
+	if f, ok := parseFraction(p.get("opacity")); ok {
+		g.opacity = f
+	}
+	im.root = g
+	return im, nil
+}
+
+// initialFontSize is the font size of the root element's parent: medium.
+const initialFontSize = 16
+
+// rootStyle returns the root element's style st with rem set to its font
+// size.
+func rootStyle(st *style) *style {
+	rs := *st
+	rs.rootFontSize = rs.fontSize
+	return &rs
+}
+
+// newCompiler prepares a compiler with the initial style.
+func newCompiler(o Options) *compiler {
+	c := &compiler{
+		paths: map[*dom.Node]path{},
+	}
+	c.initial = &style{
+		color:       css.Color{R: pdf.Clamp01(o.CurrentColor[0]), G: pdf.Clamp01(o.CurrentColor[1]), B: pdf.Clamp01(o.CurrentColor[2]), A: 1},
+		fill:        paintSpec{kind: paintColor, c: css.Color{A: 1}},
+		fillOpacity: 1, strokeOpacity: 1,
+		strokeWidth: 1,
+		visible:     true,
+		fontSize:    initialFontSize, rootFontSize: initialFontSize,
+	}
+	return c
+}
+
+// intrinsicSize works out the size of the image in CSS px from its width
+// and height attributes and viewBox.
+func intrinsicSize(root *dom.Node, vb rect, hasVB bool) (w, h float64) {
+	w, hasW := attrSize(root, "width")
+	h, hasH := attrSize(root, "height")
+	w, h = completeSize(w, h, hasW, hasH, hasVB && !vb.empty(), vb)
+	// A size derived from an extreme aspect ratio can overflow.
+	return positiveOr(w, 300), positiveOr(h, 150)
+}
+
+// attrSize resolves the width or height attribute of the root element; ok
+// is false unless it is a finite positive length other than a percentage.
+func attrSize(root *dom.Node, name string) (float64, bool) {
+	l, ok := parseLength(root.Attr(name))
+	if !ok || l.u == unitPercent {
+		return 0, false
+	}
+	v := l.resolve(0, lengthBase{em: initialFontSize, rem: initialFontSize})
+	return v, v > 0 && !math.IsInf(v, 0)
+}
+
+// completeSize fills in the dimensions not given, from the viewBox aspect
+// ratio when there is one (ratio) and from the 300x150 default otherwise.
+func completeSize(w, h float64, hasW, hasH, ratio bool, vb rect) (width, height float64) {
+	switch {
+	case hasW && hasH:
+	case hasW && ratio:
+		h = w * vb.h / vb.w
+	case hasH && ratio:
+		w = h * vb.w / vb.h
+	case ratio:
+		w, h = vb.w, vb.h
+	default:
+		w, h = givenOr(w, hasW, 300), givenOr(h, hasH, 150)
+	}
+	return w, h
+}
+
+// givenOr returns v when it was given, else def.
+func givenOr(v float64, given bool, def float64) float64 {
+	if !given {
+		return def
+	}
+	return v
+}
+
+// positiveOr returns v when it is positive and finite, else def.
+func positiveOr(v, def float64) float64 {
+	if !(v > 0) || math.IsInf(v, 0) {
+		return def
+	}
+	return v
+}
+
+// overflowVisible reports whether an element that establishes a viewport
+// lets its content show outside it.
+func overflowVisible(p props) bool {
+	v := p.get("overflow")
+	if v == "" {
+		v = p.get("overflow-x") // the CSS parser expands the shorthand
+	}
+	return strings.EqualFold(v, "visible") || strings.EqualFold(v, "auto")
 }
