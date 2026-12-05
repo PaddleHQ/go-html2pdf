@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/svg"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
