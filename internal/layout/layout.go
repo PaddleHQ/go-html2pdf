@@ -216,14 +216,17 @@ func (c *ctx) metrics(st *Style) (asc, desc, lh float64) {
 	d := pixelCeil(f.Descent() * st.FontSize / 1000)
 	switch st.LH.Kind {
 	case lhNumber:
-		lh = st.LH.V * st.FontSize
+		// QtWebKit multiplies the whole-pixel font size and truncates.
+		lh = pixelTrunc(st.LH.V * pixelRound(st.FontSize))
 	case lhPx:
 		lh = st.LH.V
 	case lhNormal:
 		lh = a + d + pixelRound(f.LineGap()*st.FontSize/1000)
 	}
-	half := (lh - a - d) / 2
-	return a + half, d + half, lh
+	// The half-leading above the text is truncated to whole pixels, as
+	// QtWebKit's integer baseline position is.
+	half := pixelTrunc((lh - a - d) / 2)
+	return a + half, lh - a - half, lh
 }
 
 // measureText returns the width of s drawn in face f in the style's size
