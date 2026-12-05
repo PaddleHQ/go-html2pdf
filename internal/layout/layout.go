@@ -167,30 +167,79 @@ func inFlowBlock(k *Box) bool { return !k.outOfFlow() && !k.inlineLevel() }
 // in-flow child where the rules allow it.
 func (c *ctx) marginTop(b *Box, cw float64) float64 {
 	m := b.St.Margin[top].px(cw)
-	if b.collapsesTop(cw) {
-		for _, k := range b.Kids {
-			if inFlowBlock(k) {
-				if k.St.Clear == clearNone {
-					m = collapse(m, c.marginTop(k, cw))
-				}
-				break
-			}
-		}
+	if k := topKid(b, cw); k != nil && !(c.quirkContainer(b) && c.quirkyTop(k, cw)) {
+		m = collapse(m, c.marginTop(k, cw))
 	}
 	return m
 }
 
 func (c *ctx) marginBottom(b *Box, cw float64) float64 {
 	m := b.St.Margin[bottom].px(cw)
-	if b.collapsesBottom(cw) {
-		for _, k := range slices.Backward(b.Kids) {
-			if inFlowBlock(k) {
-				m = collapse(m, c.marginBottom(k, cw))
-				break
-			}
-		}
+	if k := bottomKid(b, cw); k != nil && !(c.quirkContainer(b) && c.quirkyBottom(k, cw)) {
+		m = collapse(m, c.marginBottom(k, cw))
 	}
 	return m
+}
+
+// topKid returns the child whose top margin collapses with b's, or nil.
+func topKid(b *Box, cw float64) *Box {
+	if !b.collapsesTop(cw) {
+		return nil
+	}
+	for _, k := range b.Kids {
+		if inFlowBlock(k) {
+			if k.St.Clear == clearNone {
+				return k
+			}
+			return nil
+		}
+	}
+	return nil
+}
+
+// bottomKid returns the child whose bottom margin collapses with b's, or nil.
+func bottomKid(b *Box, cw float64) *Box {
+	if !b.collapsesBottom(cw) {
+		return nil
+	}
+	for _, k := range slices.Backward(b.Kids) {
+		if inFlowBlock(k) {
+			return k
+		}
+	}
+	return nil
+}
+
+// quirkContainer reports whether b drops the quirky margins of its first
+// and last in-flow children, as QtWebKit does for the body and table cells
+// of a quirks-mode document.
+func (c *ctx) quirkContainer(b *Box) bool {
+	return !c.strict && (b.St.Display == displayTableCell || b.Node != nil && b.Node.Tag == elemBody)
+}
+
+// quirkyTop reports whether b's collapsed top margin is quirky: non-zero,
+// and made only of __qem margins (see Style.MarginQuirk).
+func (c *ctx) quirkyTop(b *Box, cw float64) bool {
+	m := b.St.Margin[top].px(cw)
+	if m != 0 && !b.St.MarginQuirk[0] {
+		return false
+	}
+	if k := topKid(b, cw); k != nil && c.marginTop(k, cw) != 0 {
+		return c.quirkyTop(k, cw)
+	}
+	return m != 0
+}
+
+// quirkyBottom is quirkyTop for the bottom margin.
+func (c *ctx) quirkyBottom(b *Box, cw float64) bool {
+	m := b.St.Margin[bottom].px(cw)
+	if m != 0 && !b.St.MarginQuirk[1] {
+		return false
+	}
+	if k := bottomKid(b, cw); k != nil && c.marginBottom(k, cw) != 0 {
+		return c.quirkyBottom(k, cw)
+	}
+	return m != 0
 }
 
 // ---- block layout ----
@@ -380,14 +429,14 @@ func (c *ctx) boxItem(st *Style, x, y, w, h float64) Item {
 
 // layoutKids lays out block-level children and returns the content height.
 func (c *ctx) layoutKids(b *Box, x, y, w float64) float64 {
-	l := kidsLayout{x: x, w: w, cursor: y, first: true, hoistTop: b.collapsesTop(w)}
+	l := kidsLayout{x: x, w: w, cursor: y, first: true, hoistTop: b.collapsesTop(w), quirks: c.quirkContainer(b)}
 	for _, k := range b.Kids {
 		if k.Kind == KText || k.Kind == KBreak {
 			continue
 		}
 		c.flowKid(&l, k)
 	}
-	if b.collapsesBottom(w) {
+	if b.collapsesBottom(w) || l.quirks && l.last != nil && c.quirkyBottom(l.last, w) {
 		return l.cursor - y
 	}
 	return l.cursor + l.pend - y
@@ -400,6 +449,8 @@ type kidsLayout struct {
 	pend     float64 // its bottom margin, still to collapse
 	first    bool    // no in-flow child laid out yet
 	hoistTop bool    // the first child's top margin collapses through the parent
+	quirks   bool    // the parent drops quirky edge margins (see quirkContainer)
+	last     *Box    // the last in-flow child laid out
 }
 
 // flowKid lays out the in-flow block-level child k.
@@ -410,6 +461,7 @@ func (c *ctx) flowKid(l *kidsLayout, k *Box) {
 	l.cursor = cy + h
 	l.pend = c.marginBottom(k, l.w)
 	l.first = false
+	l.last = k
 }
 
 // kidTop returns the top of the border box of the in-flow child k: after
@@ -417,7 +469,7 @@ func (c *ctx) flowKid(l *kidsLayout, k *Box) {
 func (c *ctx) kidTop(l *kidsLayout, k *Box) float64 {
 	st := k.St
 	mt := c.marginTop(k, l.w)
-	if l.first && l.hoistTop && st.Clear == clearNone {
+	if l.first && (l.hoistTop && st.Clear == clearNone || l.quirks && c.quirkyTop(k, l.w)) {
 		mt = 0
 	}
 	cy := l.cursor + collapse(l.pend, mt)
