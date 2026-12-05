@@ -1,5 +1,5 @@
-# page 595pt x 842pt, margins top=28.35 right=28.35 bottom=28.35 left=28.35, 1 pages
-object 0 kind=0 scale=0.45 viewport=1200px pageheight=1750.62px pages=1 first=0
+# page 595pt x 842pt, margins top=28.5 right=28.35 bottom=28.35 left=28.5, 1 pages
+object 0 kind=0 scale=0.45 viewport=1200px pageheight=1752px pages=1 first=0
 page 1 (object page 1)
   rect x=0 y=0 w=1200 h=80 color=#0066cc
   text x=0 y=0 w=160.29 h=16 base=13 size=14 color=#ffffff font=Helvetica "Wide content shrinks to fit"

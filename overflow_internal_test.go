@@ -132,7 +132,7 @@ func TestLinksClippedByOverflow(t *testing.T) {
 	assert.NotContains(t, s, "example.com/hidden", "a link clipped away entirely still has an annotation")
 	m := regexp.MustCompile(`/Rect \[([0-9.]+) [0-9.]+ ([0-9.]+) [0-9.]+\][^>]*example\.com/in`).FindStringSubmatch(s)
 	require.NotNil(t, m, "no annotation for the visible link")
-	// the clip ends at the 28.346pt margin plus 100px at 0.6pt/px
+	// the clip ends at the 28.5pt margin (38 device px) plus 100px at 537.75/896 pt/px
 	x1, _ := strconv.ParseFloat(m[2], 64)
-	assert.LessOrEqual(t, x1, 88.35, "link annotation reaches past the clip")
+	assert.LessOrEqual(t, x1, 28.5+100*537.75/896+0.001, "link annotation reaches past the clip")
 }
