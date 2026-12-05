@@ -289,3 +289,14 @@ func TestMarginsCollapseThroughEmptyBlocks(t *testing.T) {
 	require.Len(t, bl, 1)
 	assert.InDelta(t, 71, bl[0].Y, 0.01, "padding keeps a block's margins apart")
 }
+
+// QtWebKit's font metrics come from FreeType rounded to whole pixels:
+// ascent and descent each round up, so line-height: normal is their sum.
+func TestLineHeightNormalRoundsMetrics(t *testing.T) {
+	r := run(t, `<style>body{margin:0;font:10px Helvetica}</style>aaaa<br>bbbb<br>cccc`, 400, 0)
+	f := font.Standard("Helvetica")
+	want := math.Ceil(f.Ascent()/100) + math.Ceil(f.Descent()/100)
+	assert.InDelta(t, 3*want, r.Height, 0.01, "three lines")
+	a, b := find(t, r, "aaaa"), find(t, r, "bbbb")
+	assert.InDelta(t, want, b.Y-a.Y, 0.01, "line pitch")
+}
