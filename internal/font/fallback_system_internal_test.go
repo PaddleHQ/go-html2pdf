@@ -71,8 +71,8 @@ func TestStaleFallbackIsNotCached(t *testing.T) {
 	assert.Equal(t, "Late", c.Fallback('A', 400, false).Family())
 }
 
-// TestFallbackWeights checks that a weight between the bold and normal
-// ones finds its own face: 300 and 500 used to fall back as 400.
+// TestFallbackWeights checks that a weight finds the face Qt picks for it:
+// QtWebKit asks for Light at 200, Normal from 300 to 500 and Bold above.
 func TestFallbackWeights(t *testing.T) {
 	faces := []*Face{
 		fakeFace("arial", "Light", 300), fakeFace("arial", "Regular", 400),
