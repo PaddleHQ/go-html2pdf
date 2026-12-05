@@ -83,6 +83,9 @@ type ctx struct {
 	// mmSlack is how much wider the exact widths of the text measured on
 	// the current line of an intrinsic width are (see endMinMaxLine).
 	mmSlack float64
+	// rowStruts is how far the table rows laid out since it was reset moved
+	// down to start a page (see tableLayout.row).
+	rowStruts float64
 	// baseline of the last line box laid out (for inline-block alignment)
 	lastBaseline float64
 	// orphanMove is a block whose lines broke across pages leaving fewer
@@ -404,8 +407,12 @@ func (c *ctx) usedWidth(b *Box, cw, stretch float64) float64 {
 }
 
 // clampWidth applies max-width and min-width to the content width w of a
-// box with horizontal padding and border hx.
+// box with horizontal padding and border hx. Tables take neither, as in
+// QtWebKit, whose RenderTable sizes itself from width and its columns.
 func clampWidth(st *Style, cw, hx, w float64) float64 {
+	if st.Display == displayTable || st.Display == displayInlineTable {
+		return w
+	}
 	if st.MaxW.set() {
 		m := st.MaxW.px(cw)
 		if st.BorderBox {
@@ -697,6 +704,9 @@ func (l *blockLayout) specifiedWidth() {
 		if st.BorderBox {
 			l.w -= l.hx
 		}
+	case b.isTable():
+		mn, mx := c.minMax(b)
+		l.w = min(mx, max(mn, cw-l.ml-l.mr-l.hx))
 	default:
 		l.w = cw - l.ml - l.mr - l.hx
 	}
@@ -735,12 +745,13 @@ func (l *blockLayout) autoMargins() {
 }
 
 // autoSides reports which horizontal margins act as auto: those declared
-// so, and for a box of definite width the ones its parent's -webkit-left,
-// -webkit-right or -webkit-center text-align implies.
+// so, and for a box of definite width or a table (which shrinks to fit)
+// the ones its parent's -webkit-left, -webkit-right or -webkit-center
+// text-align implies.
 func (l *blockLayout) autoSides() (la, ra bool) {
 	st := l.st
 	la, ra = st.Margin[left].auto(), st.Margin[right].auto()
-	if !st.W.set() {
+	if !st.W.set() && !l.b.isTable() {
 		return la, ra
 	}
 	switch l.b.parentAlign {
@@ -783,6 +794,8 @@ func (l *blockLayout) content() {
 	case b.Kind == KCheck:
 		l.ch = l.rh
 		l.checkItem()
+	case b.isTable():
+		l.ch = c.layoutTable(b, l.contentX, l.contentY, l.w)
 	case b.InlineKids:
 		l.ch = c.layoutInline(b, l.contentX, l.contentY, l.w)
 	default:
@@ -866,7 +879,15 @@ func (l *blockLayout) constrainHeight() {
 	}
 	if st.H.U == UPx {
 		hh := max(st.H.V-vx, 0)
-		l.ch = hh
+		switch {
+		case l.cell:
+			// the row stretches the cell; its own content height is
+			// needed for vertical alignment
+		case l.b.isTable():
+			l.ch = max(l.ch, hh)
+		default:
+			l.ch = hh
+		}
 	}
 	if st.MaxH.U == UPx && !l.cell {
 		l.ch = min(l.ch, max(st.MaxH.V-vx, 0))
