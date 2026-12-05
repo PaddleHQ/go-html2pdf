@@ -18,7 +18,11 @@ func TestGenericFamiliesLikeQtWebKit(t *testing.T) {
 	for _, fam := range []string{"DejaVu Sans", "DejaVu Serif", "DejaVu Sans Mono", "Lato"} {
 		require.NoError(t, c.AddData(testFont(4, fam, false, false), "", 400, false))
 	}
-	family := func(families ...string) string { return c.Match(families, 400, false).Family() }
+	family := func(families ...string) string {
+		s := c.Select(families, 400, false)
+		assert.Equal(t, s.Primary(), s.FaceFor('A'), "%v: A drawn by another face", families)
+		return s.Primary().Family()
+	}
 	assert.Equal(t, "DejaVu Sans", family("serif"))
 	assert.Equal(t, "DejaVu Sans", family("monospace"))
 	assert.Equal(t, "DejaVu Sans", family("sans-serif"))
@@ -26,6 +30,7 @@ func TestGenericFamiliesLikeQtWebKit(t *testing.T) {
 	assert.Equal(t, "DejaVu Sans", family("system-ui"))
 	assert.Equal(t, "DejaVu Sans", family("Times New Roman"))
 	assert.Equal(t, "Lato", family("serif", "Lato"))
+	assert.Equal(t, "Lato", family("Times", "Lato"))
 	assert.Equal(t, "Lato", family("Arial", "Lato"))
 	assert.Equal(t, "DejaVu Serif", family("DejaVu Serif", "Lato"))
 
@@ -36,5 +41,7 @@ func TestGenericFamiliesLikeQtWebKit(t *testing.T) {
 	assert.Equal(t, "Times", family("cursive"))
 	assert.Equal(t, "DejaVu Sans", family("sans-serif", "DejaVu Sans"))
 
+	// Without installed fonts, the standard fonts stand in as before.
 	assert.Equal(t, "Times-Roman", NewEmptyCollection().Match([]string{"serif"}, 400, false).PostScriptName())
+	assert.Equal(t, "Times-Roman", NewEmptyCollection().Match([]string{"Times", "Lato"}, 400, false).PostScriptName())
 }
