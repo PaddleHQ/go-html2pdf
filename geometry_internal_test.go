@@ -56,3 +56,14 @@ func TestPageHeightIsAtLeastOnePixel(t *testing.T) {
 	assert.InDelta(t, 1.0, pageHeight(0.2, 1), 0)
 	assert.InDelta(t, 1309.0, pageHeight(1309.4, 1), 0)
 }
+
+// TestFooterStartsAtContentBottom checks the footer's top against
+// wkhtmltopdf 0.12.6 (A4, a black 20px footer, --footer-spacing 0): it
+// sits on the snapped content bottom, not the unrounded bottom margin.
+func TestFooterStartsAtContentBottom(t *testing.T) {
+	for m, want := range map[string]float64{"4.1mm": 831, "7mm": 822.75, "10mm": 813.75, "13.3mm": 804.75} {
+		d := New(MarginBottom(m))
+		d.AddHTML("<p>x</p>")
+		assert.InDelta(t, want, render(t, d).hfEdge(false, 0), 0.01, "margin-bottom %s", m)
+	}
+}

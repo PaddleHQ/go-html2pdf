@@ -290,17 +290,22 @@ func (r *run) layoutHF(st *objState, hs *hfState, vars map[string]string) (res *
 	return res, scale
 }
 
+// hfEdge returns where a header ends or a footer starts: spacing points
+// beyond the top or bottom of the content area as snapped to device pixels,
+// where wkhtmltopdf places them.
+func (r *run) hfEdge(header bool, spacing float64) float64 {
+	if header {
+		return r.mt - spacing
+	}
+	return r.mt + r.ch + spacing
+}
+
 func (r *run) paintHF(pg *pdf.Page, st *objState, hs *hfState, vars map[string]string) {
 	hf := hs.hf
 	pg.BeginArtifact(hfArtifact(hs)) // with TaggedPDF
 	defer pg.EndMarked()
 	cw := r.contentWidth()
-	spacing := hf.Spacing * mm
-	// edge is where the header ends / the footer starts
-	edge := r.mt - spacing
-	if !hs.header {
-		edge = r.ph - r.mb + spacing
-	}
+	edge := r.hfEdge(hs.header, hf.Spacing*mm)
 	if hf.HTML != "" {
 		r.paintHTMLHF(pg, st, hs, vars, edge)
 	} else {
