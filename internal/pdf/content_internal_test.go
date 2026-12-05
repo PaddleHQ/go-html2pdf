@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -32,11 +33,22 @@ type textGState struct {
 	fill         string
 }
 
+// markedSeq is an open marked-content sequence: the q depth and text
+// object it was opened in (textObj 0 for none).
+type markedSeq struct {
+	q, textObj int
+	mcid       int // -1 for none
+}
+
 // interpretText runs the content stream, enforcing the PDF rules on where
 // operators may appear, and returns the text shown with the font, spacing,
 // color and position in effect for each run. For the fonts in faces (by
 // resource name) it also computes each run's advance: glyph widths, Tc, Tw
 // on single-byte spaces and TJ adjustments.
+//
+// Marked-content sequences (BMC/BDC … EMC) must nest, and each must lie
+// within one q/Q level and one text object or contain them whole; MCIDs
+// must number 0, 1, 2, … in the order they appear.
 func interpretText(t *testing.T, content string, faces map[string]*font.Face) []shownText {
 	t.Helper()
 	var (
@@ -44,6 +56,9 @@ func interpretText(t *testing.T, content string, faces map[string]*font.Face) []
 		gs         = textGState{fill: "0 g"}
 		stack      []textGState
 		inText     bool
+		textObj    int // number of the current text object
+		marked     []markedSeq
+		mcids      int
 		placed     bool // Tm or Td since the last show
 		tm, tlm    Matrix
 		operands   []string
@@ -51,7 +66,13 @@ func interpretText(t *testing.T, content string, faces map[string]*font.Face) []
 	)
 	inTextOK := map[string]bool{
 		"Tf": true, "Tc": true, "Tw": true, "Tm": true, "Td": true, "Tj": true, "TJ": true,
-		"g": true, "rg": true, "G": true, "RG": true, "Tr": true, "ET": true,
+		"g": true, "rg": true, "G": true, "RG": true, "Tr": true, "ET": true, "BMC": true, "BDC": true, "EMC": true,
+	}
+	curText := func() int {
+		if inText {
+			return textObj
+		}
+		return 0
 	}
 	f2 := func(s string) float64 {
 		v, err := strconv.ParseFloat(s, 64)
@@ -109,12 +130,40 @@ func interpretText(t *testing.T, content string, faces map[string]*font.Face) []
 		case "BT":
 			require.False(t, inText, "nested BT")
 			inText, placed, tm, tlm = true, false, Identity, Identity
+			textObj++
 		case "ET":
+			if n := len(marked); n > 0 {
+				require.NotEqual(t, textObj, marked[n-1].textObj, "ET inside a marked-content sequence opened in the text object")
+			}
 			inText = false
+		case "BMC", "BDC":
+			require.True(t, len(operands) > 0 && operands[0][0] == '/', "%s without a tag", op)
+			seq := markedSeq{q: len(stack), textObj: curText(), mcid: -1}
+			if op == "BDC" {
+				if m := regexp.MustCompile(`/MCID (\d+)`).FindStringSubmatch(operands[1]); m != nil {
+					seq.mcid, _ = strconv.Atoi(m[1])
+					require.Equal(t, mcids, seq.mcid, "MCID")
+					mcids++
+					for _, o := range marked {
+						require.Negative(t, o.mcid, "marked content with an MCID nested in another")
+					}
+				}
+			}
+			marked = append(marked, seq)
+		case "EMC":
+			n := len(marked)
+			require.NotZero(t, n, "EMC without BMC/BDC")
+			m := marked[n-1]
+			require.True(t, m.q == len(stack) && m.textObj == curText(), "marked-content sequence straddles q/Q or BT/ET (opened at q depth %d text object %d, closed at %d, %d)",
+				m.q, m.textObj, len(stack), curText())
+			marked = marked[:n-1]
 		case "q":
 			stack = append(stack, gs)
 		case "Q":
 			require.NotEmpty(t, stack, "unbalanced Q")
+			if n := len(marked); n > 0 {
+				require.NotEqual(t, len(stack), marked[n-1].q, "Q inside a marked-content sequence opened at its level")
+			}
 			gs, stack = stack[len(stack)-1], stack[:len(stack)-1]
 		case "Tf":
 			gs.font, gs.size = operands[0], f(1)
@@ -150,7 +199,7 @@ func interpretText(t *testing.T, content string, faces map[string]*font.Face) []
 		}
 		operands = operands[:0]
 	}
-	require.False(t, inText || len(stack) != 0, "content ends inside a text object (%v) or with %d unrestored q", inText, len(stack))
+	require.False(t, inText || len(stack) != 0 || len(marked) != 0, "content ends inside a text object (%v) or with %d unrestored q or %d open marked-content sequences", inText, len(stack), len(marked))
 	return out
 }
 
@@ -332,7 +381,8 @@ func measure(f *font.Face, size float64, s string, tc, tw float64, kern bool) fl
 // operations and checks, with an interpreter that enforces where operators
 // may appear, that every run of text is shown in the font, size, spacing,
 // color and position it was drawn with, and that its advance is what was
-// measured, with word spacing, letter spacing and kerning.
+// measured, with word spacing, letter spacing and kerning. Tagged documents
+// add marked content, which the interpreter checks for nesting.
 func TestTextStateRandom(t *testing.T) {
 	kerned := kernFixture(t)
 	fonts := []*font.Face{font.Standard("Helvetica"), font.Standard("Courier"), font.Standard("Times-Bold"), kerned}
@@ -347,14 +397,32 @@ func TestTextStateRandom(t *testing.T) {
 		r := rand.New(rand.NewPCG(seed, 7))
 		d := New()
 		d.SetCompression(seed%2 == 0)
+		tagged := seed%4 >= 2
+		require.NoError(t, d.SetTagged(tagged))
+		elems := []*StructElem{d.AddStructElem(nil, "P"), d.AddStructElem(nil, "H1"), d.AddStructElem(nil, "")}
 		var want []shownText
 		var fill string
 		var fillStack []string
+		var marked []int // q depth of each open marked-content sequence
 		depth, lastY := 0, 0.0
 		for pg := range 3 {
 			p := d.AddPage(595, 842)
 			fill = "0 g" // every page starts in the initial graphics state
 			for i := range 300 {
+				if tagged && r.IntN(4) == 0 {
+					switch k := r.IntN(3); {
+					case k == 0 && len(marked) == 0: // no MCID inside other marked content
+						p.BeginTagged(elems[r.IntN(len(elems))], []string{"", "ab(c)"}[r.IntN(2)])
+						marked = append(marked, depth)
+					case k == 1:
+						p.BeginArtifact([]ArtifactKind{ArtifactPlain, ArtifactHeader}[r.IntN(2)])
+						marked = append(marked, depth)
+					case len(marked) > 0 && marked[len(marked)-1] == depth:
+						p.EndMarked()
+						marked = marked[:len(marked)-1]
+					}
+					continue
+				}
 				switch n := r.IntN(20); {
 				case n < 10:
 					f := fonts[r.IntN(len(fonts))]
@@ -400,7 +468,7 @@ func TestTextStateRandom(t *testing.T) {
 					fillStack = append(fillStack, fill)
 					depth++
 				case n < 18:
-					if depth > 0 {
+					if depth > 0 && (len(marked) == 0 || marked[len(marked)-1] < depth) {
 						p.Restore()
 						fill, fillStack = fillStack[len(fillStack)-1], fillStack[:len(fillStack)-1]
 						depth--
@@ -411,9 +479,23 @@ func TestTextStateRandom(t *testing.T) {
 					p.SetOpacity(1, 0.5+r.Float64()/2)
 				}
 			}
-			// write() closes the page with Q for every open q.
-			depth = 0
-			fillStack = fillStack[:0]
+			// write() closes the page with Q for every open q; marked content
+			// is closed here, so that it does not straddle them.
+			for depth > 0 || len(marked) > 0 {
+				if n := len(marked); n > 0 && marked[n-1] == depth {
+					p.EndMarked()
+					marked = marked[:n-1]
+					continue
+				}
+				if len(marked) == 0 {
+					depth = 0
+					fillStack = fillStack[:0]
+					break
+				}
+				p.Restore()
+				fillStack = fillStack[:len(fillStack)-1] // the fill is not read again
+				depth--
+			}
 		}
 		got := make([]shownText, 0, len(want))
 		faces := map[string]*font.Face{}
@@ -422,9 +504,12 @@ func TestTextStateRandom(t *testing.T) {
 				faces["/"+fr.name] = f
 			}
 		}
+		bdc := 0
 		for _, c := range pageContents(t, d) {
 			got = append(got, interpretText(t, c, faces)...)
+			bdc += strings.Count(c, "BDC\n")
 		}
+		require.Equal(t, tagged, bdc > 0, "seed %d: %d BDC operators", seed, bdc)
 		require.Len(t, got, len(want), "seed %d: text runs shown", seed)
 		for i := range got {
 			g, w := got[i], want[i]
