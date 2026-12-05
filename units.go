@@ -146,6 +146,7 @@ func pageGeometry(g *globalOptions) (w, h float64, err error) {
 	if land {
 		w, h = h, w
 	}
+	w, h = math.Round(w), math.Round(h) // Qt's paper rectangle is in whole points
 	if w <= 0 || h <= 0 {
 		return 0, 0, optionError("PageWidth and PageHeight", fmt.Errorf("%w %gx%g", errInvalidPageSize, w, h))
 	}
