@@ -564,3 +564,15 @@ func TestTablesIgnoreMinAndMaxWidth(t *testing.T) {
 	require.Len(t, rd, 1)
 	assert.InDelta(t, 300, rd[0].W, 0.01, "blocks keep max-width")
 }
+
+// A lone display: table-cell inside <td align=right> gets an anonymous
+// table, which shrinks to its content and takes the cell's -webkit-right
+// alignment as QtWebKit's anonymous tables do.
+func TestAnonymousTableTakesWebkitAlign(t *testing.T) {
+	html := `<table width="400" cellspacing=0 cellpadding=0><tr><td align=right>` +
+		`<div style="display:table-cell;background:red">Monthly Statement</div></td></tr></table>`
+	rd := rects(run(t, reset+html, 400, 0), red)
+	require.Len(t, rd, 1)
+	assert.Less(t, rd[0].W, 300.0, "shrinks to its content")
+	assert.InDelta(t, 400, rd[0].X+rd[0].W, 0.01, "right-aligned")
+}
