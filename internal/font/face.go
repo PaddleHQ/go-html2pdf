@@ -139,6 +139,9 @@ func (f *Face) m() metrics {
 	return unloaded
 }
 
+// usable reports whether the face can actually be used (loading succeeded).
+func (f *Face) usable() bool { return f.std != nil || f.load() != nil }
+
 // PostScriptName returns the face's PostScript name, e.g. "Arial-BoldMT".
 func (f *Face) PostScriptName() string {
 	if f.psName != "" {
