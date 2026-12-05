@@ -162,7 +162,8 @@ func TestTable(t *testing.T) {
 	assert.InDelta(t, 60, w.Y+w.H, 0.01, "bottom-aligned text end")
 	// auto table shrinks to its content
 	r = run(t, reset+`<style>table{border-spacing:0} td{padding:0;background:red}</style><table><tr><td>aaaa</td></tr></table>`, 400, 0)
-	assert.InDelta(t, 22.24, rects(r, red)[0].W, 0.01, "auto table cell width")
+	// in Qt's hinted metrics, a's 5.56px advance is 6px
+	assert.InDelta(t, 24, rects(r, red)[0].W, 0.01, "auto table cell width")
 }
 
 func TestPaginationKeepsBoxesWhole(t *testing.T) {
