@@ -659,11 +659,7 @@ func (c *ctx) layoutTable(b *Box, x, y, w float64) float64 {
 			t.screen = offs
 		}
 	}
-	var offs []float64
-	for ri, r := range g.rows {
-		offs = append(offs, cur-t.top)
-		cur = t.row(ri, r, cur)
-	}
+	offs, cur := t.rows(b.Node, cur)
 	if c.rowsOut != nil && b.Node != nil {
 		c.rowsOut[b.Node] = offs
 	}
@@ -1060,7 +1056,9 @@ func (t *tableLayout) placeCell(cell *tCell, y, h float64) float64 {
 	if t.st.RTL { // columns run right to left
 		cx = xs[0] + (xs[t.g.ncols] - hs) - (xs[cell.col+cell.cs] - hs)
 	}
+	leave := c.enterCell(cell.b.Node, y, cw)
 	cell.h = c.layoutBlock(cell.b, cx, y, cw, max(cw-c.hExtra(cell.b, cw), 0))
+	leave()
 	cell.bg = cell.b.bgIdx
 	cell.end = len(c.items)
 	if cell.rs != 1 {
