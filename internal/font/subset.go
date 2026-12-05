@@ -141,7 +141,7 @@ func subsetCFF(r io.ReaderAt, dir tableDir, keep []int) (out []byte, err error) 
 // readCFF returns the CFF table of a font file mapped into memory, with the
 // function that unmaps it, or else the table read into memory: a subset
 // touches only the outlines it keeps, a small part of a large CJK font.
-func readCFF(r io.ReaderAt, dir tableDir) ([]byte, func()) {
+func readCFF(r io.ReaderAt, dir tableDir) (table []byte, release func()) {
 	rec, ok := dir[tagCFF]
 	if ok && rec.length > 0 && rec.length <= maxTableSize && within(r, int64(rec.offset), int64(rec.length)) {
 		if b, release, ok := mapRange(r, int64(rec.offset), int64(rec.length)); ok {
