@@ -1,4 +1,4 @@
-# images: width=400 page=0 height=741 overflow=400 background=#00000000
+# images: width=400 page=0 height=726 overflow=400 background=#00000000
 page 1
   text x=0 y=5 w=98.04 h=20 base=20 size=14 color=#000000 font=Helvetica "Intrinsic 40x20: "
   image x=98.04 y=0 w=40 h=20 src="data:image/png;base64,iVBORw0KGg...(150 bytes)"
@@ -10,17 +10,17 @@ page 1
   text x=0 y=147 w=99.6 h=20 base=162 size=14 color=#000000 font=Helvetica "Height by CSS: "
   image x=99.6 y=152 w=10 h=10 src="data:image/png;base64,iVBORw0KGg...(130 bytes)"
   image x=0 y=181 w=400 h=400 src="data:image/png;base64,iVBORw0KGg...(130 bytes)"
-  text x=0 y=600 w=80.14 h=20 base=615 size=14 color=#000000 font=Helvetica "Block image:"
-  image x=195 y=624 w=10 h=10 src="data:image/png;base64,iVBORw0KGg...(130 bytes)"
-  image x=390 y=648 w=10 h=10 src="data:image/png;base64,iVBORw0KGg...(130 bytes)"
-  text x=0 y=648 w=50.58 h=20 base=663 size=14 color=#000000 font=Helvetica "Aligned "
-  image x=50.58 y=654.34 w=10 h=10 src="data:image/png;base64,iVBORw0KGg...(130 bytes)"
-  text x=60.58 y=648 w=76.26 h=20 base=663 size=14 color=#000000 font=Helvetica " middle and "
-  text x=136.84 y=648 w=45.92 h=20 base=663 size=14 color=#000000 font=Helvetica "floated."
-  text x=0 y=687 w=94.15 h=20 base=702 size=14 color=#000000 font=Helvetica "Broken image: "
-  rect x=94.15 y=682 w=20 h=1 color=#c0c0c0
-  rect x=94.15 y=701 w=20 h=1 color=#c0c0c0
-  rect x=94.15 y=683 w=1 h=18 color=#c0c0c0
-  rect x=113.15 y=683 w=1 h=18 color=#c0c0c0
-  image x=0 y=726 w=10 h=10 src="data:image/png;base64,iVBORw0KGg...(130 bytes)"
-  link x=0 y=726 w=10 h=10 url="https://example.com/"
+  text x=0 y=595 w=80.14 h=20 base=610 size=14 color=#000000 font=Helvetica "Block image:"
+  image x=195 y=619 w=10 h=10 src="data:image/png;base64,iVBORw0KGg...(130 bytes)"
+  image x=390 y=643 w=10 h=10 src="data:image/png;base64,iVBORw0KGg...(130 bytes)"
+  text x=0 y=643 w=50.58 h=20 base=658 size=14 color=#000000 font=Helvetica "Aligned "
+  image x=50.58 y=649.34 w=10 h=10 src="data:image/png;base64,iVBORw0KGg...(130 bytes)"
+  text x=60.58 y=643 w=76.26 h=20 base=658 size=14 color=#000000 font=Helvetica " middle and "
+  text x=136.84 y=643 w=45.92 h=20 base=658 size=14 color=#000000 font=Helvetica "floated."
+  text x=0 y=682 w=94.15 h=20 base=697 size=14 color=#000000 font=Helvetica "Broken image: "
+  rect x=94.15 y=677 w=20 h=1 color=#c0c0c0
+  rect x=94.15 y=696 w=20 h=1 color=#c0c0c0
+  rect x=94.15 y=678 w=1 h=18 color=#c0c0c0
+  rect x=113.15 y=678 w=1 h=18 color=#c0c0c0
+  image x=0 y=716 w=10 h=10 src="data:image/png;base64,iVBORw0KGg...(130 bytes)"
+  link x=0 y=716 w=10 h=10 url="https://example.com/"
