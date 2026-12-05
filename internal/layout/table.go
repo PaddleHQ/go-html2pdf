@@ -14,6 +14,7 @@ type tRow struct {
 	b     *Box // may be nil for anonymous rows
 	cells []*tCell
 	head  bool
+	foot  bool
 }
 
 type grid struct {
@@ -21,6 +22,7 @@ type grid struct {
 	ncols    int
 	captions []*Box
 	heads    int // number of leading header rows
+	foots    int // number of trailing footer rows
 	ovx, ovy float64
 	minW     []float64
 	maxW     []float64
@@ -70,6 +72,10 @@ func (c *ctx) tableGrid(b *Box) *grid {
 		r.head = true
 	}
 	g.heads = len(gb.head)
+	for _, r := range gb.foot {
+		r.foot = true
+	}
+	g.foots = len(gb.foot)
 	g.rows = append(append(gb.head, gb.body...), gb.foot...)
 	g.assignPositions()
 	// border-collapse is approximated by overlapping adjacent cell borders
@@ -637,7 +643,7 @@ func (c *ctx) layoutTable(b *Box, x, y, w float64) float64 {
 	if g.ncols == 0 {
 		return cur - y
 	}
-	t := tableLayout{c: c, g: g, st: st}
+	t := tableLayout{c: c, g: g, st: st, footH: -1}
 	t.hs, t.vs = g.spacing(st)
 	t.columnEdges(x, w)
 	if !st.Collapse {
@@ -659,6 +665,9 @@ type tableLayout struct {
 	g      *grid
 	st     *Style
 	hs, vs float64   // horizontal and vertical spacing
+	footH  float64   // the footer rows' height and spacing; -1 until measured
+	onPage bool      // a row of the table is on the current page
+	nboxes []int     // boxes in each row's cells; nil until a row repeats
 	xs     []float64 // column edges
 	// endsAt[ri] lists, in row then cell order, the cells whose last row
 	// is ri.
@@ -703,9 +712,16 @@ func (t *tableLayout) row(ri int, r *tRow, cur float64) float64 {
 	c.rowStruts = 0
 	h := t.placeRow(ri, cur)
 	inner, gap := c.rowStruts, 0.0
-	if c.straddles(cur, h) {
+	room := t.footRoom(r)
+	if h+room > c.cfg.PageHeight+eps {
+		// The row and the footer cannot share a page: moving the row
+		// would not make room, so it moves only if it straddles alone.
+		room = 0
+	}
+	if c.straddles(cur, h+room) {
 		c.restore(s)
 		top := cur
+		t.paintFoot(r, cur)
 		cur = t.newPage(r, cur)
 		h = t.placeRow(ri, cur)
 		// QtWebKit keeps, below the row, the height that rows of tables
@@ -718,6 +734,8 @@ func (t *tableLayout) row(ri int, r *tRow, cur float64) float64 {
 	}
 	c.rowStruts = outer + inner
 	t.finishRow(ri, cur, h)
+	t.onPage = true
+	t.overlayHeads(r, cur, h)
 	cur += h + gap + t.vs
 	if t.breaksAfter(ri, r) {
 		cur = c.nextPage(cur - eps*2)
@@ -741,17 +759,109 @@ func (t *tableLayout) breaksAfter(ri int, r *tRow) bool {
 func (t *tableLayout) newPage(r *tRow, cur float64) float64 {
 	c, g := t.c, t.g
 	cur = c.nextPage(cur)
+	t.onPage = false
 	if r.head || g.heads <= 0 || g.heads >= len(g.rows) {
 		return cur
 	}
-	from := len(c.items)
-	for hi := 0; hi < g.heads; hi++ {
-		hh := t.placeRow(hi, cur)
-		t.finishRow(hi, cur, hh)
-		cur += hh + t.vs
+	t.onPage = true
+	return t.repeatRows(0, g.heads, cur)
+}
+
+// repeatRows lays out rows [from, to) again at y, as a copy repeated on
+// another page, and returns where the copy ends. The copy is an artifact
+// without the named destinations and outline entries of the original, and
+// its boxes count against the layout budget like the original's.
+func (t *tableLayout) repeatRows(from, to int, y float64) float64 {
+	c := t.c
+	start := len(c.items)
+	for ri := from; ri < to; ri++ {
+		c.boxes += t.rowBoxes(ri)
+		hh := t.placeRow(ri, y)
+		t.finishRow(ri, y, hh)
+		y += hh + t.vs
 	}
-	c.markArtifacts(from)
-	return cur
+	for i := start; i < len(c.items); i++ {
+		if k := c.items[i].Kind; k == IAnchor || k == IHeading {
+			c.items[i] = Item{Kind: INone}
+		}
+	}
+	c.markArtifacts(start)
+	return y
+}
+
+// rowBoxes returns the number of boxes in the cells starting in row ri.
+func (t *tableLayout) rowBoxes(ri int) int {
+	if t.nboxes == nil {
+		t.nboxes = make([]int, len(t.g.rows))
+		for i, r := range t.g.rows {
+			for _, cell := range r.cells {
+				t.nboxes[i] += countBoxes(cell.b)
+			}
+		}
+	}
+	return t.nboxes[ri]
+}
+
+// countBoxes returns the number of boxes in the tree rooted at b.
+func countBoxes(b *Box) int {
+	n := 1
+	for _, k := range b.Kids {
+		n += countBoxes(k)
+	}
+	return n
+}
+
+// footRoom returns the height that the footer rows need below the header
+// or body row r: QtWebKit moves a row to the next page unless the footer,
+// which it repeats at the bottom of each page, fits under it.
+func (t *tableLayout) footRoom(r *tRow) float64 {
+	g := t.g
+	if r.foot || g.foots <= 0 || g.foots >= len(g.rows)-g.heads {
+		return 0
+	}
+	if t.footH < 0 {
+		c, s := t.c, t.c.snap()
+		c.noBreak++
+		t.footH = 0
+		for fi := len(g.rows) - g.foots; fi < len(g.rows); fi++ {
+			t.footH += t.placeRow(fi, 0) + t.vs
+		}
+		c.noBreak--
+		c.restore(s)
+	}
+	return t.footH
+}
+
+// paintFoot paints the footer rows at y, below the last row that row r
+// leaves on the page when it moves to the next one. As in QtWebKit, a page
+// with no row of the table gets no footer, nor does one it would not fit on.
+func (t *tableLayout) paintFoot(r *tRow, y float64) {
+	g := t.g
+	room := t.footRoom(r)
+	if room == 0 || !t.onPage || t.c.straddles(y, room) || room > t.c.cfg.PageHeight+eps {
+		return
+	}
+	t.repeatRows(len(g.rows)-g.foots, len(g.rows), y)
+}
+
+// overlayHeads paints the header rows at the top of each page that row r,
+// laid out at y with height h, continues onto. QtWebKit paints them there
+// over the row's content, without making room for them.
+func (t *tableLayout) overlayHeads(r *tRow, y, h float64) {
+	c, g := t.c, t.g
+	if !c.paginating() || r.head || g.heads <= 0 || g.heads >= len(g.rows) {
+		return
+	}
+	top := c.nextPage(y)
+	if pages := (y + h - top) / c.cfg.PageHeight; c.cfg.MaxPages > 0 && pages > float64(c.cfg.MaxPages) {
+		return // the document is over the page limit and will be refused
+	}
+	for ; top < y+h-eps; top += c.cfg.PageHeight {
+		t.repeatRows(0, g.heads, top)
+		if c.tick() {
+			return
+		}
+	}
 }
 
 // placeRow lays out the cells starting in row ri at y and returns the row
