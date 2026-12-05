@@ -97,8 +97,8 @@
 # tag 96 parent=95 TD span=1x2
 # tag 97 parent=96 (group)
 page 1
-  text x=0 y=0 w=99.68 h=20 base=19.01 size=26 color=#000000 font=Helvetica-Bold "Tagged " tag=3
-  text x=99.68 y=0 w=76.57 h=20 base=19.01 size=26 color=#000000 font=Helvetica-BoldOblique "layout" tag=3
+  text x=0 y=0 w=99.68 h=20 base=19 size=26 color=#000000 font=Helvetica-Bold "Tagged " tag=3
+  text x=99.68 y=0 w=76.57 h=20 base=19 size=26 color=#000000 font=Helvetica-BoldOblique "layout" tag=3
   heading x=0 y=0 w=500 h=20 level=1 "Tagged layout"
   rect x=0 y=37.42 w=500 h=22 color=#eeeeff border[t:1 solid #9999cc r:1 solid #9999cc b:1 solid #9999cc l:1 solid #9999cc]
   text x=1 y=38.42 w=71.54 h=20 base=52.92 size=13 color=#000000 font=Helvetica "Plain text, a " tag=5
@@ -114,7 +114,7 @@ page 1
   text x=356.5 y=38.42 w=3.61 h=20 base=52.92 size=13 color=#000000 font=Helvetica "." tag=11
   text x=0 y=72.42 w=99.72 h=20 base=86.92 size=13 color=#000000 font=Helvetica "An ARIA heading" tag=13
   text x=40 y=105.42 w=51.29 h=20 base=119.92 size=13 color=#000000 font=Helvetica "disc item" tag=17
-  ellipse x=27.65 y=113.75 w=4.55 h=4.55 color=#000000 ring=false
+  ellipse x=27.65 y=113.74 w=4.55 h=4.55 color=#000000 ring=false
   text x=40 y=125.42 w=45.53 h=20 base=139.92 size=13 color=#000000 font=Helvetica "second " tag=20
   text x=85.53 y=125.42 w=42.63 h=20 base=139.92 size=13 color=#0000ee font=Helvetica "internal" tag=22
   rect x=85.53 y=140.86 w=42.63 h=0.72 color=#0000ee
@@ -133,28 +133,28 @@ page 1
   text x=0 y=262.92 w=188.58 h=20 base=277.42 size=13 color=#000000 font=Helvetica "hidden from assistive technology" tag=-1
 page 2
   text x=40 y=300 w=46.25 h=20 base=314.5 size=13 color=#000000 font=Helvetica "Quoted " tag=34
-  text x=86.25 y=301.04 w=31.2 h=20 base=314.5 size=13 color=#000000 font=Courier "code" tag=36
-  text x=0 y=334.04 w=31.2 h=20 base=347.5 size=13 color=#000000 font=Courier "pre " tag=38
-  text x=31.2 y=334.04 w=46.8 h=20 base=347.5 size=13 color=#000000 font=Courier "nested" tag=38
-  text x=438.56 y=367.04 w=61.44 h=20 base=381.54 size=13 color=#000000 font=Helvetica "םלוע םולש" tag=42 rtl
-  text x=40 y=400.04 w=69.37 h=20 base=414.54 size=13 color=#000000 font=Helvetica "Caption text" tag=45
-  rect x=0 y=433.04 w=149 h=24 color=#ffffff border[t:1 solid #757575 r:1 solid #757575 b:1 solid #757575 l:1 solid #757575] radius[2 2 2 2]
-  field x=0 y=433.04 w=149 h=24 field=text name="who" on=false tag=47
-  field x=156.61 y=441.04 w=13 h=13 field=checkbox name="ok" on=true tag=48
-  rect x=2 y=477.54 w=63.8 h=36 border[t:1 solid #000000 r:1 solid #000000 b:1 solid #000000 l:1 solid #000000]
-  text x=5 y=485.54 w=57.8 h=20 base=500.04 size=13 color=#000000 font=Helvetica "layout cell" tag=50
-  rect x=67.8 y=477.54 w=47.79 h=36 border[t:1 solid #000000 r:1 solid #000000 b:1 solid #000000 l:1 solid #000000]
-  rect x=72.8 y=482.54 w=37.78 h=26 border[t:1 solid #000000 r:1 solid #000000 b:1 solid #000000 l:1 solid #000000]
-  text x=75.8 y=485.54 w=31.78 h=20 base=500.04 size=13 color=#000000 font=Helvetica-Bold "inner" tag=56
-  text x=23.09 y=515.54 w=43.34 h=20 base=530.04 size=13 color=#000000 font=Helvetica "Results" tag=59
-  rect x=2 y=537.54 w=41.4 h=26 border[t:1 solid #000000 r:1 solid #000000 b:1 solid #000000 l:1 solid #000000]
-  text x=5 y=540.54 w=35.4 h=20 base=555.04 size=13 color=#000000 font=Helvetica-Bold "Name" tag=63
-  rect x=45.4 y=537.54 w=42.13 h=26 border[t:1 solid #000000 r:1 solid #000000 b:1 solid #000000 l:1 solid #000000]
-  text x=48.4 y=540.54 w=36.13 h=20 base=555.04 size=13 color=#000000 font=Helvetica-Bold "Score" tag=65
-  rect x=2 y=565.54 w=41.4 h=26 border[t:1 solid #000000 r:1 solid #000000 b:1 solid #000000 l:1 solid #000000]
-  text x=10.06 y=568.54 w=25.27 h=20 base=583.04 size=13 color=#000000 font=Helvetica-Bold "Ann" tag=69
-  rect x=45.4 y=565.54 w=42.13 h=26 border[t:1 solid #000000 r:1 solid #000000 b:1 solid #000000 l:1 solid #000000]
-  text x=48.4 y=568.54 w=7.23 h=20 base=583.04 size=13 color=#000000 font=Helvetica "1" tag=71
+  text x=86.25 y=301 w=31.2 h=20 base=314.5 size=13 color=#000000 font=Courier "code" tag=36
+  text x=0 y=334 w=31.2 h=20 base=347.5 size=13 color=#000000 font=Courier "pre " tag=38
+  text x=31.2 y=334 w=46.8 h=20 base=347.5 size=13 color=#000000 font=Courier "nested" tag=38
+  text x=438.56 y=367 w=61.44 h=20 base=381.5 size=13 color=#000000 font=Helvetica "םלוע םולש" tag=42 rtl
+  text x=40 y=400 w=69.37 h=20 base=414.5 size=13 color=#000000 font=Helvetica "Caption text" tag=45
+  rect x=0 y=433 w=149 h=24 color=#ffffff border[t:1 solid #757575 r:1 solid #757575 b:1 solid #757575 l:1 solid #757575] radius[2 2 2 2]
+  field x=0 y=433 w=149 h=24 field=text name="who" on=false tag=47
+  field x=156.61 y=441 w=13 h=13 field=checkbox name="ok" on=true tag=48
+  rect x=2 y=477.5 w=63.8 h=36 border[t:1 solid #000000 r:1 solid #000000 b:1 solid #000000 l:1 solid #000000]
+  text x=5 y=485.5 w=57.8 h=20 base=500 size=13 color=#000000 font=Helvetica "layout cell" tag=50
+  rect x=67.8 y=477.5 w=47.79 h=36 border[t:1 solid #000000 r:1 solid #000000 b:1 solid #000000 l:1 solid #000000]
+  rect x=72.8 y=482.5 w=37.78 h=26 border[t:1 solid #000000 r:1 solid #000000 b:1 solid #000000 l:1 solid #000000]
+  text x=75.8 y=485.5 w=31.78 h=20 base=500 size=13 color=#000000 font=Helvetica-Bold "inner" tag=56
+  text x=23.09 y=515.5 w=43.34 h=20 base=530 size=13 color=#000000 font=Helvetica "Results" tag=59
+  rect x=2 y=537.5 w=41.4 h=26 border[t:1 solid #000000 r:1 solid #000000 b:1 solid #000000 l:1 solid #000000]
+  text x=5 y=540.5 w=35.4 h=20 base=555 size=13 color=#000000 font=Helvetica-Bold "Name" tag=63
+  rect x=45.4 y=537.5 w=42.13 h=26 border[t:1 solid #000000 r:1 solid #000000 b:1 solid #000000 l:1 solid #000000]
+  text x=48.4 y=540.5 w=36.13 h=20 base=555 size=13 color=#000000 font=Helvetica-Bold "Score" tag=65
+  rect x=2 y=565.5 w=41.4 h=26 border[t:1 solid #000000 r:1 solid #000000 b:1 solid #000000 l:1 solid #000000]
+  text x=10.06 y=568.5 w=25.27 h=20 base=583 size=13 color=#000000 font=Helvetica-Bold "Ann" tag=69
+  rect x=45.4 y=565.5 w=42.13 h=26 border[t:1 solid #000000 r:1 solid #000000 b:1 solid #000000 l:1 solid #000000]
+  text x=48.4 y=568.5 w=7.23 h=20 base=583 size=13 color=#000000 font=Helvetica "1" tag=71
 page 3
   rect x=2 y=600 w=41.4 h=26 border[t:1 solid #000000 r:1 solid #000000 b:1 solid #000000 l:1 solid #000000] tag=-1
   text x=5 y=603 w=35.4 h=20 base=617.5 size=13 color=#000000 font=Helvetica-Bold "Name" tag=-1
