@@ -129,7 +129,7 @@ func convertLength(f float64, unit string, lc lenCtx) (Length, bool) {
 // relativeLength resolves f in a font- or viewport-relative unit.
 func relativeLength(f float64, unit string, lc lenCtx) (Length, bool) {
 	switch unit {
-	case "em":
+	case "em", "__qem":
 		return Length{V: f * lc.em}, true
 	case "rem":
 		return Length{V: f * lc.rem}, true

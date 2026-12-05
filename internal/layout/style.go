@@ -66,6 +66,10 @@ type Style struct {
 	TextRendering                TextRendering // see Style.Kerning
 	FontKerning                  FontKerning
 
+	// MarginQuirk marks a top or bottom margin given in __qem, which quirks
+	// mode drops at the edges of a body or table cell (see quirkyTop).
+	MarginQuirk [2]bool
+
 	Margin, Padding [4]Length // top, right, bottom, left
 	BorderW         [4]float64
 	BorderS         [4]BorderStyle
@@ -648,10 +652,19 @@ func (sc *styleComputer) verticalAlign() {
 	}
 }
 
+// quirkyMargin reports whether the margin of side is given in __qem.
+func (sc *styleComputer) quirkyMargin(side string) bool {
+	v, ok := sc.val("margin-" + side)
+	return ok && strings.HasSuffix(v, "__qem")
+}
+
 // side computes the margin, padding and border of side i.
 func (sc *styleComputer) side(i int, side string) {
 	s := sc.s
 	sc.length("margin-"+side, &s.Margin[i], true, false)
+	if i == top || i == bottom {
+		s.MarginQuirk[i/2] = sc.quirkyMargin(side)
+	}
 	sc.length("padding-"+side, &s.Padding[i], false, false)
 	if s.Padding[i].V < 0 && (s.Padding[i].U == UPx || s.Padding[i].U == UPct) {
 		s.Padding[i].V = 0
