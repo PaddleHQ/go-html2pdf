@@ -87,7 +87,7 @@ func TestFontFaceScopedToObject(t *testing.T) {
 
 // An @font-face rule whose src reaches local() before a usable url is not
 // fetched: as in wkhtmltopdf, the family is drawn with the installed family
-// of that name, or else as an unmatched family, with the default sans.
+// of that name, or else with the default sans, not the next family listed.
 func TestFontFaceLocalFirst(t *testing.T) {
 	var requests atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -103,11 +103,11 @@ func TestFontFaceLocalFirst(t *testing.T) {
 		@font-face { font-family: Rich; src: local(Rich), url(` + srv.URL + `/rich.woff2) }
 		@font-face { font-family: Absent; src: local("Absent Regular"), url(` + srv.URL + `/absent.woff2) }
 		</style>
-		<p style="font-family: Rich">installed</p>
-		<p style="font-family: Absent">absent</p>
+		<p style="font-family: Rich, serif">ABC</p>
+		<p style="font-family: Absent, serif">absent</p>
 		<p style="font-family: sans-serif">default</p>`)
 	r := render(t, d)
 	assert.Zero(t, requests.Load(), "local-first sources fetched")
-	assert.Equal(t, "Rich-Regular", textItem(t, r.objs[0], "installed").Face.PostScriptName())
+	assert.Equal(t, "Rich-Regular", textItem(t, r.objs[0], "ABC").Face.PostScriptName())
 	assert.Equal(t, textItem(t, r.objs[0], "default").Face, textItem(t, r.objs[0], "absent").Face)
 }
