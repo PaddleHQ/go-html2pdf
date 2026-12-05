@@ -366,6 +366,14 @@ func boxWideProps(m map[string]wideProp) map[string]wideProp {
 	return m
 }
 
+// keyedWide lists the properties that are not inherited but whose fields
+// inheritedKey holds, so inheriting them keeps a style cacheable: the UA
+// style sheet has rows and cells inherit them.
+var keyedWide = map[string]bool{
+	"vertical-align": true, "border-top-color": true, "border-right-color": true,
+	"border-bottom-color": true, "border-left-color": true,
+}
+
 // initialValues holds the initial value of every property.
 var initialValues = initialStyle(rootStyle())
 
@@ -389,7 +397,7 @@ func (sc *styleComputer) wideKeywords() {
 		switch v, _ := sc.decl.Resolve(name, sc.env.lookup); {
 		case v == kwInherit && !wp.inherited:
 			wp.copy(sc.s, sc.p)
-			sc.readParent = true
+			sc.readParent = sc.readParent || !keyedWide[name]
 		case v == kwInitial && wp.inherited:
 			wp.copy(sc.s, initialValues)
 		}

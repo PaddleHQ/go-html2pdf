@@ -172,3 +172,41 @@ func TestUndecodableImageWarning(t *testing.T) {
 	require.True(t, ok, "no warning")
 	assert.Equal(t, "image: unknown format", attrs[logError])
 }
+
+// The screen layout of a table looks images up too: they warn as often as
+// they appear, not once per layout.
+func TestImageInTableWarnsOnce(t *testing.T) {
+	const img = `<img src="data:image/png;base64,bm90IGFuIGltYWdl">`
+	for doc, want := range map[string]int{
+		"<table><tr><td>" + img + "</td></tr></table>":       1,
+		"<table><tr><td>" + img + img + "</td></tr></table>": 2,
+	} {
+		var h recorder
+		d := New(Logger(slog.New(&h)))
+		d.AddHTML(doc)
+		render(t, d)
+		n := 0
+		for _, rec := range h.records {
+			if rec.Message == "failed to load resource" {
+				n++
+			}
+		}
+		assert.Equal(t, want, n, doc)
+	}
+}
+
+// The screen layout of a table registers inline SVG too, but each element
+// is parsed, charged and warned about once.
+func TestInlineSVGInTableWarnsOnce(t *testing.T) {
+	var h recorder
+	d := New(Logger(slog.New(&h)))
+	d.AddHTML(`<table><tr><td><svg width="10" height="10"><image href="data:image/png;base64,!!!" width="5" height="5"/></svg></td></tr></table>`)
+	render(t, d)
+	n := 0
+	for _, rec := range h.records {
+		if rec.Message == "failed to load SVG image" {
+			n++
+		}
+	}
+	assert.Equal(t, 1, n, "warnings")
+}
