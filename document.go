@@ -369,8 +369,7 @@ type resourceError struct{ err error }
 func (e resourceError) Error() string { return e.err.Error() }
 
 func (e resourceError) Unwrap() error {
-	var he *HTTPError
-	if errors.As(e.err, &he) {
+	if _, ok := errors.AsType[*HTTPError](e.err); ok {
 		return nil
 	}
 	return e.err
