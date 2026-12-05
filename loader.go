@@ -21,7 +21,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -392,7 +391,7 @@ func (l *loader) openLocal(name string, main bool) (*os.File, error) {
 		return nil, errBlocked
 	}
 	if l.opts.EnableLocalFileAccess {
-		f, err := os.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0) //nolint:gosec // G304: local file access is enabled
+		f, err := os.OpenFile(name, os.O_RDONLY|oNonblock, 0) //nolint:gosec // G304: local file access is enabled
 		return regularFile(f, err)
 	}
 	err := errBlocked
@@ -415,7 +414,7 @@ func openInRoot(dir, rel string) (*os.File, error) {
 		return nil, err //nolint:wrapcheck // the PathError names the folder
 	}
 	defer closeQuietly(root)
-	return root.OpenFile(rel, os.O_RDONLY|syscall.O_NONBLOCK, 0) //nolint:wrapcheck // the PathError names the file
+	return root.OpenFile(rel, os.O_RDONLY|oNonblock, 0) //nolint:wrapcheck // the PathError names the file
 }
 
 var errNotRegular = errors.New("not a regular file")
