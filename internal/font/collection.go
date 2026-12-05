@@ -53,6 +53,9 @@ type Collection struct {
 	fallbacks    map[fallbackKey]*Face
 	cands        map[candKey][]cand
 	gen          uint64 // bumped by reset; a decision computed under an older gen is not cached
+
+	// local holds the lower-cased families of the rules declared Local.
+	local map[string]bool
 }
 
 type fallbackKey struct {

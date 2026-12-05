@@ -23,6 +23,11 @@ type FaceRule struct {
 	// Ranges is the unicode-range: inclusive code point ranges. nil means
 	// every character.
 	Ranges [][2]rune
+
+	// Local marks a rule whose src reaches local() before a usable url. As
+	// in wkhtmltopdf, its family is then drawn with the installed family of
+	// that name, or else the default sans-serif, and its sources are unused.
+	Local bool
 }
 
 // Source supplies the font data of a face declared by AddRule.
@@ -229,6 +234,10 @@ func (c *Collection) addRule(e *ruleFace) {
 	key := strings.ToLower(e.rule.Family)
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if e.rule.Local {
+		c.addLocal(key)
+		return
+	}
 	if c.rules == nil {
 		c.rules = map[string][]*ruleFace{}
 	}
@@ -236,6 +245,18 @@ func (c *Collection) addRule(e *ruleFace) {
 		c.ruleFamilies = append(c.ruleFamilies, key)
 	}
 	c.rules[key] = append(c.rules[key], e)
+	c.reset()
+}
+
+// addLocal records a family declared by a Local rule; c.mu must be held.
+func (c *Collection) addLocal(key string) {
+	if c.local[key] {
+		return
+	}
+	if c.local == nil {
+		c.local = map[string]bool{}
+	}
+	c.local[key] = true
 	c.reset()
 }
 
@@ -292,14 +313,20 @@ func (c *Collection) candidates(name string, weight int, italic bool) []cand {
 	c.mu.RLock()
 	cs, ok := c.cands[k]
 	rules := c.rules[name]
+	local := c.local[name]
 	gen := c.gen
 	c.mu.RUnlock()
 	if ok {
 		return cs
 	}
-	if len(rules) > 0 {
+	switch {
+	case len(rules) > 0:
 		cs = rankRules(rules, weight, italic)
-	} else {
+	case local:
+		if cs = c.installed(name, weight, italic); cs == nil {
+			cs = c.installed(familySansSerif, weight, italic)
+		}
+	default:
 		cs = c.installed(name, weight, italic)
 	}
 	c.storeCands(k, cs, gen)
@@ -553,11 +580,11 @@ func (c *Collection) primary(families []string, weight int, italic bool) (f *Fac
 			}
 			first = false
 		}
-		if len(cs) == 0 && standardFamilyFor(name) != "" {
+		if len(cs) == 0 && c.standardFamily(name) != "" {
 			first = false // find tries the standard font it stands for
 		}
 		if std == "" {
-			std = standardFamilyFor(name)
+			std = c.standardFamily(name)
 		}
 	}
 	return c.defaultPrimary(std, weight, italic), nil, first
@@ -591,7 +618,7 @@ func (c *Collection) find(families []string, weight int, italic bool, r rune, pe
 			return f, e
 		}
 		if len(cs) == 0 {
-			if f := standIn(name, weight, italic, r); f != nil {
+			if f := standIn(c.standardFamily(name), weight, italic, r); f != nil {
 				return f, nil
 			}
 		}
@@ -615,10 +642,9 @@ func findIn(cs []cand, r rune, peek bool) (*Face, *ruleFace) {
 	return nil, nil
 }
 
-// standIn returns the standard font an absent family stands for, if it has a
-// glyph for r.
-func standIn(name string, weight int, italic bool, r rune) *Face {
-	std := standardFamilyFor(name)
+// standIn returns the standard font std an absent family stands for, if it
+// has a glyph for r.
+func standIn(std string, weight int, italic bool, r rune) *Face {
 	if std == "" {
 		return nil
 	}
@@ -626,6 +652,20 @@ func standIn(name string, weight int, italic bool, r rune) *Face {
 		return f
 	}
 	return nil
+}
+
+// standardFamily is standardFamilyFor, with Helvetica, the default sans-serif,
+// for a family declared Local.
+func (c *Collection) standardFamily(name string) string {
+	if std := standardFamilyFor(name); std != "" {
+		return std
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if c.local[name] {
+		return stdHelvetica
+	}
+	return ""
 }
 
 // Pending returns the URLs of the first sources of the faces declared by
