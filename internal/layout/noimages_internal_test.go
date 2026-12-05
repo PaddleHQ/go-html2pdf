@@ -6,6 +6,7 @@ import (
 	"github.com/PaddleHQ/go-html2pdf/internal/css"
 	"github.com/PaddleHQ/go-html2pdf/internal/dom"
 	"github.com/PaddleHQ/go-html2pdf/internal/font"
+
 	"github.com/stretchr/testify/assert"
 )
 
