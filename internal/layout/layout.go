@@ -788,7 +788,7 @@ func (l *blockLayout) content() {
 	case b.Kind == KImage:
 		l.ch = l.rh
 		c.items = append(c.items, Item{
-			Kind: IImage, X: l.contentX, Y: l.contentY, W: l.w, H: l.rh, URL: b.Src,
+			Kind: IImage, X: l.contentX, Y: l.contentY, W: l.w, H: l.rh, Src: b.Src,
 			Color: Color{A: st.Alpha},
 		})
 	case b.Kind == KCheck:
@@ -834,18 +834,14 @@ func outlineRects(x, y, w, h float64, st *Style) []Item {
 // checkItem emits a checkbox or radio button, or its form field.
 func (l *blockLayout) checkItem() {
 	c, b := l.c, l.b
-	lvl := 0
-	if b.Radio {
-		lvl = 1
-	}
 	if b.Field != nil {
 		c.items = append(c.items, Item{
-			Kind: IField, X: l.contentX, Y: l.contentY, W: l.w, H: l.rh, URL: b.Field.name,
-			On: b.Checked, Level: 2,
+			Kind: IField, X: l.contentX, Y: l.contentY, W: l.w, H: l.rh, Name: b.Field.name,
+			On: b.Checked, Field: FieldCheckbox,
 		})
 	} else {
 		c.items = append(c.items, Item{
-			Kind: ICheck, X: l.contentX, Y: l.contentY, W: l.w, H: l.rh, Level: lvl,
+			Kind: ICheck, X: l.contentX, Y: l.contentY, W: l.w, H: l.rh, Radio: b.Radio,
 			On: b.Checked, Color: l.st.Color,
 		})
 	}
@@ -907,13 +903,13 @@ func (l *blockLayout) decorate() {
 		c.items[b.bgIdx] = c.boxItem(st, l.x, l.y, l.w+l.hx, l.h)
 	}
 	if b.Field != nil && b.Kind != KCheck {
-		lvl := 0
+		kind := FieldText
 		if b.Field.multiline {
-			lvl = 1
+			kind = FieldMultiline
 		}
 		c.items = append(c.items, Item{
-			Kind: IField, X: l.x, Y: l.y, W: l.w + l.hx, H: l.h, URL: b.Field.name, Text: b.Field.value,
-			Level: lvl, Size: st.FontSize,
+			Kind: IField, X: l.x, Y: l.y, W: l.w + l.hx, H: l.h, Name: b.Field.name, Text: b.Field.value,
+			Field: kind, Size: st.FontSize,
 		})
 	}
 	if b.MarkerKind != markerNone && st.Visibility != visHidden {
@@ -929,13 +925,13 @@ func (l *blockLayout) anchorItems() {
 	c, b := l.c, l.b
 	ay := c.firstContentY(l.start, l.y)
 	if b.Anchor != "" {
-		c.items = append(c.items, Item{Kind: IAnchor, Y: ay, URL: b.Anchor})
+		c.items = append(c.items, Item{Kind: IAnchor, Y: ay, Anchor: b.Anchor})
 	}
 	if b.Heading > 0 {
 		title := strings.Join(strings.Fields(b.Node.Text()), " ")
 		if title != "" {
 			c.items = append(c.items, Item{
-				Kind: IHeading, X: l.x, Y: ay, W: l.w + l.hx, H: l.h, Level: b.Heading, Text: title, URL: b.Anchor,
+				Kind: IHeading, X: l.x, Y: ay, W: l.w + l.hx, H: l.h, Heading: b.Heading, Text: title, Anchor: b.Anchor,
 			})
 		}
 	}
@@ -1039,7 +1035,7 @@ func (c *ctx) marker(b *Box, start int, contentX, contentY, contentW float64) {
 	}
 	switch b.MarkerKind {
 	case markerCircle:
-		it.Level = 1
+		it.Ring = true
 	case markerSquare:
 		it.Kind = IRect
 	default: // a disc

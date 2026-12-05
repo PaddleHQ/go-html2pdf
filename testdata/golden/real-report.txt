@@ -5,7 +5,7 @@ page 1
   heading x=0 y=0 w=700 h=51 level=1 "Quarterly report"
   text x=0 y=57 w=670.96 h=18 base=70 size=12 color=#222222 font=Helvetica "Prepared for the board. This report summarises performance, risks and plans for the quarter, with supporting tables and notes."
   text x=0 y=99 w=102.04 h=27 base=119 size=18 color=#003366 font=Helvetica-Bold "1. Summary"
-  anchor x=0 y=99 w=0 h=0 url="s1"
+  anchor x=0 y=99 w=0 h=0 anchor="s1"
   heading x=0 y=99 w=700 h=27 level=2 "1. Summary"
   text x=0 y=134 w=700 h=18 base=147 size=12 color=#222222 font=Helvetica ws=0.22 "Revenue grew steadily throughout the quarter, driven by a strong performance in the core product line and the successful launch of"
   text x=0 y=152 w=700 h=18 base=165 size=12 color=#222222 font=Helvetica ws=0.58 "two new offerings. Costs were held below plan thanks to disciplined hiring and a renegotiation of the main supplier contract, which"
@@ -13,15 +13,15 @@ page 1
   text x=0 y=198 w=700 h=18 base=211 size=12 color=#222222 font=Helvetica ws=1.79 "Customer satisfaction remained high, with the net promoter score improving by four points. Churn fell to its lowest level in two"
   text x=0 y=216 w=480.25 h=18 base=229 size=12 color=#222222 font=Helvetica "years, and the pipeline for the next quarter is the strongest we have recorded at this stage."
   text x=24 y=244 w=218.78 h=18 base=257 size=12 color=#222222 font=Helvetica "Revenue up 12% on the previous quarter"
-  ellipse x=12.6 y=251.3 w=4.2 h=4.2 color=#222222 level=0
+  ellipse x=12.6 y=251.3 w=4.2 h=4.2 color=#222222 ring=false
   text x=24 y=262 w=178.76 h=18 base=275 size=12 color=#222222 font=Helvetica "Operating costs 3% under budget"
-  ellipse x=12.6 y=269.3 w=4.2 h=4.2 color=#222222 level=0
+  ellipse x=12.6 y=269.3 w=4.2 h=4.2 color=#222222 ring=false
   text x=24 y=280 w=244.12 h=18 base=293 size=12 color=#222222 font=Helvetica "Two product launches completed on schedule"
-  ellipse x=12.6 y=287.3 w=4.2 h=4.2 color=#222222 level=0
+  ellipse x=12.6 y=287.3 w=4.2 h=4.2 color=#222222 ring=false
   text x=24 y=298 w=123.41 h=18 base=311 size=12 color=#222222 font=Helvetica "Headcount stable at 84"
-  ellipse x=12.6 y=305.3 w=4.2 h=4.2 color=#222222 level=0
+  ellipse x=12.6 y=305.3 w=4.2 h=4.2 color=#222222 ring=false
   text x=0 y=340 w=162.07 h=27 base=360 size=18 color=#003366 font=Helvetica-Bold "2. Financial results"
-  anchor x=0 y=340 w=0 h=0 url="s2"
+  anchor x=0 y=340 w=0 h=0 anchor="s2"
   heading x=0 y=340 w=700 h=27 level=2 "2. Financial results"
   rect x=0 y=375 w=315 h=28 color=#003366
   text x=8 y=380 w=24.67 h=18 base=393 size=12 color=#ffffff font=Helvetica-Bold "Line"
@@ -108,7 +108,7 @@ page 2
   text x=24 y=784 w=376.15 h=18 base=797 size=12 color=#222222 font=Helvetica "International: growing from a small base; the first local hire has started."
   text x=9.19 y=784 w=10.01 h=12 base=797 size=12 color=#222222 font=Helvetica "3."
   text x=0 y=826 w=115.04 h=27 base=846 size=18 color=#003366 font=Helvetica-Bold "3. Operations"
-  anchor x=0 y=826 w=0 h=0 url="s3"
+  anchor x=0 y=826 w=0 h=0 anchor="s3"
   heading x=0 y=826 w=700 h=27 level=2 "3. Operations"
   text x=0 y=861 w=700 h=18 base=874 size=12 color=#222222 font=Helvetica ws=1.24 "The operations team completed the migration of the order system without downtime, closed 94% of support tickets within target,"
   text x=0 y=879 w=632.3 h=18 base=892 size=12 color=#222222 font=Helvetica "and reduced the average delivery time by half a day. The warehouse consolidation is on track to complete next quarter."
@@ -118,16 +118,16 @@ page 2
   heading x=0 y=959 w=700 h=21 level=3 "Risks"
   text x=24 y=984 w=194.75 h=18 base=997 size=12 color=#222222 font=Helvetica "Supplier concentration remains high."
   text x=48 y=1002 w=222.77 h=18 base=1015 size=12 color=#222222 font=Helvetica "Mitigation: qualify a second source by Q4."
-  ellipse x=36.6 y=1009.3 w=4.2 h=4.2 color=#222222 level=1
+  ellipse x=36.6 y=1009.3 w=4.2 h=4.2 color=#222222 ring=true
   text x=48 y=1020 w=114.04 h=18 base=1033 size=12 color=#222222 font=Helvetica "Owner: Procurement."
-  ellipse x=36.6 y=1027.3 w=4.2 h=4.2 color=#222222 level=1
-  ellipse x=12.6 y=991.3 w=4.2 h=4.2 color=#222222 level=0
+  ellipse x=36.6 y=1027.3 w=4.2 h=4.2 color=#222222 ring=true
+  ellipse x=12.6 y=991.3 w=4.2 h=4.2 color=#222222 ring=false
   text x=24 y=1048 w=242.78 h=18 base=1061 size=12 color=#222222 font=Helvetica "Key-person dependency in the platform team."
-  ellipse x=12.6 y=1055.3 w=4.2 h=4.2 color=#222222 level=0
+  ellipse x=12.6 y=1055.3 w=4.2 h=4.2 color=#222222 ring=false
   text x=24 y=1066 w=221.42 h=18 base=1079 size=12 color=#222222 font=Helvetica "Currency exposure on international sales."
-  ellipse x=12.6 y=1073.3 w=4.2 h=4.2 color=#222222 level=0
+  ellipse x=12.6 y=1073.3 w=4.2 h=4.2 color=#222222 ring=false
   text x=0 y=1108 w=206.06 h=27 base=1128 size=18 color=#003366 font=Helvetica-Bold "4. Plans for next quarter"
-  anchor x=0 y=1108 w=0 h=0 url="s4"
+  anchor x=0 y=1108 w=0 h=0 anchor="s4"
   heading x=0 y=1108 w=700 h=27 level=2 "4. Plans for next quarter"
   text x=0 y=1143 w=700 h=18 base=1156 size=12 color=#222222 font=Helvetica ws=2.87 "Priorities are the completion of the warehouse consolidation, the launch of the self-service portal, and the expansion of the"
   text x=0 y=1161 w=700 h=18 base=1174 size=12 color=#222222 font=Helvetica ws=0.08 "international team. A detailed plan with milestones, owners and budgets is attached as an appendix and will be reviewed at the next"
