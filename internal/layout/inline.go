@@ -456,6 +456,18 @@ func (lb *lineBuilder) breakWord(tb *Box, f *font.Face, rs []rune, level uint8, 
 	}
 }
 
+// clusterEnd returns the end of the grapheme cluster that starts at rs[n].
+func clusterEnd(rs []rune, n int) int {
+	end := n + 1
+	if end < len(rs) && isRegionalIndicator(rs[n]) && isRegionalIndicator(rs[end]) {
+		end++ // a flag
+	}
+	for end < len(rs) && joins(rs[end-1], rs[end]) {
+		end++
+	}
+	return end
+}
+
 // fitRunes returns how many of rs fit on the rest of the line, at least
 // one grapheme cluster on an empty line, and their width. It breaks only
 // between clusters.
@@ -470,14 +482,9 @@ func (lb *lineBuilder) fitRunes(st *Style, f *font.Face, rs []rune, k wordKern) 
 	avail := lb.lw - lb.lineW
 	n, cw = 0, k.kern
 	for n < len(rs) {
-		end, w := n+1, cw+adv(n)
-		if end < len(rs) && isRegionalIndicator(rs[n]) && isRegionalIndicator(rs[end]) {
-			w += adv(end) // a flag
-			end++
-		}
-		for end < len(rs) && joins(rs[end-1], rs[end]) {
-			w += adv(end)
-			end++
+		end, w := clusterEnd(rs, n), cw
+		for i := n; i < end; i++ {
+			w += adv(i)
 		}
 		if w > avail && (n > 0 || lb.hasContent()) {
 			break
