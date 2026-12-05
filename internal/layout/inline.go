@@ -408,7 +408,7 @@ func (t *textAdder) char(r, next rune, level uint8) {
 		t.flush()
 		t.wordFace, t.wordLevel = f, level
 	}
-	if t.wrap && isCJK(r) {
+	if t.wrap && isCJK(r) && breakBetween(t.lastChar(), r) {
 		t.flush()
 		lb.commit()
 	}
@@ -423,6 +423,14 @@ func (t *textAdder) char(r, next rune, level uint8) {
 	lb.space = false
 }
 
+// lastChar returns the character added before the next one.
+func (t *textAdder) lastChar() rune {
+	if len(t.word) > 0 {
+		return t.word[len(t.word)-1]
+	}
+	return t.prevR
+}
+
 // breaksAfter reports whether a line may break after r, just added to the
 // word.
 func (t *textAdder) breaksAfter(r, next rune) bool {
@@ -433,7 +441,7 @@ func (t *textAdder) breaksAfter(r, next rune) bool {
 // a word: after a CJK character or a hyphen that is not the first, unless
 // next continues its grapheme cluster.
 func breakAfter(r, next rune, n int) bool {
-	return (isCJK(r) || r == '-' && n > 1) && !joins(r, next)
+	return (isCJK(r) || r == '-' && n > 1) && !joins(r, next) && breakBetween(r, next)
 }
 
 // pushWord adds a word drawn in face f at bidi level level, kerned with
@@ -1343,7 +1351,7 @@ func (m *textMeasure) word(word string) float64 {
 			n, prevF = 0, nil
 			continue
 		}
-		if n > 0 && isCJK(r) {
+		if n > 0 && isCJK(r) && breakBetween(prevR, r) {
 			end()
 			n, prevF = 0, nil
 		}
