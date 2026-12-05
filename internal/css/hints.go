@@ -32,10 +32,11 @@ func dimAttr(v string) string {
 	if _, err := strconv.ParseFloat(v[:i], 64); err != nil {
 		return ""
 	}
+	num := strings.TrimSuffix(v[:i], ".") // QtWebKit reads "300." as 300
 	if strings.HasPrefix(v[i:], "%") {
-		return v[:i] + "%"
+		return num + "%"
 	}
-	return v[:i] + "px"
+	return num + "px"
 }
 
 // intAttr parses the leading non-negative integer of an attribute value.
@@ -188,11 +189,17 @@ func (h *hintList) imgHints(n *dom.Node) {
 	}
 }
 
-// listTypeHints adds the hint of a list or list item's type attribute.
+// listTypeHints adds the hint of a list or list item's type attribute, as
+// QtWebKit maps it: ol takes only the case-sensitive numbering letters, ul
+// any list-style-type keyword, and li either.
 func (h *hintList) listTypeHints(n *dom.Node) {
-	// The type attribute is case-sensitive: "a" and "A" differ.
-	if t, ok := listTypes[strings.TrimSpace(n.Attr("type"))]; ok {
+	v := strings.TrimSpace(n.Attr("type"))
+	if t, ok := listNumberings[v]; ok && n.Tag != "ul" {
 		h.add("list-style-type", t)
+		return
+	}
+	if v = ascii.ToLower(v); n.Tag != "ol" && listStyleTypes.Has(v) {
+		h.add("list-style-type", v)
 	}
 }
 
@@ -367,16 +374,17 @@ func (h *hintList) fontHints(n *dom.Node) {
 	}
 }
 
-// listTypes maps the type attribute of a list or list item, which is
-// case-sensitive, to list-style-type.
-var listTypes = map[string]string{
-	"1":      "decimal",
-	"a":      "lower-alpha",
-	"A":      "upper-alpha",
-	"i":      "lower-roman",
-	"I":      "upper-roman",
-	kwDisc:   kwDisc,
-	"circle": "circle",
-	"square": "square",
-	kwNone:   kwNone,
+// listNumberings maps the case-sensitive numbering values of an ol or li
+// type attribute to list-style-type.
+var listNumberings = map[string]string{
+	"1": "decimal",
+	"a": "lower-alpha",
+	"A": "upper-alpha",
+	"i": "lower-roman",
+	"I": "upper-roman",
 }
+
+// listStyleTypes are the list-style-type keywords of QtWebKit's CSS parser.
+var listStyleTypes = ascii.Words("disc circle square decimal decimal-leading-zero lower-roman upper-roman " +
+	"lower-greek lower-alpha lower-latin upper-alpha upper-latin hebrew armenian georgian cjk-ideographic " +
+	"hiragana katakana hiragana-iroha katakana-iroha none")
