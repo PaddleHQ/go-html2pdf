@@ -101,6 +101,21 @@ func TestParseHeadFields(t *testing.T) {
 	assert.Equal(t, uint16(2048), h.unitsPerEm)
 	assert.Equal(t, [4]int16{-2, 0, 0, 9}, h.bbox)
 	assert.Equal(t, int16(1), h.locFormat)
+	assert.Equal(t, uint16(0), h.macStyle)
+}
+
+func TestParseOS2Style(t *testing.T) {
+	assert.False(t, parseOS2(make([]byte, 63)).hasStyle)
+
+	b := make([]byte, 64)
+	b[5], b[7], b[63] = 0x58, 5, 0x01 // weight 600+, width 5, fsSelection italic
+	b[4] = 0x02
+	o := parseOS2(b)
+	assert.True(t, o.hasStyle)
+	assert.Equal(t, uint16(0x258), o.weightClass)
+	assert.Equal(t, uint16(5), o.widthClass)
+	assert.Equal(t, uint16(1), o.fsSelection)
+	assert.False(t, o.hasWin)
 }
 
 func TestParseOS2Lengths(t *testing.T) {
