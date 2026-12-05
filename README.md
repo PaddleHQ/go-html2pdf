@@ -742,8 +742,9 @@ own page options. Page options given before the first object are the
 defaults of every object. The last argument is always the output file; an
 input of `-` reads HTML from stdin and an output of `-` writes the PDF to
 stdout. Short flags (`-s`, `-O`, `-T`, `-B`, `-L`, `-R`, `-q`, `-g`, `-l`,
-`-n`, `-p`, `-d`, `-h`, `-V`) and every long flag of `wkhtmltopdf
---extended-help` are recognized, with their `--no-x` / `--enable-x` /
+`-n`, `-p`, `-d`, `-h`, `-H`, `-V`), bundled as wkhtmltopdf allows (`-qg`,
+`-gT 20mm`: a flag that takes arguments takes the next words), and every long
+flag of `wkhtmltopdf --extended-help` are recognized, with their `--no-x` / `--enable-x` /
 `--disable-x` pairs and repeatable flags (`--custom-header`,
 `--post`, `--post-file`, `--replace`, `--allow`, `--bypass-proxy-for`).
 `--help`, `--version` and `--read-args-from-stdin` (one command line per
