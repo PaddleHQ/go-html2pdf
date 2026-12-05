@@ -65,6 +65,8 @@ type inheritedKey struct {
 	alpha                        float64
 	legacyContainer              bool
 	orphans, widows              int
+	borderC                      [4]Color
+	borderCSet                   [4]bool
 }
 
 func inheritedOf(p *Style) inheritedKey {
@@ -79,6 +81,7 @@ func inheritedOf(p *Style) inheritedKey {
 		textRendering: p.TextRendering, fontKerning: p.FontKerning,
 		spacing: p.Spacing, alpha: p.Alpha, legacyContainer: p.legacyContainer(),
 		orphans: p.Orphans, widows: p.Widows,
+		borderC: p.BorderC, borderCSet: p.borderCSet,
 	}
 }
 
