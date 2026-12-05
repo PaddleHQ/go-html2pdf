@@ -69,17 +69,19 @@ wkhtmltopdf's `unitreal` syntax (`"10mm"`, `"1in"`, bare numbers are
 millimeters).
 
 Options are checked when they are given. An invalid value (an unknown page
-size, a negative limit, a header with a line break, …) is recorded with an
-error wrapping `ErrInvalidOption` that names the option; `Document.Err`
-reports these errors, along with font files `AddFont` could not load, and
-converting the document fails with them before doing any work.
+size, a negative limit or margin, a header with a line break, …) is recorded
+with an error wrapping `ErrInvalidOption` that names the option;
+`Document.Err` reports these errors, along with font files `AddFont` could
+not load and option combinations that cannot work together (PDF/A with
+encryption or `EnableForms`, an invalid PDF password), and converting the
+document fails with them before doing any work.
 
 `Logger(l)` sends the conversion's messages to a `*slog.Logger`; without it
 they are discarded. Progress is logged at `slog.LevelInfo` with wkhtmltopdf's
 text ("Loading pages (1/3)"), and documents, resources and fonts that fail
 to load while the conversion carries on at `slog.LevelWarn`. Messages are
-constant: the URL concerned is in the `url.full` attribute and the error in
-`exception.message`. Errors that stop the conversion are returned, not
+constant: the URL concerned is in the `url.full` attribute, without any
+user name or password it carries, and the error in `exception.message`. Errors that stop the conversion are returned, not
 logged.
 
 ## How it maps to wkhtmltopdf
@@ -100,7 +102,8 @@ Behavior carried over from wkhtmltopdf:
   `[topage]`, `[webpage]`, `[section]`, `[subsection]`, `[date]`, `[isodate]`,
   `[time]`, `[title]`, `[doctitle]`, `[sitepage]`, `[sitepages]` and `--replace`
   variables (case-insensitive), font, line and spacing; or an HTML document.
-  The top and bottom margins grow to fit them unless set explicitly.
+  The top and bottom margins grow to fit them unless set explicitly; if
+  they grow until no room is left for content, the conversion fails.
 - Table of contents and PDF outline built from `h1`–`h6`, with links, back
   links, `--outline-depth`, `--dump-outline`, and the structure and styling of
   the default TOC style sheet.
@@ -117,7 +120,8 @@ Behavior carried over from wkhtmltopdf:
   `ErrResourceTooLarge` through `errors.As` and `errors.Is`.
 - Local file access is blocked by default exactly as in 0.12.6: a local
   document cannot read other local files (images, style sheets) unless
-  `EnableLocalFileAccess` or `Allow` says so.
+  `EnableLocalFileAccess` or `Allow` says so, and even then only regular
+  files: a named pipe or a device is refused.
 - Page scale and smart shrinking, as measured from wkhtmltopdf 0.12.6: a page
   is laid out at a viewport 1.25 times the width of the content area (at 96
   CSS px per inch) and scaled down to fit, so 1 CSS px is 0.6pt and a 630px
@@ -150,7 +154,8 @@ Behavior carried over from wkhtmltopdf:
   `size` (A3, A4, A5, B4, B5, JIS-B4, JIS-B5, Letter, Legal, Ledger, with
   `portrait`/`landscape`, or one or two lengths) and `margin` from the
   `@page` rules of the first page or cover object that declares them, for whatever
-  the options leave unset. The document keeps one page size, and
+  the options leave unset. A size and margins that would leave no room for
+  content are ignored. The document keeps one page size, and
   `@page :first/:left/:right` are parsed but not applied.
 
 Beyond what wkhtmltopdf's old WebKit offers:
@@ -261,7 +266,9 @@ and these limits apply:
   comma-separated) are honored, faces are matched to the requested weight
   with the CSS rules (so 300, 400 and 700 faces are kept apart, and 500
   falls back to 400), and among rules with the same descriptors the one
-  declared last wins where their ranges overlap. A face is downloaded only
+  declared last wins where their ranges overlap. A document's `@font-face`
+  rules apply to that document only, not to the other pages, covers,
+  headers or footers of the same conversion. A face is downloaded only
   when the document uses a character in its range (or, for the line
   metrics, when its range includes the space), as browsers do. Each
   character is drawn with the first face, through the `font-family` list,
@@ -562,7 +569,8 @@ panic is a bug: please report it.
 
 **A failed conversion leaves the output file as it was.** `WriteFile` and
 `WriteFileContext` write to a temporary file in the same directory and rename
-it over the target once the PDF is complete. A device, a named pipe or a file
+it over the target once the PDF is complete; a symbolic link, even a dangling
+one, is written through, not replaced. A device, a named pipe or a file
 in a directory where no file can be created is written in place instead,
 from a copy of the PDF in memory, once the conversion has succeeded; only an
 error during that final write can leave such a target partly written.
