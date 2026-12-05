@@ -12,7 +12,7 @@ func TestQuirksUARules(t *testing.T) {
 	tests := []struct {
 		name, html, prop, want string
 	}{
-		{"table color", `<div style="color:red"><table id=t>`, "color", "initial"},
+		{"table color", `<div style="color:red"><table id=t>`, "color", "-webkit-text"},
 		{"table text-align", `<div style="text-align:center"><table id=t>`, "text-align", "start"},
 		{"table font size", `<table id=t>`, "font-size", "medium"},
 		{"left image", `<img id=t align=LEFT>`, "margin-right", "3px"},
