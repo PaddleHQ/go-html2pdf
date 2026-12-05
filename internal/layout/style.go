@@ -258,6 +258,7 @@ var wideProps = boxWideProps(map[string]wideProp{
 	"list-style-type":     {true, func(d, s *Style) { d.ListType = s.ListType }},
 	"direction":           {true, func(d, s *Style) { d.RTL = s.RTL }},
 	"color":               {true, func(d, s *Style) { d.Color = s.Color }},
+	"opacity":             {false, func(d, s *Style) { d.Opacity = s.Opacity }},
 	"background-color":    {false, func(d, s *Style) { d.BgColor = s.BgColor }},
 	"font-family":         {true, func(d, s *Style) { d.Family = s.Family }},
 	"font-weight":         {true, func(d, s *Style) { d.Weight = s.Weight }},
