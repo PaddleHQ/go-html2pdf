@@ -63,7 +63,8 @@ func TestScaleMatchesWkhtmltopdf(t *testing.T) {
 		}
 		assert.InDelta(t, tc.want, st.scale, tc.want*tol, "%s: pt per px", tc.name)
 		assert.True(t, near(st.vw*st.scale, r.cw), "%s: viewport width %v px does not fill the %vpt content width", tc.name, st.vw, r.cw)
-		// A page is a whole number of CSS px, the largest that fits.
+		// A page is a whole number of CSS px: the nearest, as in wkhtmltopdf,
+		// so it can be up to half a px taller than the content height.
 		assert.InDelta(t, math.Round(st.pageH), st.pageH, 1e-9, "%s: page height", tc.name)
 		assert.InDelta(t, r.ch, st.pageH*st.scale, st.scale/2+0.001,
 			"%s: page height %v px does not fill the %vpt content height", tc.name, st.pageH, r.ch)
