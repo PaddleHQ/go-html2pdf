@@ -58,6 +58,17 @@ func TestShorthands(t *testing.T) {
 		{"padding: calc(1px + 2svh)", ""},
 		{"border: 2lh solid red", ""},
 		{"font: 12qem serif", ""},
+		// QtWebKit takes only the weights 100 to 900 in steps of 100.
+		{"font-weight: 600", "font-weight:600"},
+		{"font-weight: BOLDER", "font-weight:bolder"},
+		{"font-weight: 650", ""},
+		{"font-weight: 1000", ""},
+		{"font-weight: 50", ""},
+		{"font-weight: 600.5", ""},
+		{"font-weight: heavy", ""},
+		{"font-weight: 12px", ""},
+		{"font-weight: calc(300 * 2)", "font-weight:calc(300 * 2)"},
+		{"font: 650 12px serif", ""},
 
 		{"border: 1px solid red", borderAll("1px", "solid", "red")},
 		{"border: solid", borderAll("medium", "solid", "currentcolor")},

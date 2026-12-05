@@ -24,7 +24,30 @@ func validLonghand(name, v string) bool {
 	if lengthProps.Has(name) {
 		return validLength(v)
 	}
+	if name == "font-weight" {
+		return validFontWeight(v)
+	}
 	return true
+}
+
+// validFontWeight reports whether v is a font weight QtWebKit's parser
+// takes: a keyword, or a number from 100 to 900 in steps of 100.
+func validFontWeight(v string) bool {
+	t, whole := firstToken(v)
+	switch {
+	case !whole:
+		return false
+	case t.kind == tkIdent:
+		switch ascii.ToLower(v) {
+		case "normal", "bold", "bolder", "lighter":
+			return true
+		}
+		return false
+	case t.kind == tkNumber:
+		n := t.num
+		return n >= 100 && n <= 900 && n == float64(int(n)/100*100)
+	}
+	return isMathFunction(v) // checked once computed
 }
 
 // validLength reports whether v is one keyword, number, length,
