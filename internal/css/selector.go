@@ -1,0 +1,487 @@
+package css
+
+import (
+	"strconv"
+	"strings"
+
+	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
+)
+
+// selector is a complex selector stored right-to-left: parts[0] is the
+// compound that must match the subject element, and parts[i].comb is the
+// combinator linking parts[i] to parts[i+1] on its left.
+type selector struct {
+	parts  []compound
+	spec   uint32 // specificity: ids<<20 | classes<<10 | types
+	pseudo string // "", "before" or "after"
+}
+
+type compound struct {
+	tag     string // "" matches any element
+	id      string
+	classes []string
+	attrs   []attrSel
+	pseudos []pseudoSel
+	never   bool // contradictory (e.g. two different ids)
+	comb    byte // ' ', '>', '+', '~'; 0 for the leftmost compound
+}
+
+type attrSel struct {
+	name, val string
+	op        byte // 0 (presence), '=', '~', '|', '^', '$', '*'
+	fold      bool // case-insensitive value comparison
+}
+
+type pseudoKind uint8
+
+const (
+	psFirstChild pseudoKind = iota
+	psLastChild
+	psOnlyChild
+	psNthChild
+	psNthLastChild
+	psFirstOfType
+	psLastOfType
+	psOnlyOfType
+	psNthOfType
+	psNthLastOfType
+	psNot
+	psRoot
+	psEmpty
+	psLink
+	psChecked
+	psDisabled
+	psEnabled
+	psNever
+)
+
+type pseudoSel struct {
+	kind pseudoKind
+	a, b int       // an+b for the nth-* family
+	not  *compound // argument of :not()
+}
+
+var simplePseudos = map[string]pseudoKind{
+	"first-child":   psFirstChild,
+	"last-child":    psLastChild,
+	"only-child":    psOnlyChild,
+	"first-of-type": psFirstOfType,
+	"last-of-type":  psLastOfType,
+	"only-of-type":  psOnlyOfType,
+	"root":          psRoot,
+	"empty":         psEmpty,
+	"link":          psLink,
+	"any-link":      psLink,
+	"checked":       psChecked,
+	"disabled":      psDisabled,
+	"enabled":       psEnabled,
+	// Dynamic states never apply to a static rendering.
+	"hover":         psNever,
+	"active":        psNever,
+	"focus":         psNever,
+	"focus-within":  psNever,
+	"focus-visible": psNever,
+	"visited":       psNever,
+	"target":        psNever,
+}
+
+var nthPseudos = map[string]pseudoKind{
+	"nth-child":        psNthChild,
+	"nth-last-child":   psNthLastChild,
+	"nth-of-type":      psNthOfType,
+	"nth-last-of-type": psNthLastOfType,
+}
+
+// HTML attributes whose values compare case-insensitively in selectors:
+// QtWebKit's htmlAttributeHasCaseInsensitiveValue list.
+var foldAttrs = ascii.Words("accept accept-charset align alink axis bgcolor charset checked clear codetype color compact " +
+	"declare defer dir disabled enctype face frame hreflang http-equiv lang language link media method multiple nohref " +
+	"noresize noshade nowrap readonly rel rev rules scope scrolling selected shape target text type valign valuetype vlink")
+
+const (
+	specID    = 1 << 20
+	specClass = 1 << 10
+	specType  = 1
+)
+
+type selParser struct {
+	s      string
+	i      int
+	nested bool // parsing the argument of :not(), which may not nest
+}
+
+func parseSelector(s string) (*selector, bool) {
+	p := selParser{s: s}
+	sel := &selector{}
+	var a, b, c uint32
+	for {
+		comp, pe, sp, ok := p.compound()
+		if !ok {
+			return nil, false
+		}
+		a, b, c = a+sp[0], b+sp[1], c+sp[2]
+		sel.parts = append(sel.parts, comp)
+		if pe != "" {
+			sel.pseudo = pe
+			p.skipSpace()
+			if p.i < len(s) {
+				return nil, false
+			}
+			break
+		}
+		ws := p.skipSpace()
+		if p.i >= len(s) {
+			break
+		}
+		comb := byte(' ')
+		if ch := s[p.i]; ch == '>' || ch == '+' || ch == '~' {
+			comb = ch
+			p.i++
+			p.skipSpace()
+		} else if !ws {
+			return nil, false
+		}
+		// Parsed left-to-right; the combinator belongs with the compound
+		// on its left once the list is reversed.
+		sel.parts[len(sel.parts)-1].comb = comb
+	}
+	sel.parts = reverseParts(sel.parts)
+	sel.spec = min(a, 1023)*specID | min(b, 1023)*specClass | min(c, 1023)*specType
+	return sel, true
+}
+
+// reverseParts returns the compounds of a selector parsed left to right in
+// right-to-left order, so the subject compound comes first, moving each
+// combinator onto the compound to its right in source order.
+func reverseParts(parts []compound) []compound {
+	n := len(parts)
+	rev := make([]compound, n)
+	for i, part := range parts {
+		rev[n-1-i] = part
+		rev[n-1-i].comb = 0
+	}
+	for i := 0; i+1 < n; i++ {
+		rev[n-2-i].comb = parts[i].comb
+	}
+	return rev
+}
+
+func (p *selParser) skipSpace() bool {
+	start := p.i
+	for p.i < len(p.s) && ascii.IsSpace(p.s[p.i]) {
+		p.i++
+	}
+	return p.i > start
+}
+
+// identStart reports whether an identifier starts at p.i.
+func (p *selParser) identStart() bool { return startsIdent(p.s, p.i) }
+
+// name reads a run of identifier characters and escapes, decoded.
+func (p *selParser) name() string {
+	n, next := consumeName(p.s, p.i)
+	p.i = next
+	return n
+}
+
+// compound parses one compound selector. pe is the pseudo-element name if
+// the compound ends in ::before/::after, and sp its specificity triple.
+func (p *selParser) compound() (c compound, pe string, sp [3]uint32, ok bool) {
+	s := p.s
+	n := 0
+	if p.typeSelector(&c, &sp) {
+		n++
+	}
+	for p.i < len(s) {
+		switch s[p.i] {
+		case '#':
+			ok = p.idSelector(&c, &sp)
+		case '.':
+			ok = p.classSelector(&c, &sp)
+		case '[':
+			ok = p.attrSelector(&c, &sp)
+		case ':':
+			// a pseudo-element (only ever returned with ok) ends the compound
+			if pe, ok = p.pseudoSelector(&c, &sp); pe != "" {
+				return c, pe, sp, true
+			}
+		default:
+			return c, "", sp, n > 0
+		}
+		if !ok {
+			return c, "", sp, false
+		}
+		n++
+	}
+	return c, "", sp, n > 0
+}
+
+// typeSelector reads a leading '*' or type selector into c, reporting
+// whether there was one.
+func (p *selParser) typeSelector(c *compound, sp *[3]uint32) bool {
+	if p.i < len(p.s) && p.s[p.i] == '*' {
+		p.i++
+		return true
+	}
+	if p.identStart() {
+		c.tag = ascii.ToLower(p.name())
+		sp[2]++
+		return true
+	}
+	return false
+}
+
+// idSelector reads the id selector whose '#' is at p.i into c.
+func (p *selParser) idSelector(c *compound, sp *[3]uint32) bool {
+	p.i++
+	if !p.identStart() {
+		return false
+	}
+	id := p.name()
+	if c.id != "" && c.id != id {
+		c.never = true
+	}
+	c.id = id
+	sp[0]++
+	return true
+}
+
+// classSelector reads the class selector whose '.' is at p.i into c.
+func (p *selParser) classSelector(c *compound, sp *[3]uint32) bool {
+	p.i++
+	if !p.identStart() {
+		return false
+	}
+	c.classes = append(c.classes, p.name())
+	sp[1]++
+	return true
+}
+
+// attrSelector reads the attribute selector whose '[' is at p.i into c.
+func (p *selParser) attrSelector(c *compound, sp *[3]uint32) bool {
+	a, ok := p.attr()
+	if !ok {
+		return false
+	}
+	c.attrs = append(c.attrs, a)
+	sp[1]++
+	return true
+}
+
+// pseudoSelector reads the pseudo-class or pseudo-element whose ':' is at
+// p.i. A pseudo-class is added to c; for ::before and ::after (with one or
+// two colons) pe is the pseudo-element name.
+func (p *selParser) pseudoSelector(c *compound, sp *[3]uint32) (pe string, ok bool) {
+	p.i++
+	double := p.skipByte(':')
+	name := ascii.ToLower(p.name())
+	switch {
+	case name == "":
+		return "", false
+	case name == pseudoBefore || name == pseudoAfter:
+		sp[2]++
+		return name, true
+	case double || unsupportedPseudoElement(name):
+		return "", false
+	}
+	args, hasArgs, ok := p.pseudoArgs()
+	if !ok {
+		return "", false
+	}
+	ps, psSpec, ok := makePseudo(name, args, hasArgs, p.nested)
+	if !ok {
+		return "", false
+	}
+	c.pseudos = append(c.pseudos, ps)
+	for i := range sp {
+		sp[i] += psSpec[i]
+	}
+	return "", true
+}
+
+// skipByte consumes the byte c if it is next, reporting whether it was.
+func (p *selParser) skipByte(c byte) bool {
+	if p.i < len(p.s) && p.s[p.i] == c {
+		p.i++
+		return true
+	}
+	return false
+}
+
+// unsupportedPseudoElement reports whether name is a pseudo-element that
+// may be written with one colon but is not supported.
+func unsupportedPseudoElement(name string) bool {
+	return name == "first-line" || name == "first-letter"
+}
+
+// pseudoArgs reads the parenthesised argument of a functional pseudo-class
+// if one follows; ok is false if its ')' is missing.
+func (p *selParser) pseudoArgs() (args string, hasArgs, ok bool) {
+	s := p.s
+	if p.i >= len(s) || s[p.i] != '(' {
+		return "", false, true
+	}
+	end, closed := blockEnd(s, p.i+1, tkCloseParen)
+	if !closed {
+		return "", false, false
+	}
+	args = strings.TrimSpace(s[p.i+1 : end-1])
+	p.i = end
+	return args, true, true
+}
+
+func (p *selParser) attr() (a attrSel, ok bool) {
+	s := p.s
+	p.i++ // '['
+	p.skipSpace()
+	if !p.identStart() {
+		return a, false // "[2]" or "[-]"
+	}
+	a.name = ascii.ToLower(p.name())
+	if a.name == "" {
+		return a, false
+	}
+	a.fold = foldAttrs.Has(a.name)
+	p.skipSpace()
+	if p.i >= len(s) {
+		return a, false
+	}
+	if p.skipByte(']') {
+		return a, true
+	}
+	if a.op, ok = p.attrOp(); !ok {
+		return a, false
+	}
+	var quoted bool
+	if a.val, quoted, ok = p.attrValue(); !ok {
+		return a, false
+	}
+	p.attrFlag(&a, quoted)
+	if !p.skipByte(']') {
+		return a, false
+	}
+	if a.fold {
+		a.val = ascii.ToLower(a.val)
+	}
+	return a, true
+}
+
+// attrOp reads the operator of an attribute selector.
+func (p *selParser) attrOp() (op byte, ok bool) {
+	s := p.s
+	switch c := s[p.i]; c {
+	case '=':
+		p.i++
+		return '=', true
+	case '~', '|', '^', '$', '*':
+		if p.i+1 >= len(s) || s[p.i+1] != '=' {
+			return 0, false
+		}
+		p.i += 2
+		return c, true
+	}
+	return 0, false
+}
+
+// attrValue reads the value of an attribute selector, a string or an
+// identifier, after optional white space.
+func (p *selParser) attrValue() (val string, quoted, ok bool) {
+	s := p.s
+	p.skipSpace()
+	if p.i >= len(s) {
+		return "", false, false
+	}
+	if t, next := nextToken(s, p.i); t.kind == tkString || t.kind == tkBadString {
+		p.i = next
+		return t.value, true, true
+	}
+	if !p.identStart() {
+		return "", false, false
+	}
+	return p.name(), false, true
+}
+
+// attrFlag reads the i or s flag of an attribute selector, which must be
+// separated from an unquoted value by white space.
+func (p *selParser) attrFlag(a *attrSel, quoted bool) {
+	s := p.s
+	if (p.skipSpace() || quoted) && p.i < len(s) && (s[p.i]|0x20 == 'i' || s[p.i]|0x20 == 's') {
+		a.fold = s[p.i]|0x20 == 'i'
+		p.i++
+		p.skipSpace()
+	}
+}
+
+func makePseudo(name, args string, hasArgs, nested bool) (ps pseudoSel, sp [3]uint32, ok bool) {
+	if kind, found := simplePseudos[name]; found && !hasArgs {
+		return pseudoSel{kind: kind}, [3]uint32{0, 1, 0}, true
+	}
+	if kind, found := nthPseudos[name]; found && hasArgs {
+		a, b, ok := parseNth(args)
+		return pseudoSel{kind: kind, a: a, b: b}, [3]uint32{0, 1, 0}, ok
+	}
+	if name == kwNot && hasArgs && !nested {
+		return makeNot(args)
+	}
+	return ps, sp, false
+}
+
+// makeNot parses the argument of :not(), a single simple selector: as in
+// Selectors 3 and QtWebKit, a compound such as .a.b makes the rule invalid.
+func makeNot(args string) (ps pseudoSel, sp [3]uint32, ok bool) {
+	sub := selParser{s: args, nested: true}
+	c, pe, sp, ok := sub.compound()
+	if !ok || pe != "" || sub.i != len(args) || sp[0]+sp[1]+sp[2] > 1 {
+		return ps, sp, false
+	}
+	return pseudoSel{kind: psNot, not: &c}, sp, true
+}
+
+// parseNth parses an an+b expression (or odd/even).
+func parseNth(arg string) (a, b int, ok bool) {
+	arg = ascii.ToLower(strings.Join(strings.Fields(arg), ""))
+	switch arg {
+	case "odd":
+		return 2, 1, true
+	case "even":
+		return 2, 0, true
+	case "":
+		return 0, 0, false
+	}
+	idx := strings.IndexByte(arg, 'n')
+	if idx < 0 {
+		b, err := strconv.Atoi(arg)
+		return 0, b, err == nil
+	}
+	if a, ok = nthStep(arg[:idx]); !ok {
+		return 0, 0, false
+	}
+	if b, ok = nthOffset(arg[idx+1:]); !ok {
+		return 0, 0, false
+	}
+	return a, b, true
+}
+
+// nthStep parses the a of an+b: the text before the n.
+func nthStep(as string) (int, bool) {
+	switch as {
+	case "", "+":
+		return 1, true
+	case "-":
+		return -1, true
+	}
+	a, err := strconv.Atoi(as)
+	return a, err == nil
+}
+
+// nthOffset parses the +b or -b of an+b, which may be absent.
+func nthOffset(bs string) (int, bool) {
+	if bs == "" {
+		return 0, true
+	}
+	if bs[0] != '+' && bs[0] != '-' {
+		return 0, false
+	}
+	b, err := strconv.Atoi(bs)
+	return b, err == nil
+}
