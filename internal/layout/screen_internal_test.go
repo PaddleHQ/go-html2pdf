@@ -103,3 +103,27 @@ func TestOnceSVGRegistersEachElementOnce(t *testing.T) {
 	}
 	assert.Equal(t, 1, calls)
 }
+
+func TestShareImageSizeLoadsAsInOneLayout(t *testing.T) {
+	a, b := shareImageSize(nil)
+	assert.Nil(t, a)
+	assert.Nil(t, b)
+	calls := map[string]int{}
+	a, b = shareImageSize(func(u string) (int, int, bool) {
+		calls[u]++
+		return calls[u], 2, u == "x"
+	})
+	for range 2 {
+		w, h, ok := a("x")
+		assert.Equal(t, [2]int{calls["x"], 2}, [2]int{w, h})
+		assert.True(t, ok)
+	}
+	w, _, _ := b("x")
+	assert.Equal(t, 1, w, "the first result")
+	w, _, ok := b("y")
+	assert.Equal(t, 1, w)
+	assert.False(t, ok)
+	_, _, _ = b("x")
+	_, _, _ = b("x")
+	assert.Equal(t, map[string]int{"x": 3, "y": 1}, calls)
+}
