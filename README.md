@@ -726,7 +726,9 @@ d := html2pdf.New(
 ## As a command
 
 `cmd/html2pdf` is a command with the command line of wkhtmltopdf 0.12.6, so
-existing wkhtmltopdf invocations work unchanged:
+existing wkhtmltopdf invocations keep working, apart from the flags for
+features the library does not have, which are accepted and ignored (see
+below):
 
 ```sh
 go install github.com/PaddleHQ/go-html2pdf/cmd/html2pdf@latest
@@ -747,9 +749,15 @@ stdout. Short flags (`-s`, `-O`, `-T`, `-B`, `-L`, `-R`, `-q`, `-g`, `-l`,
 flag of `wkhtmltopdf --extended-help` are recognized, with their `--no-x` / `--enable-x` /
 `--disable-x` pairs and repeatable flags (`--custom-header`,
 `--post`, `--post-file`, `--replace`, `--allow`, `--bypass-proxy-for`).
-`--help`, `--version` and `--read-args-from-stdin` (one command line per
-line, shell-style quoting, appended to any arguments given on the real command
-line) work as in wkhtmltopdf. The library's log goes to stderr: progress
+`--help` and `--version` work as in wkhtmltopdf, and so does
+`--read-args-from-stdin`: each line of stdin is a command line, appended to
+the arguments given on the real command line and converted in turn, and the
+first line that fails ends the run with its status. Lines are split as
+wkhtmltopdf splits them, not as a shell does: spaces and tabs separate words,
+single and double quotes group them, a backslash escapes the next character
+inside quotes and out (`'it\'s'` is `it's`), and a quote left open runs to
+the end of the line. An input of `-` is refused in these lines, since stdin
+holds the command lines. The library's log goes to stderr: progress
 lines as wkhtmltopdf prints them, and problems as `Warning: <message>`
 followed by `key=value` attributes such as `url.full=…`. `--log-level`
 (`none`, `error`, `warn` or `info`, the default) chooses the least severe
