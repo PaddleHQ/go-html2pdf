@@ -563,6 +563,29 @@ func TestGradientSpread(t *testing.T) {
 	assert.Len(t, ring.stops, 16)
 }
 
+// Stops inset from 0 and 1 hold their colors to the period's ends, so a
+// repeat switches color at the boundary instead of blending across it.
+func TestGradientRepeatInsetStops(t *testing.T) {
+	im := mustParse(t, `<svg viewBox="0 0 100 100">
+  <linearGradient id="g" gradientUnits="userSpaceOnUse" x1="0" x2="50" spreadMethod="repeat">
+    <stop offset="0.2" stop-color="red"/><stop offset="0.8" stop-color="blue"/>
+  </linearGradient>
+  <rect width="100" height="10" fill="url(#g)"/>
+</svg>`)
+	got := leaves(im)
+	require.Len(t, got, 1)
+	g := got[0].fill.grad
+	require.NotNil(t, g)
+	offsets := make([]float64, 0, len(g.stops))
+	blue := make([]float64, 0, len(g.stops))
+	for _, s := range g.stops {
+		offsets = append(offsets, s.Offset)
+		blue = append(blue, s.B)
+	}
+	assert.InDeltaSlice(t, []float64{0, 0.1, 0.4, 0.5, 0.5, 0.6, 0.9, 1}, offsets, 1e-9)
+	assert.Equal(t, []float64{0, 0, 1, 1, 0, 0, 1, 1}, blue, "each period holds blue to its end, then switches to red")
+}
+
 func TestGradientSpreadFarFromVector(t *testing.T) {
 	// The rect needs periods 10000..10010 of the 0..10 vector, not a window
 	// around period 0 that never reaches it.
