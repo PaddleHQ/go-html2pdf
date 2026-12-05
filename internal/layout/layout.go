@@ -511,6 +511,11 @@ func (c *ctx) flowKid(l *kidsLayout, k *Box) {
 		// Its margins collapse together with the ones around it, and it
 		// does not count as the last child for a quirky bottom margin.
 		l.pend = collapse(cy-l.cursor, c.marginBottom(k, l.w))
+		if st.BreakAfter && c.paginating() {
+			// "<div style="page-break-after:always"></div>" still breaks.
+			l.cursor = c.nextPage(l.cursor + max(l.pend, 0) - eps*2)
+			l.pend = 0
+		}
 		return
 	}
 	l.cursor = cy + h

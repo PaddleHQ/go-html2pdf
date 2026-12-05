@@ -28,6 +28,8 @@ func TestPageTopMargins(t *testing.T) {
 		{"body border", `<body style="border-top:1px solid"><div style="margin-top:30px;height:50px;background:red"></div>`, 200, 31},
 		{"page-break-before", `<body><div style="height:50px"></div><div style="page-break-before:always;margin-top:30px;height:50px;background:red"></div>`, 200, 200},
 		{"page-break-after", `<body><div style="height:50px;page-break-after:always"></div><div style="margin-top:30px;height:50px;background:red"></div>`, 200, 200},
+		{"empty page-break-after", `<body><div style="height:50px"></div><div style="page-break-after:always"></div><div style="margin-top:30px;height:50px;background:red"></div>`, 200, 200},
+		{"empty page-break-after first", `<body><div style="page-break-after:always"></div><div style="height:50px;background:red"></div>`, 200, 0},
 		{"margin across a page break", `<body><div style="height:180px"></div><div style="margin-top:30px;height:50px;background:red"></div>`, 200, 200},
 		{"margin before a page break", `<body><div style="height:150px"></div><div style="margin-top:30px;height:10px;background:red"></div>`, 200, 180},
 	}
