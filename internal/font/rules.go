@@ -324,7 +324,7 @@ func (c *Collection) candidates(name string, weight int, italic bool) []cand {
 		cs = rankRules(rules, weight, italic)
 	case local:
 		if cs = c.installed(name, weight, italic); cs == nil {
-			cs = c.installed(familySansSerif, weight, italic)
+			cs = c.installedIn(defaultFamilies, weight, italic)
 		}
 	default:
 		cs = c.installed(name, weight, italic)
@@ -655,8 +655,13 @@ func standIn(std string, weight int, italic bool, r rune) *Face {
 }
 
 // standardFamily is standardFamilyFor, with Helvetica, the default sans-serif,
-// for a family declared Local.
+// for a family declared Local. Standard fonts stand in for absent families
+// only in a collection with no installed or added faces: with installed
+// fonts, an absent family is passed over, as QtWebKit does.
 func (c *Collection) standardFamily(name string) string {
+	if c.hasInstalled() {
+		return ""
+	}
 	if std := standardFamilyFor(name); std != "" {
 		return std
 	}
@@ -666,6 +671,14 @@ func (c *Collection) standardFamily(name string) string {
 		return stdHelvetica
 	}
 	return ""
+}
+
+// hasInstalled reports whether the collection has added or system faces.
+func (c *Collection) hasInstalled() bool {
+	c.mu.RLock()
+	n := len(c.added.faces)
+	c.mu.RUnlock()
+	return n > 0 || c.system != nil && len(c.system().faces) > 0
 }
 
 // Pending returns the URLs of the first sources of the faces declared by
