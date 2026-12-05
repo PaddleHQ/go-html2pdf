@@ -110,14 +110,28 @@ func stripComments(s string) string {
 	}
 	var b strings.Builder
 	b.Grow(len(s))
+	prev := ""
 	for i := 0; ; {
 		t, j := nextToken(s, i)
 		if t.kind == tkEOF {
 			return b.String()
 		}
+		if j-len(t.raw) > i && merges(prev, t.raw) {
+			b.WriteByte(' ') // the comment kept "12px/**/serif" two tokens
+		}
 		b.WriteString(t.raw)
-		i = j
+		prev, i = t.raw, j
 	}
+}
+
+// merges reports whether a and b, written next to each other, tokenize as
+// something other than a followed by b.
+func merges(a, b string) bool {
+	if a == "" {
+		return false
+	}
+	_, n := nextToken(a+b, 0)
+	return n != len(a)
 }
 
 // ResolveURL resolves ref against base. Fragment-only, empty and data:
@@ -150,6 +164,10 @@ func writeQuoted(b *strings.Builder, s string) {
 			b.WriteByte(c)
 		case '\n':
 			b.WriteString(`\a `)
+		case '\r':
+			b.WriteString(`\d `)
+		case '\f':
+			b.WriteString(`\c `)
 		default:
 			b.WriteByte(c)
 		}

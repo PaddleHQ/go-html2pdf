@@ -53,6 +53,9 @@ func TestDeclarationsAndValues(t *testing.T) {
 		{"color: #ABC", "", "color:#abc"},
 		{"content: \"a \\\r\nb\"; color: red;\r\nwidth: 5px", "", `color:red; content:"a b"; width:5px`},
 		{"content: \"a \\\rb\\\fc\"; color: red", "", `color:red; content:"a bc"`},
+		{"x: 12px/*c*/serif; y: 1px/**/2px", "", "x:12px serif; y:1px 2px"},
+		{"x: calc(1px/**/+/**/2px); y: a/**/(b)", "", "x:calc(1px+ 2px); y:a (b)"},
+		{`content: "a\c b\d c"`, "", `content:"a\c b\d c"`},
 		{"color:", "", ""},
 		{"", "", ""},
 
