@@ -8,13 +8,14 @@ import (
 
 	"github.com/PaddleHQ/go-html2pdf/internal/css"
 	"github.com/PaddleHQ/go-html2pdf/internal/dom"
+	"github.com/PaddleHQ/go-html2pdf/internal/font"
 	"github.com/PaddleHQ/go-html2pdf/internal/pdf"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-var testOptions = Options{Inherited: map[string]string{"color": "#0080ff"}}
+var testOptions = Options{Fonts: font.NewEmptyCollection(), Inherited: map[string]string{"color": "#0080ff"}}
 
 func TestInlineSVGUsesPageCascade(t *testing.T) {
 	doc := dom.Parse(`<!doctype html><html><head><style>
@@ -55,6 +56,33 @@ func (l placed) bounds() rect {
 	var b bounds
 	b.addPath(l.path, l.ctm)
 	return b.rect()
+}
+
+// placedText is a text leaf with the transform and opacity accumulated from
+// the root of the render tree.
+type placedText struct {
+	*textLeaf
+	ctm     pdf.Matrix
+	opacity float64
+}
+
+func textLeaves(im *Image) []placedText {
+	var out []placedText
+	var walk func(n *node, m pdf.Matrix, op float64)
+	walk = func(n *node, m pdf.Matrix, op float64) {
+		m = n.m.Mul(m)
+		op *= n.opacity
+		if t, ok := n.leaf.(*textLeaf); ok {
+			out = append(out, placedText{t, m, op})
+		}
+		for _, k := range n.kids {
+			walk(k, m, op)
+		}
+	}
+	if im.root != nil {
+		walk(im.root, pdf.Identity, 1)
+	}
+	return out
 }
 
 func leaves(im *Image) []placed {
@@ -753,4 +781,61 @@ func TestClipPathChildClipPath(t *testing.T) {
 	b = bounds{}
 	b.addPath(clips[1].p, pdf.Identity)
 	assert.Equal(t, rect{0, 0, 10, 10}, b.rect(), "child clip-path")
+}
+
+func TestTextLayout(t *testing.T) {
+	face := font.Standard("Helvetica")
+	width := func(s string, size float64) float64 { return textWidth(face, size, s, 0) }
+	im := mustParse(t, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" font-size="10">
+  <text x="100" y="20">  Hello,
+     world  </text>
+  <text x="100" y="40" text-anchor="middle">mid<tspan font-weight="bold">dle</tspan></text>
+  <text x="100" y="60" text-anchor="end" font-size="20">end</text>
+  <text x="10 20 30" y="80">a<tspan dx="5" dy="-3">b</tspan><tspan x="50" y="90" text-anchor="end">c</tspan></text>
+  <text x="10" y="100" xml:space="preserve"> a  b </text>
+  <text x="10" y="120" letter-spacing="2" font-style="italic" font-family="'Times New Roman', serif">it</text>
+  <text x="10" y="140"><tspan display="none">gone</tspan><textPath href="#p">path</textPath> </text>
+  <text x="10" y="150" font-size="0">zero</text>
+  <text x="10" y="160" fill="none">unpainted</text>
+  <text x="10" y="170" style="font: italic bold 12px/1 Courier, monospace">short</text>
+  <text x="10" y="180">caf&#233; &amp; &lt;b&gt; €</text>
+</svg>`)
+	type want struct {
+		text    string
+		x, y    float64
+		size    float64
+		ps      string
+		spacing float64
+	}
+	wants := []want{
+		{"Hello, world", 100, 20, 10, "Helvetica", 0},
+		{"mid", 100 - (width("mid", 10)+textWidth(font.Standard("Helvetica-Bold"), 10, "dle", 0))/2, 40, 10, "Helvetica", 0},
+		{"dle", 0, 40, 10, "Helvetica-Bold", 0},
+		{"end", 100 - width("end", 20), 60, 20, "Helvetica", 0},
+		{"a", 10, 80, 10, "Helvetica", 0},
+		{"b", 10 + width("a", 10) + 5, 77, 10, "Helvetica", 0},
+		{"c", 50 - width("c", 10), 90, 10, "Helvetica", 0},
+		{" a  b ", 10, 100, 10, "Helvetica", 0},
+		{"it", 10, 120, 10, "Times-Italic", 2},
+		{"short", 10, 170, 12, "Courier-BoldOblique", 0},
+		{"café & <b> €", 10, 180, 10, "Helvetica", 0},
+	}
+	wants[2].x = wants[1].x + width("mid", 10)
+	got := textLeaves(im)
+	if len(got) != len(wants) {
+		for _, l := range got {
+			t.Logf("%q", l.text)
+		}
+	}
+	require.Len(t, got, len(wants), "text runs")
+	for i, w := range wants {
+		g := got[i]
+		assert.Equal(t, w.text, g.text, "run %d text", i)
+		assert.InDelta(t, w.x, g.x, 1e-6, "run %d x", i)
+		assert.InDelta(t, w.y, g.y, 1e-6, "run %d y", i)
+		assert.InDelta(t, w.size, g.size, 1e-9, "run %d size", i)
+		assert.Equal(t, w.ps, g.face.PostScriptName(), "run %d face", i)
+		assert.InDelta(t, w.spacing, g.spacing, 1e-9, "run %d spacing", i)
+	}
+	assert.InDelta(t, textWidth(font.Standard("Times-Italic"), 10, "it", 0)+4, got[8].width, 1e-6, "letter-spaced width")
 }

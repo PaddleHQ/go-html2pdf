@@ -12,6 +12,7 @@ import (
 	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 	"github.com/PaddleHQ/go-html2pdf/internal/css"
 	"github.com/PaddleHQ/go-html2pdf/internal/dom"
+	"github.com/PaddleHQ/go-html2pdf/internal/font"
 )
 
 var (
@@ -49,6 +50,8 @@ func (im *Image) Work() int {
 
 // Options controls parsing.
 type Options struct {
+	// Fonts resolves the fonts of <text>; nil means font.NewCollection().
+	Fonts *font.Collection
 	// Cascade is the document's cascade for an inline <svg>. It should
 	// already hold the page's style sheets and any <style> elements inside
 	// the <svg>. When nil, the <svg> gets a private cascade built from its
@@ -246,6 +249,7 @@ func privateCascade(root *dom.Node) *css.Cascade {
 func newCompiler(root *dom.Node, o Options) *compiler {
 	c := &compiler{
 		maxWork: cmp.Or(o.maxWork, defaultMaxWork),
+		fonts:   o.Fonts,
 		cascade: o.Cascade,
 		root:    root,
 		ids:     map[string]*dom.Node{},
@@ -257,6 +261,9 @@ func newCompiler(root *dom.Node, o Options) *compiler {
 		inner:   map[*node]innerBounds{},
 	}
 	indexIDs(root, c.ids)
+	if c.fonts == nil {
+		c.fonts = font.NewCollection()
+	}
 	if c.cascade == nil {
 		c.cascade = privateCascade(root)
 	}
@@ -265,8 +272,10 @@ func newCompiler(root *dom.Node, o Options) *compiler {
 		fill:        paintSpec{c: css.Color{A: 1}},
 		fillOpacity: 1, strokeOpacity: 1,
 		strokeWidth: 1, miterLimit: 4,
-		visible:  true,
-		fontSize: initialFontSize, rootFontSize: initialFontSize,
+		visible:    true,
+		fontFamily: []string{"sans-serif"},
+		weight:     400,
+		fontSize:   initialFontSize, rootFontSize: initialFontSize,
 	}
 	p := props{n: dom.NewElement(tagSVG), css: &css.Computed{Decls: o.Inherited}}
 	p.vars, p.ownVars = inheritVars(o.Inherited, nil)

@@ -17,6 +17,7 @@ func TestUseFanOutWorkBudget(t *testing.T) {
 	const maxWork = 200000
 	for _, leaf := range []string{
 		"<path id=a0 d='M0 0" + strings.Repeat(" L1 1", 10000) + "'/>",
+		"<text id=a0>" + strings.Repeat("x", 10000) + "</text>",
 	} {
 		var sb strings.Builder
 		sb.WriteString("<svg width=10 height=10><defs>" + leaf)
@@ -30,6 +31,21 @@ func TestUseFanOutWorkBudget(t *testing.T) {
 		assert.LessOrEqual(t, im.Work(), maxWork+20000, "work, want at most about %d", maxWork)
 		assert.LessOrEqual(t, time.Since(start), 10*time.Second, "parse took too long")
 	}
+}
+
+// A <use> fan-out over a text with empty <tspan>s is charged for every
+// <tspan> collected.
+func TestUseFanOutEmptyTspansWorkBudget(t *testing.T) {
+	const maxWork = 200000
+	var sb strings.Builder
+	sb.WriteString("<svg width=10 height=10><defs><text id=a0>" + strings.Repeat("<tspan/>", 4000) + "x</text>")
+	for i := 1; i <= 20; i++ {
+		fmt.Fprintf(&sb, "<g id=a%d><use href='#a%d'/><use href='#a%d'/></g>", i, i-1, i-1)
+	}
+	sb.WriteString("</defs><use href='#a20'/></svg>")
+	im, err := ParseBytes([]byte(sb.String()), Options{maxWork: maxWork})
+	require.NoError(t, err)
+	assert.LessOrEqual(t, im.Work(), maxWork+20000, "work, want at most about %d", maxWork)
 }
 
 // A <use> fan-out over children that draw nothing is charged for every
@@ -111,4 +127,17 @@ func TestNestedBoundingBoxClipsMeasureOnce(t *testing.T) {
 	shallow := fastestParse(t, src(1))
 	deep := fastestParse(t, src(100))
 	assert.Less(t, deep, 3*shallow+50*time.Millisecond, "100 levels %v, one level %v", deep, shallow)
+}
+
+// A bounding-box gradient on text measures the text once, not once per
+// run.
+func TestTextGradientMeasuresOnce(t *testing.T) {
+	src := func(spans int) string {
+		return `<svg width="100" height="100"><linearGradient id="g"><stop offset="0" stop-color="red"/>` +
+			`<stop offset="1" stop-color="blue"/></linearGradient><text fill="url(#g)">` +
+			strings.Repeat("<tspan>x</tspan>", spans) + `</text></svg>`
+	}
+	small := fastestParse(t, src(500))
+	large := fastestParse(t, src(4000))
+	assert.Less(t, large, 16*small+50*time.Millisecond, "4,000 runs %v, 500 runs %v", large, small)
 }
