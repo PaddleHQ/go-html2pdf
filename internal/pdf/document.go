@@ -23,10 +23,14 @@ import (
 )
 
 // Info is the document information dictionary. Empty fields are omitted, as
-// is a zero Created time. A zero Modified time defaults to Created.
+// is a zero Created time. A zero Modified time defaults to Created. Lang,
+// the natural language of the document as a BCP 47 tag, goes into the
+// catalog rather than the Info dictionary. The same values are written to
+// the XMP metadata when it is enabled.
 type Info struct {
 	Title, Author, Subject, Keywords, Creator, Producer string
 	Created, Modified                                   time.Time
+	Lang                                                string
 }
 
 // Document is a PDF under construction. It is not safe for concurrent use.
@@ -55,6 +59,7 @@ type Document struct {
 	fields   []*field
 	// fieldNames holds the fully qualified names of the fields added so far.
 	fieldNames map[string]bool
+	meta       metaState
 
 	written bool
 }
@@ -213,11 +218,14 @@ func (d *Document) WriteTo(out io.Writer) (int64, error) {
 		return 0, errWrittenTwice
 	}
 	d.written = true
+	if err := d.PDFAProblem(); err != nil {
+		return 0, err // self-contained: "pdf: PDF/A …"
+	}
 
 	sum := md5.New() //nolint:gosec // trailer /ID digest, ISO 32000-1 14.4; changing it would change the output
 	w := &pdfWriter{w: bufio.NewWriterSize(out, 64<<10), sum: sum, compress: d.compress}
 	w.xref = make([]xrefEntry, pagesObj+1)
-	w.printf("%%PDF-1.4\n%%\xE2\xE3\xCF\xD3\n")
+	w.printf("%%PDF-%s\n%%\xE2\xE3\xCF\xD3\n", d.version())
 
 	catalogID, pagesID := catalogObj, pagesObj
 	for _, p := range d.pages {
@@ -285,6 +293,7 @@ func (d *Document) catalog(w *pdfWriter, catalogID, pagesID int) string {
 	if len(d.fields) > 0 {
 		catalog += d.acroForm(w, catalogID)
 	}
+	catalog += d.writeMetadata(w, catalogID)
 	return catalog + " >>"
 }
 
