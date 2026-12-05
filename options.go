@@ -81,13 +81,15 @@ func PageSize(size string) GlobalOption {
 	return func(g *globalOptions) { g.PageSize = size; g.fail("PageSize", err) }
 }
 
-// PageWidth (--page-width) is a unitreal length overriding PageSize.
+// PageWidth (--page-width) is a unitreal length overriding PageSize; as in
+// wkhtmltopdf, it applies only together with PageHeight.
 func PageWidth(s string) GlobalOption {
 	_, err := parseUnitReal(s)
 	return func(g *globalOptions) { g.PageWidth = s; g.fail("PageWidth", err) }
 }
 
-// PageHeight (--page-height) is a unitreal length overriding PageSize.
+// PageHeight (--page-height) is a unitreal length overriding PageSize; as in
+// wkhtmltopdf, it applies only together with PageWidth.
 func PageHeight(s string) GlobalOption {
 	_, err := parseUnitReal(s)
 	return func(g *globalOptions) { g.PageHeight = s; g.fail("PageHeight", err) }

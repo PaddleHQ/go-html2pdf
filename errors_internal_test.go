@@ -17,7 +17,7 @@ func TestErrorText(t *testing.T) {
 		sentinel error
 		text     string
 	}{
-		{"length", errOf(parseUnitReal(" 1x2 ")), errInvalidLength, `invalid length "1x2"`},
+		{"length", errOf(parseUnitReal(" -1 ")), errInvalidLength, `invalid length "-1"`},
 		{"unit", errOf(parseUnitReal("3furlong")), errUnknownUnit, `unknown unit in "3furlong"`},
 		{
 			"page size", errOf3(pageGeometry(&globalOptions{PageSize: "A11"})), errUnknownPageSize,
@@ -28,15 +28,15 @@ func TestErrorText(t *testing.T) {
 			`html2pdf: invalid option Orientation: unknown orientation "sideways"`,
 		},
 		{
-			"invalid page size", errOf3(pageGeometry(&globalOptions{PageWidth: "0"})), errInvalidPageSize,
+			"invalid page size", errOf3(pageGeometry(&globalOptions{PageWidth: "0", PageHeight: "297mm"})), errInvalidPageSize,
 			"html2pdf: invalid option PageWidth and PageHeight: invalid page size 0x842",
 		},
 		{
-			"page width", errOf3(pageGeometry(&globalOptions{PageWidth: "x"})), errInvalidLength,
+			"page width", errOf3(pageGeometry(&globalOptions{PageWidth: "x", PageHeight: "1cm"})), errInvalidLength,
 			`html2pdf: invalid option PageWidth: invalid length "x"`,
 		},
 		{
-			"page height", errOf3(pageGeometry(&globalOptions{PageHeight: "1q"})), errUnknownUnit,
+			"page height", errOf3(pageGeometry(&globalOptions{PageWidth: "1cm", PageHeight: "1q"})), errUnknownUnit,
 			`html2pdf: invalid option PageHeight: unknown unit in "1q"`,
 		},
 	} {
