@@ -600,21 +600,24 @@ func resolver(o *pageOptions, base string) func(string) string {
 func (r *run) imageSize(ld *loader, o *pageOptions) func(string) (int, int, bool) {
 	return func(u string) (int, int, bool) {
 		res := ld.fetch(u, false)
-		if res.err == nil {
-			w, h, err := pdf.ImageSize(res.data)
-			if err == nil {
+		err := res.err // res is shared through the cache: never set its error
+		if err == nil {
+			w, h, sizeErr := pdf.ImageSize(res.data)
+			if sizeErr == nil {
 				return w, h, true
 			}
-			res.err = err
+			err = sizeErr
 		}
 		short := u
 		if len(short) > 80 { // long data: URLs
 			short = strings.ToValidUTF8(short[:80], "") + "…"
 		}
 		if or(o.LoadMediaErrorHandling, LoadIgnore) == LoadAbort && r.mediaErr == nil {
-			r.mediaErr = fmt.Errorf("html2pdf: failed to load %s: %w", short, res.err)
+			// %v, not %w: an HTTP status here is a resource's, not the
+			// document's, which callers such as the command map to exit codes.
+			r.mediaErr = fmt.Errorf("html2pdf: failed to load %s: %v", short, err)
 		}
-		r.log.WarnContext(r.ctx, "failed to load resource", failure(short, res.err)...)
+		r.log.WarnContext(r.ctx, "failed to load resource", failure(short, err)...)
 		return 0, 0, false
 	}
 }
