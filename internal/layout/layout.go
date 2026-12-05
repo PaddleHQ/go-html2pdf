@@ -83,6 +83,9 @@ type ctx struct {
 	// mmSlack is how much wider the exact widths of the text measured on
 	// the current line of an intrinsic width are (see endMinMaxLine).
 	mmSlack float64
+	// rowStruts is how far the table rows laid out since it was reset moved
+	// down to start a page (see tableLayout.row).
+	rowStruts float64
 	// baseline of the last line box laid out (for inline-block alignment)
 	lastBaseline float64
 	// orphanMove is a block whose lines broke across pages leaving fewer
