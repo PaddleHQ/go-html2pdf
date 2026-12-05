@@ -105,9 +105,13 @@ func (c *Collection) AddData(data []byte, family string, weight int, italic bool
 	return nil
 }
 
-// memoryFaces describes every face of a font held in memory. The faces read
-// data lazily, so it must not change.
+// memoryFaces describes every face of a font held in memory, decoding WOFF
+// and WOFF2. The faces read data lazily, so it must not change.
 func memoryFaces(data []byte) ([]*Face, error) {
+	data, err := unwrapFont(data)
+	if err != nil {
+		return nil, err
+	}
 	faces, err := scanReader(bytes.NewReader(data))
 	if err != nil {
 		return nil, err
@@ -188,7 +192,7 @@ func scanFile(path string) ([]*Face, error) {
 		return nil, err
 	}
 	defer file.close()
-	faces, err := scanReader(file)
+	faces, err := scanOpenFile(file)
 	for _, f := range faces {
 		f.src.path = path
 		if f.family == "" {

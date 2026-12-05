@@ -7,3 +7,4 @@ contains third-party data.
 | File | Built by | Regenerate with |
 |---|---|---|
 | `synth-cff.otf`, `synth-cid.otf` | `TestCFFFixtures` (name-keyed and CID-keyed CFF) | `go test ./internal/font -run TestCFFFixtures -update-cff` |
+| `rich.woff`, `rich.woff2` | `TestWOFFFixtures` (`richFont(0)` wrapped in WOFF, and in WOFF2 with the glyf transform; the WOFF2 tables are compressed by the `brotli` command, quality 11) | `go test ./internal/font -run TestWOFFFixtures -update-woff` |

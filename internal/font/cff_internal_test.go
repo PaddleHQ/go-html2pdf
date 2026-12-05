@@ -649,5 +649,5 @@ func cffSFNT(cff []byte, family string) []byte {
 			tables = append(tables, sfntTable{tag, dir.read(r, tag)})
 		}
 	}
-	return assembleSFNT(0x4F54544F, tables) // 'OTTO'
+	return assembleSFNT(sigOpenType, tables)
 }
