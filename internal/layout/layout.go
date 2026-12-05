@@ -40,6 +40,7 @@ type Result struct {
 type ctx struct {
 	cfg     Config
 	items   []Item
+	noBreak int
 	remSize float64
 	styles  map[styleKey]cachedStyle // see (*ctx).style
 	envs    map[envKey]*varEnv       // interned custom property environments
@@ -82,6 +83,9 @@ func Layout(doc *dom.Node, cfg Config) *Result {
 	}
 	res.Background = canvasBackground(root)
 	mt := c.marginTop(root, cfg.Width)
+	if c.paginating() {
+		mt = c.truncateMargin(0, mt)
+	}
 	h := c.layoutBlock(root, 0, mt, cfg.Width, -1)
 	res.Height = h + mt + c.marginBottom(root, cfg.Width)
 	if c.err == nil && cfg.Check != nil {
@@ -499,6 +503,7 @@ type kidsLayout struct {
 
 // flowKid lays out the in-flow block-level child k.
 func (c *ctx) flowKid(l *kidsLayout, k *Box) {
+	st := k.St
 	cy := c.kidTop(l, k)
 	kx, kw := l.x, l.w
 	cy, h := c.layoutKid(k, kx, cy, kw)
@@ -506,10 +511,17 @@ func (c *ctx) flowKid(l *kidsLayout, k *Box) {
 		// Its margins collapse together with the ones around it, and it
 		// does not count as the last child for a quirky bottom margin.
 		l.pend = collapse(cy-l.cursor, c.marginBottom(k, l.w))
+		if st.BreakAfter {
+			// "<div style="page-break-after:always"></div>" still breaks.
+			c.pageBreakAfter(l)
+		}
 		return
 	}
 	l.cursor = cy + h
 	l.pend = c.marginBottom(k, l.w)
+	if st.BreakAfter {
+		c.pageBreakAfter(l)
+	}
 	l.first = false
 	l.last = k
 }
@@ -531,6 +543,12 @@ func (c *ctx) kidTop(l *kidsLayout, k *Box) float64 {
 		mt = 0
 	}
 	cy := l.cursor + collapse(l.pend, mt)
+	if c.paginating() {
+		cy = c.truncateMargin(l.cursor, cy)
+	}
+	if st.BreakBefore && c.paginating() && !c.atPageTop(cy) {
+		cy = c.nextPage(cy)
+	}
 	return cy
 }
 
@@ -538,7 +556,13 @@ func (c *ctx) kidTop(l *kidsLayout, k *Box) float64 {
 // when it must not break or would leave too few lines behind; it returns
 // its top and height.
 func (c *ctx) layoutKid(k *Box, kx, cy, kw float64) (ky, h float64) {
+	s := c.snap()
 	h = c.layoutBlock(k, kx, cy, kw, -1)
+	if unbreakable(k) && c.straddles(cy, h) {
+		c.restore(s)
+		cy = c.nextPage(cy)
+		h = c.layoutBlock(k, kx, cy, kw, -1)
+	}
 	return cy, h
 }
 
