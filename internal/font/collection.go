@@ -50,8 +50,15 @@ type Collection struct {
 	rules        map[string][]*ruleFace // faces declared by rules, by lower-cased family
 	ruleFamilies []string               // keys of rules in declaration order
 	system       func() *systemFonts    // nil: no system fonts
+	fallbacks    map[fallbackKey]*Face
 	cands        map[candKey][]cand
 	gen          uint64 // bumped by reset; a decision computed under an older gen is not cached
+}
+
+type fallbackKey struct {
+	r      rune
+	weight int
+	italic bool
 }
 
 // NewCollection returns a collection that includes the fonts installed on the
@@ -195,9 +202,16 @@ func scanFile(path string) ([]*Face, error) {
 // systemFonts is a scan of the installed fonts.
 type systemFonts struct {
 	faceSet
+	sweep []string // every family, in the order of the final fallback sweep
+
+	mu        sync.RWMutex
+	fallbacks map[fallbackKey]*Face // including misses; the font set never changes
+	styleSets map[styleKey]*lazyStyled
 }
 
-func newSystemFonts(set faceSet) *systemFonts { return &systemFonts{faceSet: set} }
+func newSystemFonts(set faceSet) *systemFonts {
+	return &systemFonts{faceSet: set, sweep: sweepFamilies(set.families), fallbacks: map[fallbackKey]*Face{}}
+}
 
 // installedFonts scans the host's font directories once per process.
 var installedFonts = sync.OnceValue(func() *systemFonts {
@@ -540,4 +554,122 @@ func qtWeight(w int) int {
 // finally to a standard PDF font.
 func (c *Collection) Match(families []string, weight int, italic bool) *Face {
 	return c.Select(families, weight, italic).Primary()
+}
+
+// Families tried by Fallback after those preferred for the script (see
+// scriptFamilies), before sweeping every system font.
+var fallbackFamilies = []string{
+	familyArial, familyHelvetica, familyLiberationSans, "dejavu sans", "noto sans",
+	"arial unicode ms", "lucida grande", "apple symbols", familyMenlo,
+	"stheiti", "heiti sc", "songti sc", "pingfang sc", "apple sd gothic neo",
+	"noto sans cjk sc", "noto sans cjk jp", "wenquanyi micro hei", "droid sans fallback",
+	"noto sans symbols", "noto sans symbols2", "dejavu sans mono", "freesans", "freeserif", "unifont",
+	"segoe ui", "segoe ui symbol", "microsoft yahei", "simsun", "ms gothic", "malgun gothic",
+	familyTimesNewRoman, "geneva",
+}
+
+// Fallback returns a face that has a glyph for r, preferring the requested
+// weight (1 to 1000, rounded to the nearest 100) and style, or nil if no
+// available font covers it.
+func (c *Collection) Fallback(r rune, weight int, italic bool) *Face {
+	weight = fallbackWeight(weight)
+	key := fallbackKey{r, weight, italic}
+	c.mu.RLock()
+	f, ok := c.fallbacks[key]
+	gen := c.gen
+	c.mu.RUnlock()
+	if ok {
+		return f
+	}
+	f = c.findFallback(r, weight, italic)
+	c.storeFallback(key, f, gen)
+	return f
+}
+
+// storeFallback caches a decision unless the set of fonts changed since gen
+// was read.
+func (c *Collection) storeFallback(key fallbackKey, f *Face, gen uint64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.gen != gen {
+		return
+	}
+	if c.fallbacks == nil || len(c.fallbacks) >= maxFallbacks {
+		c.fallbacks = map[fallbackKey]*Face{}
+	}
+	c.fallbacks[key] = f
+}
+
+// maxFallbacks bounds a fallback cache; a full cache starts over.
+const maxFallbacks = 1 << 16
+
+// fallbackWeight rounds a weight to the nearest 100 within 100 to 1000, so
+// that a document using every weight from 1 to 1000 costs ten fallback
+// styles, not a thousand.
+func fallbackWeight(w int) int {
+	return min(max((w+50)/100*100, 100), 1000)
+}
+
+func (c *Collection) findFallback(r rune, weight int, italic bool) *Face {
+	c.mu.RLock()
+	addedFamilies := append([]string(nil), c.added.families...)
+	ruleFamilies := append([]string(nil), c.ruleFamilies...)
+	c.mu.RUnlock()
+	if f := c.addedFallback(addedFamilies, r, weight, italic); f != nil {
+		return f
+	}
+	// Then the faces declared by rules, of any family, that cover r.
+	if f := c.ruleFallback(ruleFamilies, r, weight, italic); f != nil {
+		return f
+	}
+	if c.system != nil {
+		if f := c.system().fallback(r, weight, italic); f != nil {
+			return f
+		}
+	}
+	if f := standardFor(stdHelvetica, weight >= 600, italic); f.Has(r) {
+		return f
+	}
+	return nil
+}
+
+// addedFallback returns the first face of the added families, by style,
+// with a glyph for r.
+func (c *Collection) addedFallback(families []string, r rune, weight int, italic bool) *Face {
+	for _, fam := range families {
+		c.mu.RLock()
+		faces := c.added.byFamily[fam]
+		c.mu.RUnlock()
+		if f := faceWithGlyph(faces, r, weight, italic); f != nil {
+			return f
+		}
+	}
+	return nil
+}
+
+// ruleFallback returns the first face declared by rules of the families
+// whose unicode-range includes r and that has a glyph for it.
+func (c *Collection) ruleFallback(families []string, r rune, weight int, italic bool) *Face {
+	for _, fam := range families {
+		for _, k := range c.candidates(fam, weight, italic) {
+			if !k.covers(r) {
+				continue
+			}
+			if f := k.face(); f != nil && f.Has(r) {
+				return f
+			}
+		}
+	}
+	return nil
+}
+
+// faceWithGlyph returns the first of the faces, by style, with a glyph for
+// r.
+func faceWithGlyph(faces []*Face, r rune, weight int, italic bool) *Face {
+	for _, f := range byStyle(faces, weight, italic) {
+		if f.Has(r) {
+			return f
+		}
+	}
+	return nil
 }
