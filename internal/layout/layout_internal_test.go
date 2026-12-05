@@ -480,3 +480,42 @@ func TestIntrinsicWidthsUseHintedAdvances(t *testing.T) {
 	assert.InDelta(t, 57, rd[0].W, 0.01, "hinted max-content width")
 	assert.InDelta(t, 40, rd[0].H, 0.01, "the exact text wraps at it")
 }
+
+// QtWebKit sizes an image that failed to load to its alt text, draws a
+// light gray outline in its content box, and draws the alt text only where
+// it fits inside that outline.
+func TestBrokenImageOutline(t *testing.T) {
+	gray := Color{R: 0xc0 / 255.0, G: 0xc0 / 255.0, B: 0xc0 / 255.0, A: 1}
+	outline := func(r *Result) (x0, y0, x1, y1 float64) {
+		rs := rects(r, gray)
+		require.Len(t, rs, 4, "outline sides")
+		x0, y0 = rs[0].X, rs[0].Y
+		for _, it := range rs {
+			x0, y0 = min(x0, it.X), min(y0, it.Y)
+			x1, y1 = max(x1, it.X+it.W), max(y1, it.Y+it.H)
+		}
+		return x0, y0, x1, y1
+	}
+	text := func(r *Result) bool {
+		for _, it := range r.Items {
+			if it.Kind == IText && strings.Contains(it.Text, "Seller") {
+				return true
+			}
+		}
+		return false
+	}
+	st := &Style{FontSize: 10, Family: []string{"Helvetica"}, Weight: 400}
+	c := &ctx{cfg: Config{Fonts: font.NewEmptyCollection()}, faces: map[faceKey]*font.Selection{}}
+	altW := c.textWidth(st, c.face(st), "Seller Inc.")
+
+	r := run(t, reset+`<img alt="Seller Inc." src="missing.png" style="height:45px">`, 400, 0)
+	x0, y0, x1, y1 := outline(r)
+	assert.InDelta(t, altW, x1-x0, 0.01, "width is the alt text's, not the aspect ratio's")
+	assert.InDelta(t, 45, y1-y0, 0.01, "height")
+	assert.False(t, text(r), "alt text does not fit inside the outline")
+
+	r = run(t, reset+`<img alt="Seller Inc." src="missing.png" style="width:200px;height:45px">`, 400, 0)
+	x0, _, x1, _ = outline(r)
+	assert.InDelta(t, 200, x1-x0, 0.01, "width")
+	assert.True(t, text(r), "alt text fits")
+}
