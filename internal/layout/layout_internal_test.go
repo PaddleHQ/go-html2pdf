@@ -599,3 +599,16 @@ func TestFirstTableRowMovesToTheNextPage(t *testing.T) {
 	require.Len(t, rd, 1)
 	assert.InDelta(t, 100, rd[0].Y, 0.01, "the row starts the next page")
 }
+
+// When QtWebKit moves a row to the next page, the struts rows of a table
+// inside it got where it was first laid out stay, below the row.
+func TestMovedRowKeepsNestedRowStruts(t *testing.T) {
+	const row = `<tr><td style="padding:0"><div style="height:25px"></div></td></tr>`
+	r := run(t, reset+`<style>table{border-spacing:0} td{padding:0}</style><div style="height:45px"></div>
+		<table><tr><td><table>`+row+row+row+`</table></td></tr>
+		<tr><td><div style="height:5px;background:red"></div></td></tr></table>`, 400, 100)
+	rd := rects(r, red)
+	require.Len(t, rd, 1)
+	// the third inner row straddled at 95 and moved down 5px
+	assert.InDelta(t, 180, rd[0].Y, 0.01, "the next row")
+}
