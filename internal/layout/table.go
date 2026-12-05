@@ -107,12 +107,7 @@ func (gb *gridBuilder) add(k *Box) {
 // addGroup adds the rows of a row group: the first header and footer
 // groups are the table's head and foot, the others part of its body.
 func (gb *gridBuilder) addGroup(k *Box) {
-	dst := &gb.body
-	if k.St.Display == displayTableHeaderGroup && gb.head == nil {
-		dst = &gb.head
-	} else if k.St.Display == displayTableFooterGroup && gb.foot == nil {
-		dst = &gb.foot
-	}
+	dst := gb.groupRows(k)
 	var anon *Box // the anonymous row collecting children that are not rows
 	for _, rb := range k.Kids {
 		switch {
@@ -133,6 +128,18 @@ func (gb *gridBuilder) addGroup(k *Box) {
 	if anon != nil {
 		gb.addRow(dst, anon)
 	}
+}
+
+// groupRows returns the rows the row group k adds to: the head or foot for
+// the first header or footer group, else the body.
+func (gb *gridBuilder) groupRows(k *Box) *[]*tRow {
+	switch {
+	case k.St.Display == displayTableHeaderGroup && gb.head == nil:
+		return &gb.head
+	case k.St.Display == displayTableFooterGroup && gb.foot == nil:
+		return &gb.foot
+	}
+	return &gb.body
 }
 
 // addRow appends the row rb to dst.
