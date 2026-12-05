@@ -11,8 +11,8 @@ import (
 // only (plus .notdef and the components of composite glyphs). Glyph ids are
 // preserved: unused glyphs become empty and the glyph count is trimmed to the
 // highest id kept. The result carries just the tables a PDF viewer needs for
-// an embedded CIDFontType2: head, hhea, maxp, hmtx, loca, glyf and, when
-// present, cvt, fpgm and prep.
+// an embedded CIDFontType2, without hinting: head, hhea, maxp, hmtx, loca
+// and glyf.
 func (f *Face) Subset(used map[uint16]bool) ([]byte, error) {
 	if f.std != nil {
 		return nil, errStandardSubset
@@ -47,6 +47,9 @@ func (f *Face) Subset(used map[uint16]bool) ([]byte, error) {
 	put16(newHhea, 34, uint16(newHM))
 	newMaxp := append([]byte(nil), src.maxp...)
 	put16(newMaxp, 4, uint16(n))
+	if len(newMaxp) >= 28 {
+		put16(newMaxp, 26, 0) // maxSizeOfInstructions: the subset has no hinting
+	}
 
 	tables := []sfntTable{
 		{tagHead, newHead},
@@ -55,11 +58,6 @@ func (f *Face) Subset(used map[uint16]bool) ([]byte, error) {
 		{tagHmtx, newHmtx},
 		{tagLoca, newLoca},
 		{tagGlyf, glyf},
-	}
-	for _, tag := range []string{tagCvt, tagFpgm, tagPrep} {
-		if b := dir.read(r, tag); b != nil {
-			tables = append(tables, sfntTable{tag, b})
-		}
 	}
 	return assembleSFNT(0x00010000, tables), nil
 }
@@ -126,10 +124,10 @@ func (s *glyfSource) collect(used map[uint16]bool, outlines map[int][]byte) (max
 		if data == nil {
 			continue
 		}
-		outlines[g] = data
 		if i16(data, 0) < 0 {
 			queue = appendComponents(queue, data)
 		}
+		outlines[g] = stripHinting(data)
 	}
 	return maxGID
 }
@@ -157,6 +155,7 @@ const (
 	moreComponents = 0x0020
 	haveXYScale    = 0x0040
 	haveTwoByTwo   = 0x0080
+	haveHinting    = 0x0100 // WE_HAVE_INSTRUCTIONS
 )
 
 // appendComponents appends the glyph ids of the components of a composite
@@ -184,6 +183,63 @@ func appendComponents(queue []int, data []byte) []int {
 		}
 	}
 	return queue
+}
+
+// stripHinting returns glyph data without its TrueType instructions. Qt,
+// and so wkhtmltopdf, embeds subsets without hinting, which PDF viewers
+// drawing at print resolution do not need; it is up to half of a hinted
+// font's glyph data. Malformed data is returned as it is.
+func stripHinting(data []byte) []byte {
+	if i16(data, 0) < 0 {
+		return stripCompositeHinting(data)
+	}
+	at := 10 + 2*int(i16(data, 0))
+	if at+2 > len(data) {
+		return data
+	}
+	n := int(u16(data, at))
+	if n == 0 || at+2+n > len(data) {
+		return data
+	}
+	out := make([]byte, 0, len(data)-n)
+	out = append(append(out, data[:at]...), 0, 0)
+	return append(out, data[at+2+n:]...)
+}
+
+// stripCompositeHinting clears the instruction flag of a composite glyph's
+// components and drops the instructions after them.
+func stripCompositeHinting(data []byte) []byte {
+	out := append([]byte(nil), data...)
+	for pos := 10; pos+4 <= len(out); {
+		flags := u16(out, pos)
+		put16(out, pos, flags&^haveHinting)
+		pos += 4 + componentArgsSize(flags)
+		if flags&moreComponents == 0 {
+			if pos > len(out) {
+				return data
+			}
+			return out[:pos]
+		}
+	}
+	return data
+}
+
+// componentArgsSize is the size of a composite glyph component's arguments
+// and transform, after its flags and glyph id.
+func componentArgsSize(flags uint16) int {
+	n := 2
+	if flags&argsAreWords != 0 {
+		n = 4
+	}
+	switch {
+	case flags&haveScale != 0:
+		n += 2
+	case flags&haveXYScale != 0:
+		n += 4
+	case flags&haveTwoByTwo != 0:
+		n += 8
+	}
+	return n
 }
 
 // buildGlyfLoca lays out the outlines of glyphs 0 to n-1 as a glyf table
