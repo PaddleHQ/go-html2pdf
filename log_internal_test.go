@@ -109,3 +109,23 @@ func TestSVGWarnings(t *testing.T) {
 	assert.Equal(t, slog.LevelWarn, level)
 	assert.Equal(t, "data:image/png;base64,!!!", attrs[logURL])
 }
+
+// An HTML footer's style sheets load once, not once per page.
+func TestFooterStylesLoadOnce(t *testing.T) {
+	dir := t.TempDir()
+	footer := filepath.Join(dir, "footer.html")
+	require.NoError(t, os.WriteFile(footer, []byte(`<link rel="stylesheet" href="missing.css"><p class="page"></p>`), 0o600))
+	var h recorder
+	d := New(Logger(slog.New(&h)))
+	d.AddHTML(`<p style="page-break-after:always">1</p><p style="page-break-after:always">2</p><p>3</p>`,
+		FooterHTML(footer), EnableLocalFileAccess(true))
+	r := render(t, d)
+	assert.Equal(t, 3, r.objs[0].pages)
+	n := 0
+	for _, rec := range h.records {
+		if rec.Message == "failed to load style sheet" {
+			n++
+		}
+	}
+	assert.Equal(t, 1, n, "warnings")
+}
