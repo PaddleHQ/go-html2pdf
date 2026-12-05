@@ -20,7 +20,7 @@ func decodeText(data []byte, contentType, fallback string, sniffMeta bool) strin
 		return decodeCharset(data[n:], label)
 	}
 	charset := ""
-	if _, params, err := mime.ParseMediaType(contentType); err == nil {
+	if _, params, err := mime.ParseMediaType(contentType); err == nil && knownLabel(params["charset"]) {
 		charset = params["charset"]
 	}
 	if charset == "" && sniffMeta {
@@ -46,15 +46,26 @@ func bomCharset(data []byte) (label string, n int) {
 	return "", 0
 }
 
-// maxPrescan is how much of a document metaCharset looks at.
-const maxPrescan = 4096
+// knownLabel reports whether label names an encoding. Labels match in
+// ASCII case only, which htmlindex does not check.
+func knownLabel(label string) bool {
+	for i := range len(label) {
+		if label[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	_, err := htmlindex.Get(label)
+	return err == nil
+}
 
-// metaCharset returns the encoding label a <meta> element near the start of
-// data declares, or "". It follows the HTML standard's prescan: comments and
-// other markup are skipped whole, so a <meta> inside a comment or an
-// attribute value does not count, and names are compared in ASCII case only.
+// metaCharset returns the encoding label the first <meta> element in data
+// that names a known encoding declares, or "". It follows the HTML
+// standard's prescan: comments and other markup are skipped whole, so a
+// <meta> inside a comment or an attribute value does not count, and names
+// are compared in ASCII case only. Unlike the standard, it reads the whole
+// document, as QtWebKit honours a <meta> anywhere, even in the body.
 func metaCharset(data []byte) string {
-	head := data[:min(len(data), maxPrescan)]
+	head := data
 	for i := 0; i < len(head); {
 		label, n := prescan(head[i:])
 		if label != "" {
@@ -107,17 +118,23 @@ func isTagStart(b []byte) bool {
 }
 
 // metaTagCharset reads the attributes of a <meta> element, b starting after
-// its name, and returns the label it declares, through charset or through
-// http-equiv="content-type" and content, and the bytes read.
+// its name, and returns the known label it declares, through charset or
+// through http-equiv="content-type" and content, and the bytes read. Of
+// repeated attributes the first counts.
 func metaTagCharset(b []byte) (label string, n int) {
 	var charset, content string
 	contentType := false
+	seen := map[string]bool{}
 	for {
 		name, value, next, ok := nextAttr(b, n)
 		n = next
 		if !ok {
 			break
 		}
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
 		switch name {
 		case "charset":
 			charset = value
@@ -130,7 +147,11 @@ func metaTagCharset(b []byte) (label string, n int) {
 	if charset == "" && contentType {
 		charset = contentCharset(content)
 	}
-	return prescanLabel(strings.TrimSpace(charset)), n
+	charset = strings.TrimSpace(charset)
+	if !knownLabel(charset) {
+		return "", n
+	}
+	return prescanLabel(charset), n
 }
 
 // prescanLabel applies the HTML prescan's corrections to a label found in a
