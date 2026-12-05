@@ -109,6 +109,11 @@ type globalOptions struct {
 	// SVGWorkLimit is a test seam: when set it replaces maxSVGWork.
 	SVGWorkLimit int
 
+	// PrefetchWorkers is a test seam: when set it replaces
+	// defaultPrefetchWorkers, and a negative number disables prefetching so
+	// that tests can compare with sequential loading.
+	PrefetchWorkers int
+
 	// PanicHook is a test seam: when set it runs at the start of every
 	// conversion, before each page is painted and after each write of the
 	// PDF, to inject panics.
