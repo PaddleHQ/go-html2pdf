@@ -1,6 +1,7 @@
 package css
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
@@ -110,6 +111,40 @@ var lengthKeywords = func() map[string]ascii.WordSet {
 	set(`vertical-align`, `baseline sub super text-top text-bottom middle top bottom -webkit-baseline-middle`)
 	return m
 }()
+
+// quirkyLonghand reports whether only a quirks-mode parser accepts v for
+// the longhand name: QtWebKit takes a unitless non-zero number as pixels
+// there, outside line-height, where a number is valid in any mode.
+func quirkyLonghand(name, v string) bool {
+	switch {
+	case lengthProps.Has(name) && name != "line-height":
+		return unitlessNumber(v)
+	case name == "background-position" || name == "background-size":
+		for _, layer := range splitTop(v, ',') {
+			if slices.ContainsFunc(fields(layer), unitlessNumber) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// unitlessNumber reports whether v is one non-zero number.
+func unitlessNumber(v string) bool {
+	t, whole := firstToken(v)
+	return whole && t.kind == tkNumber && t.num != 0
+}
+
+// quirkyLonghands reports whether any value a shorthand expands to is
+// quirky (see quirkyLonghand).
+func quirkyLonghands(longs, vals []string) bool {
+	for i, l := range longs {
+		if quirkyLonghand(l, vals[i]) {
+			return true
+		}
+	}
+	return false
+}
 
 // validLonghands reports whether every value a shorthand expands to is
 // valid for its longhand; one invalid component drops the shorthand.
