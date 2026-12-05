@@ -372,7 +372,9 @@ func isLength(f string) bool {
 }
 
 // lengthUnits lists the length units the layout resolves.
-var lengthUnits = ascii.Words("px em rem ex ch vw vh vmin vmax pt pc in cm mm q")
+// __qem is an em that QtWebKit marks quirky; its user-agent sheet gives
+// it to the margins quirks mode drops at the edges of a body or cell.
+var lengthUnits = ascii.Words("px em rem ex ch vw vh vmin vmax pt pc in cm mm q __qem")
 
 // knownUnits reports whether every dimension in v, at any depth, has a
 // length unit the layout knows.
