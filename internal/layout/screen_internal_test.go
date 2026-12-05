@@ -66,6 +66,21 @@ func TestMovedRowKeepsStaleHeight(t *testing.T) {
 	assert.InDelta(t, 20, y("R5")-y("R4"), 0.01)
 }
 
+func TestRowTallerThanPageKeepsStaleHeight(t *testing.T) {
+	var b strings.Builder
+	b.WriteString(reset + `<style>table{border-spacing:0} td{padding:0}</style><table width="100%">`)
+	b.WriteString(`<tr><td style="height:10px"></td></tr><tr><td>aaaa bbbb cccc dddd</td></tr><tr><td><table width="100%">`)
+	for i := 1; i <= 8; i++ {
+		fmt.Fprintf(&b, `<tr><td style="height:30px">R%d</td></tr>`, i)
+	}
+	r := run(t, b.String()+`</table></td></tr><tr><td>END</td></tr></table>`, 400, 100)
+	y := func(s string) float64 { return find(t, r, s).Y }
+	// The row holding the inner table sits 60px lower in the screen layout,
+	// where the inner rows break across pages differently.
+	assert.InDelta(t, 265, y("R8"), 0.01)
+	assert.InDelta(t, 370, y("END"), 0.01, "not 300: the row keeps its height from there")
+}
+
 func TestRowEndingOnPageBoundaryMovesItsSpace(t *testing.T) {
 	var b strings.Builder
 	b.WriteString(reset + `<style>table{border-spacing:0} td{padding:0}</style><table width="100%"><thead><tr><td>HEAD</td></tr></thead>`)
