@@ -88,24 +88,31 @@ func parseHexColor(h string) (Color, bool) {
 // reports whether the number has a fraction.
 func colorNumber(a string) (v float64, frac, ok bool) {
 	i := 0
-	if i < len(a) && (a[i] == '+' || a[i] == '-') {
+	if a != "" && (a[0] == '+' || a[0] == '-') {
 		i++
 	}
-	digits := 0
-	for ; i < len(a) && ascii.IsDigit(a[i]); i++ {
-		digits++
-	}
+	i, digits := digitsFrom(a, i)
 	if i < len(a) && a[i] == '.' {
 		frac = true
-		for i++; i < len(a) && ascii.IsDigit(a[i]); i++ {
-			digits++
-		}
+		var n int
+		i, n = digitsFrom(a, i+1)
+		digits += n
 	}
 	if digits == 0 || i != len(a) {
 		return 0, false, false
 	}
 	v, err := strconv.ParseFloat(a, 64)
 	return v, frac, err == nil
+}
+
+// digitsFrom returns the index past the run of digits starting at a[i],
+// and the run's length.
+func digitsFrom(a string, i int) (end, n int) {
+	end = i
+	for end < len(a) && ascii.IsDigit(a[end]) {
+		end++
+	}
+	return end, end - i
 }
 
 // colorArgs splits the arguments of a color function at commas, the only
@@ -131,14 +138,7 @@ func parseColorFunc(s string) (Color, bool) {
 	}
 	fn := s[:open]
 	args, ok := colorArgs(s[open+1 : len(s)-1])
-	want := 3
-	switch fn {
-	case "rgba", "hsla":
-		want = 4
-	case "rgb", "hsl":
-	default:
-		return Color{}, false
-	}
+	want := colorArity(fn)
 	if !ok || len(args) != want {
 		return Color{}, false
 	}
@@ -159,6 +159,18 @@ func parseColorFunc(s string) (Color, bool) {
 		return Color{}, false
 	}
 	return c, true
+}
+
+// colorArity returns how many arguments the color function fn takes, or 0
+// if fn is not one.
+func colorArity(fn string) int {
+	switch fn {
+	case "rgba", "hsla":
+		return 4
+	case "rgb", "hsl":
+		return 3
+	}
+	return 0
 }
 
 // rgbArgs parses the red, green and blue arguments of rgb(): all whole
