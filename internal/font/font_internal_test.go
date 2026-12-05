@@ -234,7 +234,7 @@ func checkSubset(t *testing.T, f *Face, sub []byte, kept, empty []uint16) {
 	require.True(t, dir.has("head", "hhea", "maxp", "hmtx", "loca", "glyf"), "tables missing: %v", dir)
 	for tag := range dir {
 		switch tag {
-		case "head", "hhea", "maxp", "hmtx", "loca", "glyf", "cvt ", "fpgm", "prep":
+		case "head", "hhea", "maxp", "hmtx", "loca", "glyf":
 		default:
 			assert.Failf(t, "unexpected table", "unexpected table %q", tag)
 		}
@@ -570,7 +570,7 @@ func TestSubsetArial(t *testing.T) {
 	}
 	checkSubset(t, f, sub, kept, empty)
 
-	// Glyph data must be byte-identical to the original, and composite
+	// Glyph data must be the original without its hinting, and composite
 	// glyphs (é is one in Arial) must bring their components along.
 	r := bytes.NewReader(sub)
 	dir, _ := readDir(r, 0)
@@ -582,7 +582,7 @@ func TestSubsetArial(t *testing.T) {
 		oStart, oEnd := glyphRange(odir, bytes.NewReader(orig), int(i16(ohead, 50)), int(g))
 		got := dir.readRange(r, "glyf", s, e-s)
 		want := odir.readRange(bytes.NewReader(orig), "glyf", oStart, oEnd-oStart)
-		assert.Equal(t, bytes.TrimRight(want, "\x00"), bytes.TrimRight(got, "\x00"), "glyph %d differs from the original", g)
+		assert.Equal(t, bytes.TrimRight(stripHinting(want), "\x00"), bytes.TrimRight(got, "\x00"), "glyph %d differs from the original", g)
 		if len(got) >= 10 && i16(got, 0) < 0 {
 			composites++
 			comp := u16(got, 12)
