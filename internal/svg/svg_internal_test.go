@@ -58,6 +58,46 @@ func (l placed) bounds() rect {
 	return b.rect()
 }
 
+// placedLeaf is any leaf with the transform and opacity accumulated from the
+// root of the render tree.
+type placedLeaf struct {
+	leaf    leaf
+	ctm     pdf.Matrix
+	opacity float64
+}
+
+func (l placedLeaf) bounds() rect {
+	var b bounds
+	switch p := l.leaf.(type) {
+	case *shapeLeaf:
+		b.addPath(p.path, l.ctm)
+	case *textLeaf:
+		b.addRect(p.box(), l.ctm)
+	case *imageLeaf:
+		b.addRect(p.box, l.ctm)
+	}
+	return b.rect()
+}
+
+func allLeaves(im *Image) []placedLeaf {
+	var out []placedLeaf
+	var walk func(n *node, m pdf.Matrix, op float64)
+	walk = func(n *node, m pdf.Matrix, op float64) {
+		m = n.m.Mul(m)
+		op *= n.opacity
+		if n.leaf != nil {
+			out = append(out, placedLeaf{n.leaf, m, op})
+		}
+		for _, k := range n.kids {
+			walk(k, m, op)
+		}
+	}
+	if im.root != nil {
+		walk(im.root, pdf.Identity, 1)
+	}
+	return out
+}
+
 // placedText is a text leaf with the transform and opacity accumulated from
 // the root of the render tree.
 type placedText struct {

@@ -7,11 +7,36 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/PaddleHQ/go-html2pdf/internal/dom"
 	"github.com/PaddleHQ/go-html2pdf/internal/font"
 	"github.com/PaddleHQ/go-html2pdf/internal/pdf"
 
 	"github.com/stretchr/testify/require"
 )
+
+const inlineHTML = `<!doctype html><html><head><style>.unused{}</style></head><body>
+<svg style="display:none"><symbol id="sprite-check" viewBox="0 0 24 24"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></symbol>
+<linearGradient id="docGrad"><stop offset="0" stop-color="#00bcd4"/><stop offset="1" stop-color="#8bc34a"/></linearGradient></svg>
+<p>Text</p>
+<div><svg id="inline" width="120" height="60" viewBox="0 0 120 60" fill="none" stroke="currentColor" stroke-width="2">
+  <style>.fat { stroke-width: 6 } #inline circle { stroke: #000 }</style>
+  <rect x="4" y="4" width="112" height="52" rx="8" fill="url(#docGrad)"/>
+  <use href="#sprite-check" x="8" y="8" width="44" height="44" fill="white" stroke="none"/>
+  <circle class="fat" cx="88" cy="30" r="16" stroke="red" style="stroke: #ff0"/>
+  <image x="80" y="22" width="16" height="16" href="CHECKER"/>
+</svg></div></body></html>`
+
+func inlineSVG(t testing.TB) *dom.Node {
+	t.Helper()
+	doc := dom.Parse(strings.Replace(inlineHTML, "CHECKER", checkerURI, 1))
+	for _, n := range doc.FindAll("svg") {
+		if n.Attr("id") == "inline" {
+			return n
+		}
+	}
+	require.FailNow(t, "inline svg not found")
+	return nil
+}
 
 type cell struct {
 	page       int
@@ -77,6 +102,9 @@ func showcase(t testing.TB, fonts *font.Collection) (doc *pdf.Document, cells ma
 		place("tall "+a, im, cell{2, 24 + col*144, 100 + row*250, 50, 130, "tall " + lbl})
 	}
 
+	im, err := Parse(inlineSVG(t), o)
+	require.NoError(t, err)
+	place("inline", im, cell{2, 24, 560, 240, 120, "inline HTML svg"})
 	// Drawing under a caller transform must work too.
 	pg := pages[2]
 	pg.Save()
