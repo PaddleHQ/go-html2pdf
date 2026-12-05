@@ -35,6 +35,9 @@ type Config struct {
 	// is reported in Result.Err; it bounds the work a hostile document can
 	// cause (a box budget, a context deadline).
 	Check func(boxes int) error
+	// MaxPages, if positive, is the page limit the caller enforces after
+	// layout: work that only matters beyond it is skipped.
+	MaxPages int64
 	// Tagged builds the logical structure for tagged PDF: Result.Tags and
 	// Item.Tag (see tags.go).
 	Tagged bool
