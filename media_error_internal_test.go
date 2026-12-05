@@ -33,7 +33,7 @@ func TestMediaAbortHidesHTTPStatus(t *testing.T) {
 
 // Measuring an undecodable image twice leaves the cached fetch untouched.
 func TestImageSizeKeepsCachedResult(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "image/png")
 		_, _ = w.Write([]byte("not a png"))
 	}))
