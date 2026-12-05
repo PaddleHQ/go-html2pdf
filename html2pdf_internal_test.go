@@ -32,3 +32,14 @@ func TestGeometry(t *testing.T) {
 	_, _, err = pageGeometry(&globalOptions{PageSize: "Nope"})
 	assert.Error(t, err, "unknown size")
 }
+
+// Qt keeps the paper rectangle in whole points, so wkhtmltopdf writes A4 as
+// 595 x 842 and lays it out at that size.
+func TestPageGeometryWholePoints(t *testing.T) {
+	w, h, err := pageGeometry(&globalOptions{})
+	assert.NoError(t, err)
+	assert.Equal(t, [2]float64{595, 842}, [2]float64{w, h}, "A4")
+	w, h, err = pageGeometry(&globalOptions{PageWidth: "100mm", PageHeight: "50.3mm"})
+	assert.NoError(t, err)
+	assert.Equal(t, [2]float64{283, 143}, [2]float64{w, h}, "custom")
+}
