@@ -84,6 +84,49 @@ func TestOverflowClip(t *testing.T) {
 	}
 }
 
+func TestOverflowClipAndPositionedDescendants(t *testing.T) {
+	// An absolute box is clipped only when its containing block is inside
+	// the clipping box.
+	r := run(t, reset+`<div style="overflow:hidden;height:20px">
+		<div style="position:absolute;left:300px;width:10px;height:10px;background:red"></div></div>
+		<div style="overflow:hidden;height:20px;position:relative">
+		<div style="position:absolute;left:300px;width:10px;height:10px;background:blue"></div></div>`, 400, 0)
+	checkBalanced(t, r.Items)
+	got := kinds(r.Items)
+	assert.Contains(t, got, "[ blue ]", "want blue clipped")
+	assert.NotContains(t, got, "[ red ]", "want red not clipped")
+	// A relative child with a z-index paints after the flow, still clipped.
+	r = run(t, reset+`<div style="overflow:hidden;height:20px">
+		<div style="position:relative;z-index:1;height:40px;background:red"></div><p>flow</p></div><p>after</p>`, 400, 0)
+	checkBalanced(t, r.Items)
+	assert.Equal(t, "[ flow ] after [ red ]", kinds(r.Items), "items")
+}
+
+func TestZIndexOrder(t *testing.T) {
+	abs := func(z, color string) string {
+		return `<div style="position:absolute;top:0;left:0;width:10px;height:10px;background:` + color + `;z-index:` + z + `"></div>`
+	}
+	r := run(t, reset+abs("3", "red")+abs("auto", "blue")+abs("-1", "#0f0")+
+		`<h1>Title</h1><div style="position:relative;background:yellow">rel</div><p>flow</p>`, 400, 0)
+	assert.Equal(t, "green h:Title Title flow blue yellow rel red", kinds(r.Items), "items")
+	// A stacking context keeps its descendants together; z-index auto
+	// lets them join the parent context.
+	r = run(t, reset+`
+		<div style="position:relative;z-index:1">A<div style="position:absolute;z-index:100;background:red;width:5px;height:5px"></div></div>
+		<div style="position:relative;z-index:2">B</div>
+		<div style="position:relative">C<div style="position:absolute;z-index:3;background:blue;width:5px;height:5px"></div></div>`, 400, 0)
+	assert.Equal(t, "C A red B blue", kinds(r.Items), "items")
+	// headings keep document order for the outline
+	r = run(t, reset+`<h2 style="position:relative;z-index:2">one</h2><h2>two</h2>`, 400, 0)
+	var hs []string
+	for _, it := range r.Items {
+		if it.Kind == IHeading {
+			hs = append(hs, it.Text)
+		}
+	}
+	assert.Equal(t, "one,two", strings.Join(hs, ","), "headings")
+}
+
 func TestFixedUsesInitialContainingBlock(t *testing.T) {
 	r := run(t, reset+`<div style="position:relative;margin:50px">
 		<div style="position:fixed;top:5px;left:5px;width:10px;height:10px;background:red"></div>
