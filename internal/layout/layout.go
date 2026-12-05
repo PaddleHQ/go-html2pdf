@@ -469,10 +469,24 @@ func (c *ctx) flowKid(l *kidsLayout, k *Box) {
 	cy := c.kidTop(l, k)
 	kx, kw := l.x, l.w
 	cy, h := c.layoutKid(k, kx, cy, kw)
+	if h == 0 && selfCollapsing(k, l.w) && !(l.first && l.hoistTop) {
+		// Its margins collapse together with the ones around it, and it
+		// does not count as the last child for a quirky bottom margin.
+		l.pend = collapse(cy-l.cursor, c.marginBottom(k, l.w))
+		return
+	}
 	l.cursor = cy + h
 	l.pend = c.marginBottom(k, l.w)
 	l.first = false
 	l.last = k
+}
+
+// selfCollapsing reports whether the in-flow child k, laid out with no
+// height, lets its top and bottom margins collapse through it.
+func selfCollapsing(k *Box, cw float64) bool {
+	st := k.St
+	return k.Kind == KBlock && !k.isTable() && !k.isFlex() && st.H.auto() && st.MinH.V == 0 &&
+		st.Padding[top].px(cw) == 0 && st.Padding[bottom].px(cw) == 0 && st.BorderW[top] == 0 && st.BorderW[bottom] == 0
 }
 
 // kidTop returns the top of the border box of the in-flow child k: after
