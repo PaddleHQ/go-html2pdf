@@ -1,10 +1,12 @@
 package svg
 
 import (
+	"errors"
 	"strings"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 	"github.com/PaddleHQ/go-html2pdf/internal/css"
+	"github.com/PaddleHQ/go-html2pdf/internal/datauri"
 	"github.com/PaddleHQ/go-html2pdf/internal/dom"
 	"github.com/PaddleHQ/go-html2pdf/internal/font"
 	"github.com/PaddleHQ/go-html2pdf/internal/pdf"
@@ -14,11 +16,14 @@ const (
 	// maxDepth caps element nesting, counting <use> expansion.
 	maxDepth = 256
 	// maxTreeDepth bounds the render tree depth: an element adds at most four
-	// levels (viewport clip and content, clip and opacity wrappers).
-	maxTreeDepth = 4 * maxDepth
+	// levels (viewport clip and content, clip and opacity wrappers), in each of
+	// the nested image documents.
+	maxTreeDepth = 4 * maxDepth * (maxImageDepth + 1)
 	// maxNodes caps the size of the render tree, which bounds the work a
 	// document full of nested <use> references can cause.
 	maxNodes = 200000
+	// maxImageDepth caps SVG images nested through <image>.
+	maxImageDepth = 3
 )
 
 // Element names and keywords that are compared in more than one place.
@@ -91,7 +96,42 @@ type shapeLeaf struct {
 
 func (*shapeLeaf) isLeaf() {}
 
+// imageLeaf is a raster image painted into box.
+type imageLeaf struct {
+	src *imageSrc
+	box rect
+}
+
+func (*imageLeaf) isLeaf() {}
+
+// imageSrc is the loaded data of an <image> href. Every instance of the
+// href shares one fetch, decode and parse, and the render tree of an SVG
+// image, which is read-only once compiled.
+type imageSrc struct {
+	data    []byte
+	natural rect
+	sub     *Image
+	ok      bool
+}
+
+// imageKey identifies an <image> href within the document that names it, at
+// a nesting depth: what it loads depends on how much nesting is left.
+type imageKey struct {
+	base, href string
+	depth      int
+}
+
+// shared is what one Parse spends and caches, shared with the SVG images it
+// includes so that nesting does not multiply it.
+type shared struct {
+	nodes   int
+	work    int // see defaultMaxWork
+	maxWork int
+	images  map[imageKey]*imageSrc
+}
+
 type compiler struct {
+	opts    Options
 	fonts   *font.Collection
 	cascade *css.Cascade
 	root    *dom.Node
@@ -100,12 +140,13 @@ type compiler struct {
 	initial *style
 	grads   map[*dom.Node]*gradDef
 	paths   map[*dom.Node]path
-	active  map[*dom.Node]bool // elements being expanded by use or clip-path
+	active  map[*dom.Node]bool      // elements being expanded by use or clip-path
+	byNode  map[*dom.Node]*imageSrc // images by element, to skip hashing long hrefs
 	styles  map[*dom.Node]*css.Computed
 	inner   map[*node]innerBounds // see contentBounds
-	nodes   int
-	work    int // see defaultMaxWork
-	maxWork int
+	*shared
+	imageDepth int
+	imageBase  string // href of the image document being compiled, "" for the top one
 }
 
 // tagOf returns the element name without an svg: namespace prefix.
@@ -261,6 +302,8 @@ func (c *compiler) content(n *dom.Node, tag string, st *style, vp viewport, dept
 		return c.shape(n, tag, st, vp)
 	case "text":
 		return c.text(n, st, vp)
+	case "image":
+		return c.image(n, st, vp)
 	}
 	return nil
 }
@@ -627,6 +670,8 @@ func (c *compiler) addContent(b *bounds, n *node, m pdf.Matrix, depth int) {
 		c.work += len(l.path)
 	case *textLeaf:
 		b.addRect(l.box(), m)
+	case *imageLeaf:
+		b.addRect(l.box, m)
 	}
 	for _, k := range n.kids {
 		c.addBounds(b, k, m, depth+1)
@@ -787,4 +832,158 @@ func (c *compiler) nestedClips(p props, bbox func() (rect, bool), vp viewport, d
 		return nil, true
 	}
 	return c.clipPaths(v, bbox, vp, depth+1)
+}
+
+func (c *compiler) image(n *dom.Node, st *style, vp viewport) *node {
+	if !st.visible {
+		return nil
+	}
+	src, fresh := c.imageFor(n)
+	if !src.ok {
+		return nil
+	}
+	box := imageBox(n, st, vp, src.natural)
+	if box.empty() {
+		return nil
+	}
+	a := parseAspect(n.Attr("preserveaspectratio"))
+	m := viewBoxMatrix(src.natural, a, box)
+
+	out := c.newNode()
+	if a.slice && !a.none {
+		out.clips = []clip{{p: rectPath(box.x, box.y, box.w, box.h, 0, 0)}}
+	}
+	if src.sub != nil {
+		c.svgImage(out, src.sub, src.natural, m, fresh)
+		return out
+	}
+	c.work += len(src.data) >> 10 // placing the data in the page costs in proportion to its size
+	img := c.newNode()
+	img.leaf = &imageLeaf{src: src, box: rect{0, 0, src.natural.w, src.natural.h}}
+	img.m = m
+	out.kids = []*node{img}
+	return out
+}
+
+// imageFor returns what the href of the <image> element n refers to. fresh
+// is false when an earlier instance of the same href already paid for
+// loading it.
+func (c *compiler) imageFor(n *dom.Node) (src *imageSrc, fresh bool) {
+	if src, ok := c.byNode[n]; ok {
+		return src, false
+	}
+	ref := strings.TrimSpace(href(n))
+	key := imageKey{c.imageBase, ref, c.imageDepth}
+	src, ok := c.images[key]
+	if !ok {
+		src = &imageSrc{}
+		if src.data = c.imageData(ref); len(src.data) > 0 {
+			src.natural, src.sub, src.ok = c.imageSource(src.data, ref)
+		}
+		c.images[key] = src
+	}
+	c.byNode[n] = src
+	return src, !ok
+}
+
+// imageData returns the data an <image> href refers to: the payload of a
+// data: URI, or what LoadImage fetches. It is nil when there is none.
+func (c *compiler) imageData(ref string) []byte {
+	if ref == "" {
+		return nil
+	}
+	iref := ImageRef{Href: ref, Base: c.imageBase, Depth: c.imageDepth}
+	_, data, err := datauri.Decode(ref)
+	switch {
+	case err == nil:
+		return data
+	case !errors.Is(err, datauri.ErrNotDataURI):
+		c.warn(iref, err)
+		return nil
+	case c.opts.LoadImage == nil:
+		return nil
+	}
+	data, err = c.opts.LoadImage(iref)
+	if err != nil {
+		c.warn(iref, err)
+		return nil
+	}
+	return data
+}
+
+// warn reports an <image> href whose data could not be obtained.
+func (c *compiler) warn(ref ImageRef, err error) {
+	if c.opts.Warn != nil {
+		c.opts.Warn(&ImageError{Ref: ref, Err: err})
+	}
+}
+
+// imageSource works out the natural size of image data, parsing it when it
+// is an SVG document (within the nesting limit). ok is false when the data
+// cannot be drawn.
+func (c *compiler) imageSource(data []byte, ref string) (natural rect, sub *Image, ok bool) {
+	if IsSVG(data) {
+		if c.imageDepth >= maxImageDepth {
+			return rect{}, nil, false
+		}
+		base := ref
+		if datauri.Is(ref) {
+			base = c.imageBase
+		}
+		parsed, err := parseBytes(data, c.imageOptions(), c.imageDepth+1, base, c.shared)
+		if err != nil || parsed.root == nil {
+			return rect{}, nil, false
+		}
+		return rect{w: parsed.Width, h: parsed.Height}, parsed, true
+	}
+	w, h, err := pdf.ImageSize(data)
+	if err != nil || w <= 0 || h <= 0 {
+		return rect{}, nil, false
+	}
+	return rect{w: float64(w), h: float64(h)}, nil, true
+}
+
+// imageOptions are the options of an SVG image document, which is a
+// document of its own: nothing of the including document's cascade, ids or
+// inherited style applies to it.
+func (c *compiler) imageOptions() Options {
+	return Options{Fonts: c.opts.Fonts, LoadImage: c.opts.LoadImage, Warn: c.opts.Warn}
+}
+
+// imageBox is the rectangle an <image> is drawn into. A missing dimension
+// follows from the other one and the image's aspect ratio.
+func imageBox(n *dom.Node, st *style, vp viewport, natural rect) rect {
+	box := rect{x: coord(n, "x", vp.w, st, 0), y: coord(n, "y", vp.h, st, 0), w: -1, h: -1}
+	if l, ok := parseLength(n.Attr("width")); ok {
+		box.w = l.resolve(vp.w, st.lengths())
+	}
+	if l, ok := parseLength(n.Attr("height")); ok {
+		box.h = l.resolve(vp.h, st.lengths())
+	}
+	switch {
+	case box.w < 0 && box.h < 0:
+		box.w, box.h = natural.w, natural.h
+	case box.w < 0:
+		box.w = box.h * natural.w / natural.h
+	case box.h < 0:
+		box.h = box.w * natural.h / natural.w
+	}
+	return box
+}
+
+// svgImage places the render tree of an SVG image, whose natural size is
+// mapped through m, into out. The tree is shared by every instance, which
+// each draw it, so an instance after the first is charged its cost again.
+func (c *compiler) svgImage(out *node, sub *Image, natural rect, m pdf.Matrix, fresh bool) {
+	inner := c.newNode()
+	inner.m = viewBoxMatrix(sub.viewBox, sub.aspect, natural).Mul(m)
+	if sub.clip {
+		out.clips = append(out.clips, clip{p: rectPath(0, 0, natural.w, natural.h, 0, 0).transform(m)})
+	}
+	inner.kids = []*node{sub.root}
+	if !fresh {
+		c.nodes += sub.nodes
+		c.work += sub.work
+	}
+	out.kids = []*node{inner}
 }

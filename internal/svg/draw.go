@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"math"
 	"slices"
+	"sync"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/pdf"
 )
@@ -28,8 +29,34 @@ type drawer struct {
 	pg       *pdf.Page
 	line     lineState
 	stack    []lineState
+	reg      *imageRegistry
 	shadings map[string]*pdf.Shading // keyed by geometry and stops; see shading
 	key      []byte
+}
+
+// imageRegistry remembers the images of one parsed Image registered with
+// each PDF document, so that drawing it on many pages hashes its image data
+// once per document rather than once per Draw call.
+type imageRegistry struct {
+	mu   sync.Mutex
+	docs map[*pdf.Document]map[*imageSrc]*pdf.Image // nil for an image that failed
+}
+
+func (r *imageRegistry) image(doc *pdf.Document, src *imageSrc) *pdf.Image {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if img, ok := r.docs[doc][src]; ok {
+		return img
+	}
+	img, _ := doc.AddImage(src.data, pdf.ImageOptions{})
+	if r.docs == nil {
+		r.docs = map[*pdf.Document]map[*imageSrc]*pdf.Image{}
+	}
+	if r.docs[doc] == nil {
+		r.docs[doc] = map[*imageSrc]*pdf.Image{}
+	}
+	r.docs[doc][src] = img
+	return img
 }
 
 func (d *drawer) save() {
@@ -73,6 +100,8 @@ func (d *drawer) content(n *node, m pdf.Matrix, opacity float64, depth int) {
 		d.shape(l, m, opacity)
 	case *textLeaf:
 		d.text(l, m, opacity)
+	case *imageLeaf:
+		d.image(l, m, opacity)
 	}
 	for _, k := range n.kids {
 		d.node(k, m, opacity, depth+1)
@@ -97,6 +126,8 @@ func paintCount(n *node, limit int) int {
 		c = l.paints()
 	case *textLeaf:
 		c = l.paints()
+	case *imageLeaf:
+		c = 1
 	}
 	for _, k := range n.kids {
 		if c >= limit {
@@ -129,6 +160,21 @@ func (d *drawer) clip(clips []clip, m pdf.Matrix) {
 			d.pg.Clip()
 		}
 	}
+}
+
+// image draws a raster image. Each distinct image is registered with the
+// document once, so its data is hashed once however many instances and
+// draws there are.
+func (d *drawer) image(l *imageLeaf, m pdf.Matrix, opacity float64) {
+	img := d.reg.image(d.doc, l.src)
+	if img == nil {
+		return
+	}
+	d.save()
+	d.pg.SetOpacity(opacity, opacity)
+	d.pg.Transform(m[0], m[1], m[2], m[3], m[4], m[5])
+	d.pg.DrawImage(img, l.box.x, l.box.y, l.box.w, l.box.h)
+	d.restore()
 }
 
 // emit writes a path, mapped through m, as the current path.
