@@ -486,14 +486,26 @@ func (t *tableLayout) row(ri int, r *tRow, cur float64) float64 {
 		cur = c.nextPage(cur)
 	}
 	s := c.snap()
+	outer := c.rowStruts
+	c.rowStruts = 0
 	h := t.placeRow(ri, cur)
+	inner, gap := c.rowStruts, 0.0
 	if c.straddles(cur, h) {
 		c.restore(s)
+		top := cur
 		cur = t.newPage(r, cur)
 		h = t.placeRow(ri, cur)
+		// QtWebKit keeps, below the row, the height that rows of tables
+		// inside it moving to a page added where it first laid it out. A
+		// first row's strut moves its whole table, laid out again, instead.
+		gap = inner
+		if ri > 0 {
+			inner += cur - top
+		}
 	}
+	c.rowStruts = outer + inner
 	t.finishRow(ri, cur, h)
-	cur += h + t.vs
+	cur += h + gap + t.vs
 	if t.breaksAfter(ri, r) {
 		cur = c.nextPage(cur - eps*2)
 	}
