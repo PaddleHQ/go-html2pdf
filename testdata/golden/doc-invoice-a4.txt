@@ -70,7 +70,7 @@ page 1 (object page 1)
   rect x=523.59 y=435 w=240 h=35 border[t:2 solid #333333]
   rect x=523.59 y=445 w=66.68 h=21
   text x=523.59 y=445 w=66.67 h=21 base=460 size=15 color=#333333 font=Helvetica-Bold "Total due"
-  rect x=590.26 y=445 w=52 h=21
+  rect x=590.26 y=445 w=54.21 h=21
   text x=590.26 y=445 w=54.21 h=21 base=460 size=15 color=#333333 font=Helvetica-Bold "$287.65"
   rect x=133.59 y=500 w=630 h=28 border[t:1 solid #dddddd]
   text x=267.31 y=513 w=129.01 h=15 base=524 size=11 color=#888888 font=Helvetica "Pay by bank transfer or at "
