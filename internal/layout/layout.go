@@ -769,6 +769,32 @@ func (l *blockLayout) content() {
 	default:
 		l.ch = c.layoutKids(b, l.contentX, l.contentY, l.w)
 	}
+	if b.brokenAlt {
+		h := l.ch
+		if st.H.U == UPx {
+			h = st.H.V
+		}
+		c.items = append(c.items, outlineRects(l.contentX, l.contentY, l.w, h, st)...)
+	}
+}
+
+// brokenGray is the outline color of an image that failed to load:
+// QtWebKit's Color::lightGray.
+var brokenGray = Color{R: 0xc0 / 255.0, G: 0xc0 / 255.0, B: 0xc0 / 255.0, A: 1}
+
+// outlineRects returns the four 1px sides of a w x h outline at x, y.
+func outlineRects(x, y, w, h float64, st *Style) []Item {
+	if w <= 2 || h <= 2 || st.Visibility == visHidden {
+		return nil
+	}
+	col := brokenGray
+	col.A *= st.Alpha
+	return []Item{
+		{Kind: IRect, X: x, Y: y, W: w, H: 1, Color: col},
+		{Kind: IRect, X: x, Y: y + h - 1, W: w, H: 1, Color: col},
+		{Kind: IRect, X: x, Y: y + 1, W: 1, H: h - 2, Color: col},
+		{Kind: IRect, X: x + w - 1, Y: y + 1, W: 1, H: h - 2, Color: col},
+	}
 }
 
 // close ends the box's block formatting context: the box grows to contain

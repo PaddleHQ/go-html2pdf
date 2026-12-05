@@ -26,6 +26,10 @@ const (
 
 // Box is a node of the box tree.
 type Box struct {
+	// brokenAlt marks an image that failed to load and is outlined in
+	// place of its alt text (see brokenImage).
+	brokenAlt bool
+
 	Kind BoxKind
 	Node *dom.Node
 	St   *Style
@@ -467,17 +471,17 @@ func (c *ctx) buildImage(b *Box) *Box {
 			return b
 		}
 	}
-	return brokenImage(b)
+	return c.brokenImage(b)
 }
 
-// brokenImage shows the alt text of an image that cannot be loaded, or
-// keeps the space reserved for it.
-func brokenImage(b *Box) *Box {
-	if alt := b.Node.Attr("alt"); alt != "" && !b.St.W.set() {
-		b.Kind = KInline
-		b.St.Display = displayInline
-		b.Kids = []*Box{{Kind: KText, St: b.St, Text: alt, Link: b.Link}}
-		return b
+// brokenImage lays out an image that cannot be loaded as QtWebKit does:
+// with alt text, a box sized to the text (without the aspect ratio of the
+// text box) whose content is outlined in light gray and holds the text
+// only where it fits inside the outline; otherwise the space reserved for
+// it, if any.
+func (c *ctx) brokenImage(b *Box) *Box {
+	if alt := b.Node.Attr("alt"); alt != "" {
+		return c.altBox(b, alt)
 	}
 	if !b.St.W.set() && !b.St.H.set() {
 		return nil
@@ -485,6 +489,29 @@ func brokenImage(b *Box) *Box {
 	b.Kind = KBlock
 	if b.St.Display == displayInline {
 		b.St.Display = displayInlineBlock
+	}
+	return b
+}
+
+// altBox turns the image b into the outlined box of its alt text.
+func (c *ctx) altBox(b *Box, alt string) *Box {
+	st := *b.St
+	f := c.face(&st)
+	tw := c.textWidth(&st, f, alt)
+	th := pixelCeil(f.Ascent()*st.FontSize/1000) + pixelCeil(f.Descent()*st.FontSize/1000)
+	if !st.W.set() {
+		st.W = Length{V: max(4, min(tw, 1024))}
+	}
+	if !st.H.set() {
+		st.H = Length{V: max(4, min(th, 256))}
+	}
+	if st.Display == displayInline {
+		st.Display = displayInlineBlock
+	}
+	b.Kind, b.St, b.brokenAlt = KBlock, &st, true
+	if st.W.U == UPx && st.W.V-2 >= tw && (st.H.U != UPx || st.H.V >= th) {
+		b.InlineKids = true
+		b.Kids = []*Box{{Kind: KText, St: &st, Text: alt, Link: b.Link}}
 	}
 	return b
 }
