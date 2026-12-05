@@ -159,6 +159,7 @@ func TestQuirkyMarginsAtBodyEdges(t *testing.T) {
 		{"author margins", style + `<h3 style="background:red;margin-top:10px"></h3><p style="background:blue;margin-bottom:5px"></p>`, 10, 45},
 		{"through a div", style + `<div><h3 style="background:red"></h3><p style="background:blue"></p></div>`, 0, 30},
 		{"heading bottom stays", style + `<p style="background:red"></p><h3 style="background:blue"></h3>`, 0, 40},
+		{"empty block after", style + `<h3 style="background:red"></h3><p style="background:blue"></p><div></div>`, 0, 30},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -193,4 +194,18 @@ func TestWebkitTextIsTheBodyColor(t *testing.T) {
 	p := boxFor(root, "p")
 	require.NotNil(t, p)
 	assert.Equal(t, red, p.St.Color, "-webkit-text is the body's color, not the parent's")
+}
+
+func TestMarginsCollapseThroughEmptyBlocks(t *testing.T) {
+	r := run(t, reset+`<div style="margin-bottom:20px;height:10px;background:red"></div>
+		<div style="margin:30px 0"></div><div style="margin:5px 0"></div>
+		<div style="margin-top:10px;height:10px;background:blue"></div>`, 400, 0)
+	bl := rects(r, blue)
+	require.Len(t, bl, 1)
+	assert.InDelta(t, 40, bl[0].Y, 0.01, "the empty blocks' margins collapse with their siblings'")
+	r = run(t, reset+`<div style="height:10px;background:red"></div><div style="margin:30px 0;padding-top:1px"></div>
+		<div style="margin-top:10px;height:10px;background:blue"></div>`, 400, 0)
+	bl = rects(r, blue)
+	require.Len(t, bl, 1)
+	assert.InDelta(t, 71, bl[0].Y, 0.01, "padding keeps a block's margins apart")
 }
