@@ -56,7 +56,7 @@ type inheritedKey struct {
 	vAlignLen                    float64
 	deco                         uint8
 	letterSp, wordSp, textIndent float64
-	breakWord                    bool
+	breakWord, breakAll          bool
 	textRendering                TextRendering
 	fontKerning                  FontKerning
 	listType                     ListStyle
@@ -75,7 +75,7 @@ func inheritedOf(p *Style) inheritedKey {
 		textAlign: p.TextAlign, webkitAlign: p.WebkitAlign, whiteSpace: p.WhiteSpace, textTransform: p.TextTransform,
 		vAlign: p.VAlign, vAlignLen: p.VAlignLen, deco: p.Deco,
 		letterSp: p.LetterSp, wordSp: p.WordSp, textIndent: p.TextIndent,
-		breakWord: p.BreakWord, listType: p.ListType, collapse: p.Collapse,
+		breakWord: p.BreakWord, breakAll: p.BreakAll, listType: p.ListType, collapse: p.Collapse,
 		textRendering: p.TextRendering, fontKerning: p.FontKerning,
 		spacing: p.Spacing, alpha: p.Alpha, legacyContainer: p.legacyContainer(),
 		orphans: p.Orphans, widows: p.Widows,
