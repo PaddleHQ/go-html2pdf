@@ -29,8 +29,9 @@ func TestScaleMatchesWkhtmltopdf(t *testing.T) {
 		{"A4 content 896px", div(896), nil, nil, 0.75 * 0.800223},
 		{"Letter", div(100), []Option{PageSize("Letter")}, nil, 0.75 * 0.8},
 		{"A5", div(100), []Option{PageSize("A5")}, nil, 0.75 * 0.8},
-		{"A3", div(100), []Option{PageSize("A3")}, nil, 0.75 * 0.8},
-		{"landscape", div(100), []Option{Orientation("Landscape")}, nil, 0.75 * 0.8},
+		{"A3", div(100), []Option{PageSize("A3")}, nil, 0.75 * 0.800459},
+		{"landscape", div(100), []Option{Orientation("Landscape")}, nil, 0.75 * 0.800459},
+		{"margins 12mm", div(100), []Option{MarginLeft("12mm"), MarginRight("12mm")}, nil, 0.75 * 0.800683},
 		{"margins 25mm/7mm", div(100), []Option{MarginLeft("25mm"), MarginRight("7mm")}, nil, 0.75 * 0.800238},
 		{"100mm wide page", div(100), []Option{PageWidth("100mm"), PageHeight("200mm")}, nil, 0.75 * 0.800532},
 		{"167mm page, no margins", div(100), []Option{PageWidth("167mm"), PageHeight("300mm"), MarginLeft("0"), MarginRight("0")}, nil, 0.75 * 0.800761},
@@ -54,16 +55,60 @@ func TestScaleMatchesWkhtmltopdf(t *testing.T) {
 		d.AddHTML(tc.html, tc.p...)
 		r := render(t, d)
 		st := r.objs[0]
-		// wkhtmltopdf rounds the content width to whole device pixels;
-		// the library does not, a difference of under 0.25%
-		assert.InDelta(t, tc.want, st.scale, tc.want*0.0025, "%s: pt per px", tc.name)
-		cw := r.pw - r.ml - r.mr
-		assert.True(t, near(st.vw*st.scale, cw), "%s: viewport width %v px does not fill the %vpt content width", tc.name, st.vw, cw)
-		assert.True(t, near(st.pageH*st.scale, r.ph-r.mt-r.mb), "%s: viewport height %v px does not fill the %vpt content height", tc.name, st.pageH, r.ph-r.mt-r.mb)
+		// Within 0.01%, except at 72 dpi where wkhtmltopdf's device pixels
+		// do not round as at other resolutions (0.07% off).
+		tol := 0.0001
+		if tc.name == "dpi 72" {
+			tol = 0.001
+		}
+		assert.InDelta(t, tc.want, st.scale, tc.want*tol, "%s: pt per px", tc.name)
+		assert.True(t, near(st.vw*st.scale, r.cw), "%s: viewport width %v px does not fill the %vpt content width", tc.name, st.vw, r.cw)
+		// A page is a whole number of CSS px, the largest that fits.
+		assert.InDelta(t, math.Round(st.pageH), st.pageH, 1e-9, "%s: page height", tc.name)
+		assert.InDelta(t, r.ch, st.pageH*st.scale, st.scale/2+0.001,
+			"%s: page height %v px does not fill the %vpt content height", tc.name, st.pageH, r.ch)
 	}
 }
 
 func near(a, b float64) bool { return math.Abs(a-b) < 0.01 }
+
+// TestPageHeightMatchesWkhtmltopdf checks the page height in CSS px against
+// wkhtmltopdf 0.12.6: the tallest unbreakable image that still fits on the
+// first page, for each setup. The paper and each margin are rounded to whole
+// device pixels and the page is a whole number of CSS px.
+func TestPageHeightMatchesWkhtmltopdf(t *testing.T) {
+	div := func(w int) string {
+		return fmt.Sprintf(`<body style="margin:0"><div style="width:%dpx;height:10px;background:red"></div></body>`, w)
+	}
+	margins := func(top, bottom string) []Option { return []Option{MarginTop(top), MarginBottom(bottom)} }
+	cases := []struct {
+		name string
+		html string
+		g    []Option
+		p    []PageOption
+		want float64
+	}{
+		{"A4 default", div(100), nil, nil, 1308},
+		{"A4 15mm", div(100), margins("15mm", "15mm"), nil, 1261},
+		{"A4 12.7mm", div(100), margins("12.7mm", "12.7mm"), nil, 1283},
+		{"A4 5mm", div(100), margins("5mm", "5mm"), nil, 1356},
+		{"A4 7mm and 13mm", div(100), margins("7mm", "13mm"), nil, 1310},
+		{"A4 20mm", div(100), []Option{Margins("20mm", "20mm", "20mm", "20mm")}, nil, 1213},
+		{"A5", div(100), []Option{PageSize("A5")}, nil, 896},
+		{"Letter", div(100), []Option{PageSize("Letter")}, nil, 1225},
+		{"Legal", div(100), []Option{PageSize("Legal")}, nil, 1585},
+		{"dpi 300", div(100), append(margins("7mm", "13mm"), DPI(300)), nil, 1308},
+		{"no smart shrinking", div(100), margins("7mm", "13mm"), []PageOption{DisableSmartShrinking(true)}, 1048},
+		{"zoom 1.5", div(100), margins("7mm", "13mm"), []PageOption{Zoom(1.5)}, 873},
+		{"zoom 0.7", div(100), nil, []PageOption{Zoom(0.7)}, 1869},
+		{"content 1200px", div(1200), nil, nil, 1752},
+	}
+	for _, tc := range cases {
+		d := New(tc.g...)
+		d.AddHTML(tc.html, tc.p...)
+		assert.InDelta(t, tc.want, render(t, d).objs[0].pageH, 0.001, tc.name)
+	}
+}
 
 // TestHeadersUseThePageScale checks that HTML headers are shrunk like the
 // page, while text headers keep their font size in points.
@@ -82,24 +127,26 @@ func TestHeadersUseThePageScale(t *testing.T) {
 // the content area only, down to the end of the document, and at least one
 // page in quirks mode.
 func TestCanvasBackground(t *testing.T) {
-	const ch = 842 - 2*28.346 // A4 content height in points
+	// A4: 896px wide at 717/896 device px per CSS px, 1308px pages.
+	const s = 537.75 / 896
+	const ch = 1308 * s
 	cases := []struct {
 		name string
 		html string
 		opts []PageOption
 		want []float64 // fill height per page in points; none when empty
 	}{
-		// wkhtmltopdf: 896x58px at 0.6pt/px: the body's top margin is
-		// dropped at the top of the page, its bottom margin kept.
-		{"short standards page", `<!DOCTYPE html><body style="background:#ccc"><div style="height:50px"></div></body>`, nil, []float64{58 * 0.6}},
+		// wkhtmltopdf: 896x58px: the body's top margin is dropped at the
+		// top of the page, its bottom margin kept.
+		{"short standards page", `<!DOCTYPE html><body style="background:#ccc"><div style="height:50px"></div></body>`, nil, []float64{58 * s}},
 		{"short quirks page", `<body style="background:#ccc"><div style="height:50px"></div></body>`, nil, []float64{ch}},
-		{"root background", `<!DOCTYPE html><html style="background:#ccc"><body style="margin:0"><div style="height:50px"></div></body></html>`, nil, []float64{50 * 0.6}},
+		{"root background", `<!DOCTYPE html><html style="background:#ccc"><body style="margin:0"><div style="height:50px"></div></body></html>`, nil, []float64{50 * s}},
 		// wkhtmltopdf: 1308px, 1308px, then 384px
-		{"three pages", `<!DOCTYPE html><body style="background:#ccc;margin:0"><div style="height:3000px"></div></body>`, nil, []float64{ch, ch, (3000 - 2*ch/0.6) * 0.6}},
-		{"three pages, quirks", `<body style="background:#ccc;margin:0"><div style="height:3000px"></div></body>`, nil, []float64{ch, ch, (3000 - 2*ch/0.6) * 0.6}},
+		{"three pages", `<!DOCTYPE html><body style="background:#ccc;margin:0"><div style="height:3000px"></div></body>`, nil, []float64{ch, ch, 384 * s}},
+		{"three pages, quirks", `<body style="background:#ccc;margin:0"><div style="height:3000px"></div></body>`, nil, []float64{ch, ch, 384 * s}},
 		{"no background", `<!DOCTYPE html><body style="background:#ccc"><div style="height:50px"></div></body>`, []PageOption{NoBackground(true)}, nil},
 	}
-	fill := regexp.MustCompile(`(?m)^0\.8 g\n28\.346 28\.346 538\.307 ([0-9.]+) re f$`)
+	fill := regexp.MustCompile(`(?m)^0\.8 g\n28\.5 28\.5 537\.75 ([0-9.]+) re f$`)
 	for _, tc := range cases {
 		d := New(NoPDFCompression(true))
 		d.AddHTML(tc.html, tc.opts...)
