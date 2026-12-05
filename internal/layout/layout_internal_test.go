@@ -547,3 +547,20 @@ func TestBrokenImageOutline(t *testing.T) {
 	assert.InDelta(t, 200, x1-x0, 0.01, "width")
 	assert.True(t, text(r), "alt text fits")
 }
+
+// QtWebKit's tables take no max-width or min-width (RenderTable sizes
+// itself from width and its columns only), so a table with width 100% and
+// max-width 300px fills the page in wkhtmltopdf.
+func TestTablesIgnoreMinAndMaxWidth(t *testing.T) {
+	for _, tc := range []struct{ style, inline string }{
+		{"max-width:300px", ""}, {"min-width:500px", ""}, {"max-width:300px", "display:inline-table;"},
+	} {
+		html := `<table width="100%" style="` + tc.inline + tc.style + `;background:red" cellspacing=0><tr><td>x</td></tr></table>`
+		rd := rects(run(t, reset+html, 400, 0), red)
+		require.NotEmpty(t, rd, tc.style)
+		assert.InDelta(t, 400, rd[0].W, 0.01, "%s%s", tc.inline, tc.style)
+	}
+	rd := rects(run(t, reset+`<div style="max-width:300px;background:red">x</div>`, 400, 0), red)
+	require.Len(t, rd, 1)
+	assert.InDelta(t, 300, rd[0].W, 0.01, "blocks keep max-width")
+}
