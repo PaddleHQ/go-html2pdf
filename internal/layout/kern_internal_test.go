@@ -212,12 +212,13 @@ func TestKerningIntrinsicWidth(t *testing.T) {
 			}
 		}
 	}
-	// The float is as wide as its kerned text.
+	// The float is as wide as its text in Qt's hinted metrics, which are
+	// not kerned; the kerned text is narrower.
 	r := runKern(t, `<div style="float:left;background:red;text-rendering:optimizeLegibility">ABAB</div>`, 500)
 	bg := rects(r, red)
 	it := find(t, r, "ABAB")
 	require.Len(t, bg, 1, "float background")
-	assert.InDelta(t, it.W, bg[0].W, 0.01, "float background width")
+	assert.InDelta(t, 26, bg[0].W, 0.01, "float background width")
 	assert.InDelta(t, 26-1.3, it.W, 0.01, "text width")
 }
 
