@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // fmtDecls renders declarations as "name:value" pairs sorted by name; an
@@ -250,5 +251,81 @@ func TestDeclarationsAndValues(t *testing.T) {
 	}
 	for _, tt := range tests {
 		assert.Equal(t, tt.want, fmtDecls(ParseDeclarations(tt.in, tt.base)), "%s (base %q)", tt.in, tt.base)
+	}
+}
+
+func TestSpecificity(t *testing.T) {
+	tests := []struct {
+		sel     string
+		a, b, c uint32
+	}{
+		{"*", 0, 0, 0},
+		{"li", 0, 0, 1},
+		{"ul li", 0, 0, 2},
+		{"ul ol+li", 0, 0, 3},
+		{"h1 + *[rel=up]", 0, 1, 1},
+		{"ul ol li.red", 0, 1, 3},
+		{"li.red.level", 0, 2, 1},
+		{"#x34y", 1, 0, 0},
+		{"#s12:not(foo)", 1, 0, 1},
+		{":not(.a)", 0, 1, 0},
+		{"a:hover", 0, 1, 1},
+		{"li:nth-child(2n+1)", 0, 1, 1},
+		{"p::before", 0, 0, 2},
+		{"div#a.b.c[d] > p:first-child", 1, 4, 2},
+	}
+	for _, tt := range tests {
+		sel, ok := parseSelector(tt.sel)
+		if !assert.True(t, ok, "%q did not parse", tt.sel) {
+			continue
+		}
+		assert.Equal(t, tt.a<<20|tt.b<<10|tt.c, sel.spec, "%q specificity", tt.sel)
+	}
+}
+
+// An id selector and an unquoted attribute value must be identifiers, as in
+// CSS and the WebKit of wkhtmltopdf, which drops the rule otherwise.
+func TestSelectorIdentifiers(t *testing.T) {
+	for _, s := range []string{"#1a", "td[colspan=2]", "a[x=-1]", "#", "p:not(a", "a[x='y'"} {
+		_, ok := parseSelector(s)
+		assert.False(t, ok, "%q should be invalid", s)
+	}
+	for _, s := range []string{"#a1", `#\31 a`, "td[colspan='2']", "a[x=-y]", "#-a", `a[x="a]b"]`, `p:not([x=")"])`} {
+		_, ok := parseSelector(s)
+		assert.True(t, ok, "%q should be valid", s)
+	}
+}
+
+// :not() takes one simple selector; QtWebKit drops a rule with more.
+func TestNotTakesASimpleSelector(t *testing.T) {
+	for _, s := range []string{"p:not(.a.b)", "p:not(div.a)", "p:not(#a#a)", "p:not(a[href])", "p:not(.a:first-child)"} {
+		_, ok := parseSelector(s)
+		assert.False(t, ok, "%q should be invalid", s)
+	}
+	for _, s := range []string{"p:not(div)", "p:not(*)", "p:not(*.a)", "p:not([x])", "p:not(:first-child)", "p:not(#a)"} {
+		_, ok := parseSelector(s)
+		assert.True(t, ok, "%q should be valid", s)
+	}
+}
+
+func TestAttributeValueFolding(t *testing.T) {
+	tests := []struct {
+		sel, val string
+		fold     bool
+	}{
+		{"[lang|=EN]", "en", true},
+		{"[rel=NoFollow]", "nofollow", true},
+		{"[target=_Blank]", "_blank", true},
+		{"[data-k=K]", "K", false},
+		{"[data-k=\"\u212a\" i]", "\u212a", true},
+		{"[title=Ab]", "Ab", false},
+	}
+	for _, tt := range tests {
+		sel, ok := parseSelector(tt.sel)
+		require.True(t, ok, tt.sel)
+		require.Len(t, sel.parts[0].attrs, 1, tt.sel)
+		a := sel.parts[0].attrs[0]
+		assert.Equal(t, tt.val, a.val, tt.sel)
+		assert.Equal(t, tt.fold, a.fold, tt.sel)
 	}
 }
