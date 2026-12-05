@@ -13,8 +13,13 @@ import (
 // layout first needs the face: for a character in its unicode-range, or
 // for the line metrics of its family when the range includes the space.
 // A source that fails to load or decode is logged as a warning. A rule seen before, as in a header laid out for
-// every page, is not declared again.
+// every page, is not declared again. A rule whose src reaches local() first
+// is not declared either: wkhtmltopdf then draws the family with the
+// installed fonts and never fetches its urls.
 func (r *run) addFontFace(ff css.FontFace, ld *loader) {
+	if ff.Local {
+		return
+	}
 	// The loader is part of the key: another object's loader may fetch
 	// with other options (headers, file access).
 	key := fmt.Sprintf("%p %q %v %v %d %d %v", ld, ff.Family, ff.Sources, ff.Italic, ff.MinWeight, ff.MaxWeight, ff.Ranges)
