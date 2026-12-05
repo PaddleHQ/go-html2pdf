@@ -183,6 +183,8 @@ const maxTableSize = 512 << 20
 
 // Table tags.
 const (
+	tagCFF  = "CFF "
+	tagCFF2 = "CFF2"
 	tagCBDT = "CBDT"
 	tagCmap = "cmap"
 	tagCvt  = "cvt "
@@ -468,6 +470,9 @@ func scanFace(r io.ReaderAt, off uint32) (*Face, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := dir.outlines(); err != nil {
+		return nil, err
+	}
 	if !dir.has(tagHead, tagHhea, tagMaxp, tagHmtx) {
 		return nil, errRequiredTables
 	}
@@ -531,6 +536,7 @@ type ttFont struct {
 	cmapFormat int
 	symbol     bool
 	longLoca   bool
+	outlines   OutlineFormat
 	dir        tableDir   // for reading the tables loadTT leaves unread
 	gids       glyphCache // resolved GlyphID results, see Face.GlyphID
 
@@ -540,6 +546,9 @@ type ttFont struct {
 func loadTT(r io.ReaderAt, off uint32) (*ttFont, error) {
 	dir, err := readDir(r, off)
 	if err != nil {
+		return nil, err
+	}
+	if err := dir.outlines(); err != nil {
 		return nil, err
 	}
 	t, head, hhea, err := readTTMetrics(dir, r)
@@ -554,6 +563,15 @@ func loadTT(r io.ReaderAt, off uint32) (*ttFont, error) {
 
 	t.cmap = dir.read(r, tagCmap)
 	t.pickCmap()
+
+	if !dir.has(tagGlyf, tagLoca) {
+		if err := checkCFF(dir, r); err != nil {
+			return nil, err
+		}
+		t.outlines = OutlineCFF
+		t.defaultHeights()
+		return t, nil
+	}
 
 	// Fonts with an old OS/2 table: measure the outlines of 'x' and 'H'.
 	if t.xHeight <= 0 || t.capHeight <= 0 {
@@ -593,6 +611,16 @@ func readTTMetrics(dir tableDir, r io.ReaderAt) (t *ttFont, head headTable, hhea
 		return nil, headTable{}, hheaTable{}, errHmtx
 	}
 	return t, head, hhea, nil
+}
+
+// defaultHeights sets a missing x-height or cap height from the ascent.
+func (t *ttFont) defaultHeights() {
+	if t.xHeight <= 0 {
+		t.xHeight = 0.5 * t.ascent
+	}
+	if t.capHeight <= 0 {
+		t.capHeight = 0.7 * t.ascent
+	}
 }
 
 // setLineMetrics sets the ascent, descent, line gap, x-height and cap
@@ -832,6 +860,33 @@ func (t *ttFont) advance(gid uint16) float64 {
 		i = t.numHMetrics - 1
 	}
 	return float64(u16(t.hmtx, 4*i)) * t.scale
+}
+
+// outlines reports whether the face has outlines this package can use:
+// TrueType (glyf and loca) or CFF.
+func (d tableDir) outlines() error {
+	switch {
+	case d.has(tagGlyf, tagLoca), d.has(tagCFF):
+		return nil
+	case d.has(tagCFF2):
+		return errCFF2
+	}
+	return errNoGlyf
+}
+
+// checkCFF validates the start of the CFF table (header, Name INDEX and Top
+// DICT) when a face is loaded, without reading the whole table.
+func checkCFF(dir tableDir, r io.ReaderAt) error {
+	rec, ok := dir[tagCFF]
+	if !ok {
+		return errNoCFF
+	}
+	b := dir.readRange(r, tagCFF, 0, min(rec.length, 64<<10))
+	if b == nil {
+		return errCFF
+	}
+	_, err := parseCFFHeader(b)
+	return err
 }
 
 // tableChecksum is the sfnt checksum of b: the sum of its big-endian 32-bit
