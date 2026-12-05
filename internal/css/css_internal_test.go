@@ -1,6 +1,7 @@
 package css
 
 import (
+	"fmt"
 	"sort"
 	"strings"
 	"testing"
@@ -21,6 +22,162 @@ func fmtDecls(ds []Declaration) string {
 	}
 	sort.Strings(out)
 	return strings.Join(out, "; ")
+}
+
+// box builds the expected expansion of a four-sided property.
+func box(format string, top, right, bottom, left string) string {
+	vals := []string{bottom, left, right, top} // sorted side order
+	out := make([]string, 0, len(vals))
+	for i, side := range []string{"bottom", "left", "right", "top"} {
+		out = append(out, fmt.Sprintf(format, side)+":"+vals[i])
+	}
+	return strings.Join(out, "; ")
+}
+
+func TestShorthands(t *testing.T) {
+	borderAll := func(w, s, c string) string {
+		out := make([]string, 0, 12)
+		for _, side := range []string{"bottom", "left", "right", "top"} {
+			out = append(out, "border-"+side+"-color:"+c, "border-"+side+"-style:"+s, "border-"+side+"-width:"+w)
+		}
+		return strings.Join(out, "; ")
+	}
+	tests := []struct{ in, want string }{
+		{"margin: 1px", box("margin-%s", "1px", "1px", "1px", "1px")},
+		{"margin: 1px 2px", box("margin-%s", "1px", "2px", "1px", "2px")},
+		{"margin: 1px 2px 3px", box("margin-%s", "1px", "2px", "3px", "2px")},
+		{"margin: 1px 2px 3px 4px", box("margin-%s", "1px", "2px", "3px", "4px")},
+		{"margin: 0 AUTO", box("margin-%s", "0", "auto", "0", "auto")},
+		{"margin: calc(1px + 2px) -3em", box("margin-%s", "calc(1px + 2px)", "-3em", "calc(1px + 2px)", "-3em")},
+		{"margin: inherit", box("margin-%s", "inherit", "inherit", "inherit", "inherit")},
+		{"margin: 1px 2px 3px 4px 5px", ""},
+		{"margin: 1px !important", box("margin-%s", "1px!", "1px!", "1px!", "1px!")},
+		{"padding: 1em 2em", box("padding-%s", "1em", "2em", "1em", "2em")},
+		{"padding-left: 3px", "padding-left:3px"},
+		{"margin: 1px 5dvw", ""},
+		{"padding: calc(1px + 2svh)", ""},
+		{"border: 2lh solid red", ""},
+		{"font: 12qem serif", ""},
+		// QtWebKit takes only the weights 100 to 900 in steps of 100.
+		{"font-weight: 600", "font-weight:600"},
+		{"font-weight: BOLDER", "font-weight:bolder"},
+		{"font-weight: 650", ""},
+		{"font-weight: 1000", ""},
+		{"font-weight: 50", ""},
+		{"font-weight: 600.5", ""},
+		{"font-weight: heavy", ""},
+		{"font-weight: 12px", ""},
+		{"font-weight: calc(300 * 2)", "font-weight:calc(300 * 2)"},
+		{"font: 650 12px serif", ""},
+
+		{"border: 1px solid red", borderAll("1px", "solid", "red")},
+		{"border: solid", borderAll("medium", "solid", "currentcolor")},
+		{"border: RED dashed THICK", borderAll("thick", "dashed", "red")},
+		{"border: 2px rgb(1, 2, 3)", borderAll("2px", "none", "rgb(1, 2, 3)")},
+		{"border: none", borderAll("medium", "none", "currentcolor")},
+		{"border: 0", borderAll("0", "none", "currentcolor")},
+		{"border: initial", borderAll("initial", "initial", "initial")},
+		{"border: 1px solid red blue", ""},
+		{"border: 1px 2px solid", ""},
+		{"border-top: 3px dotted #FFF", "border-top-color:#fff; border-top-style:dotted; border-top-width:3px"},
+		{"border-left: .5em double", "border-left-color:currentcolor; border-left-style:double; border-left-width:.5em"},
+		{"border-bottom: inherit", "border-bottom-color:inherit; border-bottom-style:inherit; border-bottom-width:inherit"},
+		{"border-width: 1px 2px", box("border-%s-width", "1px", "2px", "1px", "2px")},
+		{"border-width: thin", box("border-%s-width", "thin", "thin", "thin", "thin")},
+		{"border-style: solid dashed dotted", box("border-%s-style", "solid", "dashed", "dotted", "dashed")},
+		{"border-color: red green blue black", box("border-%s-color", "red", "green", "blue", "black")},
+		{"border-right-color: Red", "border-right-color:red"},
+
+		{"border-radius: 5px", "border-bottom-left-radius:5px; border-bottom-right-radius:5px; border-top-left-radius:5px; border-top-right-radius:5px"},
+		{"border-radius: 1px 2px", "border-bottom-left-radius:2px; border-bottom-right-radius:1px; border-top-left-radius:1px; border-top-right-radius:2px"},
+		{"border-radius: 1px 2px 3px", "border-bottom-left-radius:2px; border-bottom-right-radius:3px; border-top-left-radius:1px; border-top-right-radius:2px"},
+		{"border-radius: 1px 2px 3px 4px / 9px 8px", "border-bottom-left-radius:4px; border-bottom-right-radius:3px; border-top-left-radius:1px; border-top-right-radius:2px"},
+		{"border-top-left-radius: 4px 8px", "border-top-left-radius:4px"},
+		{"-webkit-border-radius: 50%", "border-bottom-left-radius:50%; border-bottom-right-radius:50%; border-top-left-radius:50%; border-top-right-radius:50%"},
+
+		{"font: 12px Arial", "font-family:arial; font-size:12px; font-style:normal; font-variant:normal; font-weight:normal; line-height:normal"},
+		{
+			`font: italic small-caps bold 12px/1.5 "Helvetica Neue", Arial, sans-serif`,
+			`font-family:"Helvetica Neue", arial, sans-serif; font-size:12px; font-style:italic; font-variant:small-caps; font-weight:bold; line-height:1.5`,
+		},
+		{"font: 700 1.2em / 20px Times New Roman", "font-family:times new roman; font-size:1.2em; font-style:normal; font-variant:normal; font-weight:700; line-height:20px"},
+		{"font: normal normal 400 condensed large serif", "font-family:serif; font-size:large; font-style:normal; font-variant:normal; font-weight:400; line-height:normal"},
+		{"font: oblique 80% monospace", "font-family:monospace; font-size:80%; font-style:oblique; font-variant:normal; font-weight:normal; line-height:normal"},
+		{"font: inherit", "font-family:inherit; font-size:inherit; font-style:inherit; font-variant:inherit; font-weight:inherit; line-height:inherit"},
+		{"font: 12px", ""},
+		{"font: bold", ""},
+		{"font: bold Arial", ""},
+		{"font: menu", ""},
+
+		{"background: red", "background-color:red; background-image:none; background-position:0% 0%; background-repeat:repeat; background-size:auto"},
+		{"background: none", "background-color:transparent; background-image:none; background-position:0% 0%; background-repeat:repeat; background-size:auto"},
+		{
+			"background: #FFF url(a.png) no-repeat center top",
+			`background-color:#fff; background-image:url("a.png"); background-position:center top; background-repeat:no-repeat; background-size:auto`,
+		},
+		{
+			"background: url('a b.png') 10px 20% / cover repeat-x fixed rgba(0, 0, 0, .5)",
+			`background-color:rgba(0, 0, 0, .5); background-image:url("a b.png"); background-position:10px 20%; background-repeat:repeat-x; background-size:cover`,
+		},
+		{"background: left/50% auto no-repeat", "background-color:transparent; background-image:none; background-position:left; background-repeat:no-repeat; background-size:50% auto"},
+		{
+			"background: linear-gradient(to right, red, blue)",
+			"background-color:transparent; background-image:linear-gradient(to right, red, blue); background-position:0% 0%; background-repeat:repeat; background-size:auto",
+		},
+		{
+			"background: url(top.png) no-repeat, url(bottom.png) blue",
+			`background-color:blue; background-image:url("top.png"); background-position:0% 0%; background-repeat:no-repeat; background-size:auto`,
+		},
+		{"background: transparent", "background-color:transparent; background-image:none; background-position:0% 0%; background-repeat:repeat; background-size:auto"},
+		{"background: inherit", "background-color:inherit; background-image:inherit; background-position:inherit; background-repeat:inherit; background-size:inherit"},
+		{"background: red blue", ""},
+		{"background-color: Blue", "background-color:blue"},
+
+		{"list-style: square", "list-style-image:none; list-style-position:outside; list-style-type:square"},
+		{"list-style: none", "list-style-image:none; list-style-position:outside; list-style-type:none"},
+		{"list-style: inside", "list-style-image:none; list-style-position:inside; list-style-type:disc"},
+		{"list-style: lower-roman inside url(dot.gif)", `list-style-image:url("dot.gif"); list-style-position:inside; list-style-type:lower-roman`},
+		{"list-style: none inside", "list-style-image:none; list-style-position:inside; list-style-type:none"},
+		{"list-style: initial", "list-style-image:initial; list-style-position:initial; list-style-type:initial"},
+
+		{"text-decoration: underline", "text-decoration-line:underline"},
+		{"text-decoration: none", "text-decoration-line:none"},
+		{"text-decoration: underline overline", "text-decoration-line:underline overline"},
+		{"text-decoration: line-through dotted red", "text-decoration-line:line-through"},
+		{"text-decoration: wavy blue", "text-decoration-line:none"},
+		{"text-decoration: inherit", "text-decoration-line:inherit"},
+		{"text-decoration-line: Underline LINE-THROUGH", "text-decoration-line:underline line-through"},
+
+		{"overflow: hidden", "overflow-x:hidden; overflow-y:hidden"},
+		{"overflow: hidden auto", "overflow-x:hidden; overflow-y:auto"},
+		{"overflow-x: scroll", "overflow-x:scroll"},
+		{"outline: 1px solid red", ""},
+
+		{"break-before: page", "page-break-before:always"},
+		{"break-before: always", "page-break-before:always"},
+		{"break-after: left", "page-break-after:always"},
+		{"break-after: right", "page-break-after:always"},
+		{"break-after: column", ""},
+		{"break-before: auto", "page-break-before:auto"},
+		{"break-inside: avoid", "page-break-inside:avoid"},
+		{"break-inside: avoid-page", "page-break-inside:avoid"},
+		{"break-inside: avoid-column", ""},
+		{"break-inside: always", ""},
+		{"break-after: foo", ""},
+		{"page-break-inside: avoid; break-inside: avoid-column", "page-break-inside:avoid"},
+		{"page-break-before: always; break-before: column", "page-break-before:always"},
+		{"overflow: hidden auto scroll", ""},
+		{"border-top-left-radius: 4px 8px; border-top-right-radius: /**/", "border-top-left-radius:4px"},
+		{"break-inside: auto", "page-break-inside:auto"},
+		{"page-break-before: always", "page-break-before:always"},
+
+		{"border-spacing: 2px 4px", "border-spacing:2px 4px"},
+		{"border-spacing: 3px", "border-spacing:3px"},
+		{"border-collapse: COLLAPSE", "border-collapse:collapse"},
+	}
+	for _, tt := range tests {
+		assert.Equal(t, tt.want, fmtDecls(ParseDeclarations(tt.in, "")), "%s", tt.in)
+	}
 }
 
 func TestDeclarationsAndValues(t *testing.T) {
@@ -48,7 +205,7 @@ func TestDeclarationsAndValues(t *testing.T) {
 		{"wid th: 1px; 5: 1px; w\\49 dth: 2px", "", "width:2px"},
 		{"color: red ! /* c */ important", "", "color:red!"},
 		{"content: '!important'", "", `content:"!important"`},
-		{"width: f(1px !important)", "", "width:f(1px !important)"},
+		{"transform: f(1px !important)", "", "transform:f(1px !important)"},
 		{"color: VAR(--Main-Color)", "", "color:var(--Main-Color)"},
 		{"color: #ABC", "", "color:#abc"},
 		{"content: \"a \\\r\nb\"; color: red;\r\nwidth: 5px", "", `color:red; content:"a b"; width:5px`},
@@ -56,6 +213,22 @@ func TestDeclarationsAndValues(t *testing.T) {
 		{"x: 12px/*c*/serif; y: 1px/**/2px", "", "x:12px serif; y:1px 2px"},
 		{"x: calc(1px/**/+/**/2px); y: a/**/(b)", "", "x:calc(1px+ 2px); y:a (b)"},
 		{`content: "a\c b\d c"`, "", `content:"a\c b\d c"`},
+		{"width: 10px; width: 100dvw", "", "width:10px"},
+		{"width: 10px; width: calc(100dvw - 1px)", "", "width:10px"},
+		{"height: 5px; height: 'x'; height: #123; height: 1px 2px; height: url(a)", "", "height:5px"},
+		{"width: 10px; width: banana; margin-top: thick; padding-left: auto", "", "width:10px"},
+		{
+			"border-top-width: THIN; vertical-align: middle; top: auto; max-height: none; letter-spacing: normal", "",
+			"border-top-width:thin; letter-spacing:normal; max-height:none; top:auto; vertical-align:middle",
+		},
+		{
+			"width: 1Q; height: 2VMIN; margin-top: -webkit-calc(1px + 1em); max-width: none", "",
+			"height:2vmin; margin-top:-webkit-calc(1px + 1em); max-width:none; width:1q",
+		},
+		{
+			"width: var(--w); height: inherit; line-height: 1.5; font-size: larger", "",
+			"font-size:larger; height:inherit; line-height:1.5; width:var(--w)",
+		},
 		{"color:", "", ""},
 		{"", "", ""},
 
@@ -73,6 +246,7 @@ func TestDeclarationsAndValues(t *testing.T) {
 		{`fill: url( "a" junk )`, "", `fill:url("a")`},
 		{"background-image: url(a b.png)", "", `background-image:url("a b.png")`},
 		{"background-image: url(/*x*/a.png)", "", `background-image:url("/*x*/a.png")`},
+		{"background: url(a.png) no-repeat", base, `background-color:transparent; background-image:url("http://ex.com/css/a.png"); background-position:0% 0%; background-repeat:no-repeat; background-size:auto`},
 	}
 	for _, tt := range tests {
 		assert.Equal(t, tt.want, fmtDecls(ParseDeclarations(tt.in, tt.base)), "%s (base %q)", tt.in, tt.base)
