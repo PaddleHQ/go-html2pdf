@@ -99,6 +99,27 @@ func parsePlainPaint(s string) (paintSpec, bool) {
 	return paintSpec{}, false
 }
 
+// textAnchor is a text-anchor value.
+type textAnchor uint8
+
+const (
+	anchorStart textAnchor = iota
+	anchorMiddle
+	anchorEnd
+)
+
+// baseline is a dominant-baseline or alignment-baseline value.
+type baseline uint8
+
+const (
+	baselineAlphabetic baseline = iota
+	baselineMiddle
+	baselineCentral
+	baselineHanging
+	baselineTop
+	baselineBottom
+)
+
 // style holds the inherited properties of an element.
 type style struct {
 	color                      css.Color
@@ -113,11 +134,20 @@ type style struct {
 	dashOffset                 float64
 	strokeFirst                bool // paint-order puts the stroke under the fill
 	visible                    bool
-	fontSize                   float64
 	vars                       map[string]string // computed custom properties
-	rootFontSize               float64           // the root element's font size, for rem
-	outer                      viewport          // the outermost viewport, for vw and vh
-	rootNext                   bool              // the element computed next is the root
+
+	fontFamily    []string
+	fontSize      float64
+	rootFontSize  float64  // the root element's font size, for rem
+	outer         viewport // the outermost viewport, for vw and vh
+	rootNext      bool     // the element computed next is the root
+	weight        int
+	italic        bool
+	anchor        textAnchor
+	baseline      baseline
+	letterSpacing float64
+	preserveSpace bool
+	rtl           bool // the direction property is rtl
 }
 
 // lengths returns what relative lengths resolve against in an element with
@@ -160,6 +190,17 @@ func computeStyle(parent *style, p props, vp viewport) *style {
 	r.paintOrder(&s.strokeFirst)
 	r.flag("visibility", &s.visible, isVisible)
 
+	r.families(&s.fontFamily)
+	r.fontWeight(&s.weight)
+	r.flag("font-style", &s.italic, isItalic)
+	readKeyword(&r, "text-anchor", textAnchors, &s.anchor)
+	readKeyword(&r, "dominant-baseline", baselines, &s.baseline)
+	readKeyword(&r, "alignment-baseline", baselines, &s.baseline)
+	r.letterSpacing(s.lengths(), &s.letterSpacing)
+	r.flag("xml:space", &s.preserveSpace, isPreserve)
+	r.flag("white-space", &s.preserveSpace, isPreWhiteSpace)
+	r.flag("direction", &s.rtl, isRTL)
+
 	if !r.changed && !p.ownVars {
 		return parent
 	}
@@ -172,11 +213,30 @@ var (
 	lineJoins = map[string]pdf.LineJoin{
 		"miter": pdf.JoinMiter, "miter-clip": pdf.JoinMiter, "arcs": pdf.JoinMiter, "round": pdf.JoinRound, "bevel": pdf.JoinBevel,
 	}
+
+	textAnchors = map[string]textAnchor{"start": anchorStart, "middle": anchorMiddle, "end": anchorEnd}
+
+	baselines = map[string]baseline{
+		"auto": baselineAlphabetic, "alphabetic": baselineAlphabetic, "baseline": baselineAlphabetic,
+		"middle":  baselineMiddle,
+		"central": baselineCentral,
+		"hanging": baselineHanging, "mathematical": baselineHanging,
+		"text-before-edge": baselineTop, "text-top": baselineTop, "before-edge": baselineTop,
+		"text-after-edge": baselineBottom, "text-bottom": baselineBottom, "after-edge": baselineBottom, "ideographic": baselineBottom,
+	}
 )
 
 func isEvenOdd(v string) bool { return v == "evenodd" }
 
 func isVisible(v string) bool { return v == "visible" }
+
+func isItalic(v string) bool { return v == "italic" || strings.HasPrefix(v, "oblique") }
+
+func isPreserve(v string) bool { return v == "preserve" }
+
+func isRTL(v string) bool { return v == "rtl" }
+
+func isPreWhiteSpace(v string) bool { return strings.HasPrefix(v, "pre") || v == "break-spaces" }
 
 // styleReader reads the properties of one element for computeStyle and
 // records whether any of them is set.
@@ -322,6 +382,39 @@ func (r *styleReader) paintOrder(dst *bool) {
 		}
 	}
 	*dst = first == "stroke"
+}
+
+// families sets dst from font-family, parsed with its case preserved.
+func (r *styleReader) families(dst *[]string) {
+	if v, ok := r.raw("font-family"); ok {
+		if fams := css.SplitFamilies(v); len(fams) > 0 {
+			*dst = fams
+		}
+	}
+}
+
+// fontWeight sets dst from font-weight, where dst holds the parent weight
+// that bolder and lighter step from.
+func (r *styleReader) fontWeight(dst *int) {
+	v, ok := r.get("font-weight")
+	if !ok {
+		return
+	}
+	if w, ok := css.FontWeight(v, *dst); ok {
+		*dst = w
+	}
+}
+
+func (r *styleReader) letterSpacing(b lengthBase, dst *float64) {
+	v, ok := r.get("letter-spacing")
+	if !ok {
+		return
+	}
+	if v == "normal" {
+		*dst = 0
+	} else if l, ok := parseLength(v); ok && l.u != unitPercent {
+		*dst = l.resolve(0, b)
+	}
 }
 
 // isDashSep reports whether r separates the entries of a dash array.
