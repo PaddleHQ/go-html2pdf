@@ -197,6 +197,7 @@ func finishGlyphText(b []byte, start int, open, array bool, pending float64) []b
 func (p *Page) useGlyph(f *font.Face, fr *fontRes, r rune) uint16 {
 	gid := f.GlyphID(r)
 	if gid == 0 {
+		p.doc.missingGlyph(f, r)
 		// .notdef stands for every missing character: extract it as U+FFFD
 		// rather than as one of them.
 		r = 0xFFFD
