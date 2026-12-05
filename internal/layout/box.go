@@ -5,6 +5,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 	"github.com/PaddleHQ/go-html2pdf/internal/css"
@@ -23,6 +24,11 @@ const (
 	KImage                 // replaced image
 	KCheck                 // checkbox or radio button
 )
+
+type formField struct {
+	name, value string
+	multiline   bool
+}
 
 // Box is a node of the box tree.
 type Box struct {
@@ -43,7 +49,10 @@ type Box struct {
 	MarkerKind MarkerKind
 	Src        string  // image source
 	IW, IH     float64 // intrinsic image size
-	Center     bool    // centered by <center> / align=center
+	Radio      bool
+	Checked    bool
+	Field      *formField
+	Center     bool // centered by <center> / align=center
 	Anchor     string
 	Heading    int
 	flexItem   bool
@@ -155,7 +164,7 @@ func (c *ctx) buildElement(n *dom.Node, ps *Style, env buildEnv) *Box {
 		mirrorIndent(st, n.Tag, decl)
 	}
 	b.Anchor = anchorOf(n)
-	if r, done := c.buildTag(b, ps, &env); done {
+	if r, done := c.buildTag(b, ps, &env, decl); done {
 		return r
 	}
 	if st.Display == displayInline {
@@ -225,7 +234,7 @@ func mirrorIndent(st *Style, tag string, decl *css.Computed) {
 // buildTag does what is particular to the element's tag; for the elements
 // that become a box of their own kind it returns that box (or nil) and
 // true.
-func (c *ctx) buildTag(b *Box, ps *Style, env *buildEnv) (*Box, bool) {
+func (c *ctx) buildTag(b *Box, ps *Style, env *buildEnv, decl *css.Computed) (*Box, bool) {
 	n := b.Node
 	switch n.Tag {
 	case elemBr:
@@ -235,6 +244,8 @@ func (c *ctx) buildTag(b *Box, ps *Style, env *buildEnv) (*Box, bool) {
 		return &Box{Kind: KText, St: ps, Text: "\u200b"}, true
 	case elemImg:
 		return c.buildImage(b), true
+	case elemInput, elemSelect, elemTextarea:
+		return c.buildControl(b, decl), true
 	case elemSVG, "canvas", "iframe", "video", "audio", "object", "embed", "math":
 		return c.buildEmbedded(b, ps, env.vars), true
 	case elemA:
@@ -244,6 +255,8 @@ func (c *ctx) buildTag(b *Box, ps *Style, env *buildEnv) (*Box, bool) {
 		}
 	case "h1", "h2", "h3", "h4", "h5", "h6":
 		b.Heading = int(n.Tag[1] - '0')
+	case elemButton:
+		c.controlDefaults(b.St, true, decl)
 	}
 	return nil, false
 }
@@ -493,46 +506,217 @@ func (c *ctx) brokenImage(b *Box) *Box {
 	return b
 }
 
-// unloadedImage lays out an image that is not loaded because images are
-// off, as wkhtmltopdf --no-images does: an empty box of the specified width
-// and height, each 0 when not given (there is no intrinsic size or ratio),
-// with no alt text and no outline.
-func (c *ctx) unloadedImage(b *Box) *Box {
-	st := *b.St
-	if !st.W.set() {
-		st.W = Length{}
-	}
-	if !st.H.set() {
-		st.H = Length{}
-	}
+// controlDefaults gives form controls their native look in the parts the
+// author's style does not declare: as in QtWebKit, "border:none" or
+// "padding:0" is a style, not a missing one.
+func (c *ctx) controlDefaults(st *Style, button bool, decl *css.Computed) {
 	if st.Display == displayInline {
 		st.Display = displayInlineBlock
 	}
-	b.Kind, b.St = KBlock, &st
+	if !declares(decl, borderLonghands) {
+		controlBorder(st)
+	}
+	if !declares(decl, paddingLonghands) {
+		h := 2.0
+		if button {
+			h = 6
+		}
+		st.Padding = [4]Length{{V: 1}, {V: h}, {V: 1}, {V: h}}
+	}
+	if !declares(decl, backgroundLonghands) && !c.cfg.NoBackground {
+		if button {
+			st.BgColor = Color{R: 0.94, G: 0.94, B: 0.94, A: 1}
+		} else {
+			st.BgColor = Color{R: 1, G: 1, B: 1, A: 1}
+		}
+	}
+}
+
+// The longhands whose declaration turns off a part of a control's native look.
+var (
+	borderLonghands = []string{
+		"border-top-style", "border-right-style", "border-bottom-style", "border-left-style",
+		"border-top-width", "border-right-width", "border-bottom-width", "border-left-width",
+	}
+	paddingLonghands    = []string{"padding-top", "padding-right", "padding-bottom", "padding-left"}
+	marginLonghands     = []string{"margin-top", "margin-right", "margin-bottom", "margin-left"}
+	backgroundLonghands = []string{"background-color", "background-image"}
+)
+
+// declares reports whether the cascade declares any of the properties.
+func declares(decl *css.Computed, props []string) bool {
+	if decl == nil {
+		return false
+	}
+	for _, p := range props {
+		if _, ok := decl.Decls[p]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+// controlBorder gives an unstyled form control its native border.
+func controlBorder(st *Style) {
+	for i := range st.BorderW {
+		st.BorderW[i], st.BorderS[i], st.BorderC[i] = 1, borderSolid, Color{R: 0.46, G: 0.46, B: 0.46, A: 1}
+	}
+	if !st.rounded() {
+		corner := [2]Length{{V: 2}, {V: 2}}
+		st.Radius = [4][2]Length{corner, corner, corner, corner}
+	}
+}
+
+// controlText is the text a form control shows.
+type controlText struct {
+	text        string
+	placeholder bool // text is the placeholder, drawn grey
+	button      bool // the control is a button
+}
+
+func (c *ctx) buildControl(b *Box, decl *css.Computed) *Box {
+	n, st := b.Node, b.St
+	b.Kind = KBlock
+	var ctl controlText
+	switch n.Tag {
+	case elemInput:
+		typ := ascii.ToLower(n.Attr("type"))
+		switch typ {
+		case "hidden", "image", "file", "range", "color":
+			return nil
+		case "checkbox", "radio":
+			return c.buildCheck(b, typ, decl)
+		}
+		ctl = c.inputText(b, typ)
+	case elemSelect:
+		ctl.text = selectedOption(n)
+		st.WhiteSpace = wsPre
+	case elemTextarea:
+		ctl = c.textareaText(b)
+	}
+	c.controlDefaults(st, ctl.button, decl)
+	c.controlContent(b, ctl)
 	return b
 }
 
-// altBox turns the image b into the outlined box of its alt text.
-func (c *ctx) altBox(b *Box, alt string) *Box {
-	st := *b.St
-	f := c.face(&st)
-	tw := c.textWidth(&st, f, alt)
-	th := pixelCeil(f.Ascent()*st.FontSize/1000) + pixelCeil(f.Descent()*st.FontSize/1000)
-	if !st.W.set() {
-		st.W = Length{V: max(4, min(tw, 1024))}
+// buildCheck builds a checkbox or radio button.
+func (c *ctx) buildCheck(b *Box, typ string, decl *css.Computed) *Box {
+	n, st := b.Node, b.St
+	b.Kind = KCheck
+	b.Radio = typ == "radio"
+	b.Checked = n.HasAttr("checked")
+	if !declares(decl, marginLonghands) {
+		st.Margin = [4]Length{{V: 3}, {V: 3}, {V: 3}, {V: 4}}
 	}
-	if !st.H.set() {
-		st.H = Length{V: max(4, min(th, 256))}
-	}
-	if st.Display == displayInline {
-		st.Display = displayInlineBlock
-	}
-	b.Kind, b.St, b.brokenAlt = KBlock, &st, true
-	if st.W.U == UPx && st.W.V-2 >= tw && (st.H.U != UPx || st.H.V >= th) {
-		b.InlineKids = true
-		b.Kids = []*Box{{Kind: KText, St: &st, Text: alt, Link: b.Link}}
+	if c.cfg.Forms && !b.Radio {
+		b.Field = &formField{name: n.Attr("name")}
 	}
 	return b
+}
+
+// inputText sets up a button or text <input> and returns its text.
+func (c *ctx) inputText(b *Box, typ string) controlText {
+	n := b.Node
+	var ctl controlText
+	switch typ {
+	case "submit", "reset", "button":
+		ctl.button = true
+		ctl.text = n.Attr("value")
+		if ctl.text == "" && typ != "button" {
+			ctl.text = strings.ToUpper(typ[:1]) + typ[1:]
+		}
+	default:
+		ctl = c.textInput(b, typ)
+	}
+	b.St.WhiteSpace = wsPre
+	return ctl
+}
+
+// textInput sets up a text-like <input> and returns its text.
+func (c *ctx) textInput(b *Box, typ string) controlText {
+	n, st := b.Node, b.St
+	ctl := controlText{text: n.Attr("value")}
+	if typ == "password" {
+		ctl.text = strings.Repeat("•", utf8.RuneCountInString(ctl.text))
+	}
+	if ctl.text == "" {
+		ctl.text, ctl.placeholder = n.Attr("placeholder"), true
+	}
+	if st.W.auto() {
+		st.W = Length{V: attrCount(n, "size", 20) * st.FontSize * 0.55}
+	}
+	if c.cfg.Forms {
+		b.Field = &formField{name: n.Attr("name"), value: n.Attr("value")}
+		ctl.text = ""
+	}
+	return ctl
+}
+
+// attrCount returns the positive integer attribute k of n, or def.
+func attrCount(n *dom.Node, k string, def float64) float64 {
+	if v, err := strconv.Atoi(n.Attr(k)); err == nil && v > 0 {
+		return float64(v)
+	}
+	return def
+}
+
+// selectedOption returns the text of the selected (or first) option of a
+// <select>.
+func selectedOption(n *dom.Node) string {
+	text := ""
+	for _, o := range n.FindAll("option") {
+		if text == "" || o.HasAttr("selected") {
+			text = strings.TrimSpace(o.Text())
+		}
+		if o.HasAttr("selected") {
+			break
+		}
+	}
+	return text
+}
+
+// textareaText sets up a <textarea> and returns its text.
+func (c *ctx) textareaText(b *Box) controlText {
+	n, st := b.Node, b.St
+	ctl := controlText{text: strings.TrimPrefix(n.Text(), "\n")}
+	if ctl.text == "" {
+		ctl.text, ctl.placeholder = n.Attr("placeholder"), true
+	}
+	st.WhiteSpace = wsPreWrap
+	if st.W.auto() {
+		st.W = Length{V: attrCount(n, "cols", 20) * st.FontSize * 0.6}
+	}
+	if st.H.auto() && st.MinH.V == 0 {
+		st.MinH = Length{V: attrCount(n, "rows", 2) * st.FontSize * 1.2}
+	}
+	if c.cfg.Forms {
+		b.Field = &formField{name: n.Attr("name"), value: ctl.text, multiline: true}
+		if ctl.placeholder {
+			b.Field.value = ""
+		}
+		ctl.text = ""
+	}
+	return ctl
+}
+
+// controlContent sizes a form control and gives it its text.
+func (c *ctx) controlContent(b *Box, ctl controlText) {
+	st := b.St
+	if st.MinH.V == 0 && st.H.auto() {
+		// keep empty controls one line tall
+		_, _, lh := c.metrics(st)
+		st.MinH = Length{V: lh}
+	}
+	if ctl.text != "" {
+		ts := st
+		if ctl.placeholder {
+			cp := *st
+			cp.Color = Color{R: 0.46, G: 0.46, B: 0.46, A: 1}
+			ts = &cp
+		}
+		b.Kids = []*Box{{Kind: KText, St: ts, Text: ctl.text}}
+	}
+	b.InlineKids = true
 }
 
 // MarkerKind is the kind of marker a list item draws.
@@ -611,4 +795,46 @@ func roman(n int) string {
 		}
 	}
 	return b.String()
+}
+
+// unloadedImage lays out an image that is not loaded because images are
+// off, as wkhtmltopdf --no-images does: an empty box of the specified width
+// and height, each 0 when not given (there is no intrinsic size or ratio),
+// with no alt text and no outline.
+func (c *ctx) unloadedImage(b *Box) *Box {
+	st := *b.St
+	if !st.W.set() {
+		st.W = Length{}
+	}
+	if !st.H.set() {
+		st.H = Length{}
+	}
+	if st.Display == displayInline {
+		st.Display = displayInlineBlock
+	}
+	b.Kind, b.St = KBlock, &st
+	return b
+}
+
+// altBox turns the image b into the outlined box of its alt text.
+func (c *ctx) altBox(b *Box, alt string) *Box {
+	st := *b.St
+	f := c.face(&st)
+	tw := c.textWidth(&st, f, alt)
+	th := pixelCeil(f.Ascent()*st.FontSize/1000) + pixelCeil(f.Descent()*st.FontSize/1000)
+	if !st.W.set() {
+		st.W = Length{V: max(4, min(tw, 1024))}
+	}
+	if !st.H.set() {
+		st.H = Length{V: max(4, min(th, 256))}
+	}
+	if st.Display == displayInline {
+		st.Display = displayInlineBlock
+	}
+	b.Kind, b.St, b.brokenAlt = KBlock, &st, true
+	if st.W.U == UPx && st.W.V-2 >= tw && (st.H.U != UPx || st.H.V >= th) {
+		b.InlineKids = true
+		b.Kids = []*Box{{Kind: KText, St: &st, Text: alt, Link: b.Link}}
+	}
+	return b
 }
