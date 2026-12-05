@@ -507,11 +507,29 @@ func byStyle(faces []*Face, weight int, italic bool) []*Face {
 	if len(faces) < 2 {
 		return faces
 	}
+	weight = qtWeight(weight)
 	sorted := append([]*Face(nil), faces...)
 	sort.SliceStable(sorted, func(i, j int) bool {
 		return styleScore(sorted[i], weight, italic) < styleScore(sorted[j], weight, italic)
 	})
 	return sorted
+}
+
+// qtWeight is the weight QtWebKit asks Qt for when it matches a CSS weight
+// against installed faces: 100 and 200 are Light, 300 to 500 Normal, 600
+// DemiBold, 700 and 800 Bold and 900 Black (WebKit's toQFontWeight).
+func qtWeight(w int) int {
+	switch {
+	case w <= 200:
+		return 300
+	case w < 600:
+		return 400
+	case w < 700:
+		return 600
+	case w < 900:
+		return 700
+	}
+	return 900
 }
 
 // Match returns the face for a CSS font-family list (in priority order,

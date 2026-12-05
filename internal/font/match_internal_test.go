@@ -39,16 +39,19 @@ func TestInstalledNamedWeights(t *testing.T) {
 		weight int
 		want   string
 	}{
-		{"Helvetica Neue", 100, "UltraLight"},
-		{"Helvetica Neue", 200, "Thin"},
-		{"Helvetica Neue", 250, "Thin"},
-		{"Helvetica Neue", 300, "Light"},
+		// QtWebKit asks Qt for Light at 100 and 200, Normal from 300 to
+		// 500, DemiBold at 600, Bold at 700 and 800 and Black at 900.
+		{"Helvetica Neue", 100, "Light"},
+		{"Helvetica Neue", 200, "Light"},
+		{"Helvetica Neue", 250, "Regular"},
+		{"Helvetica Neue", 300, "Regular"},
 		{"Helvetica Neue", 400, "Regular"},
-		{"Helvetica Neue", 500, "Medium"},
+		{"Helvetica Neue", 500, "Regular"},
 		{"Helvetica Neue", 700, "Bold"},
-		{"Avenir Next", 450, "Medium"},
+		{"Avenir Next", 450, "Regular"},
 		{"Avenir Next", 600, "Demi Bold"},
-		{"Avenir Next", 800, "Heavy"},
+		{"Avenir Next", 800, "Bold"},
+		{"Avenir Next", 900, "Heavy"},
 	} {
 		got := c.Select([]string{tc.family}, tc.weight, false).Primary()
 		assert.Equal(t, tc.want, got.subfamily, "%s %d", tc.family, tc.weight)
