@@ -15,6 +15,14 @@ func (c *ctx) nextPage(y float64) float64 {
 	return (math.Floor((y+eps)/ph) + 1) * ph
 }
 
+// pageBreakAfter moves the cursor to the next page for page-break-after.
+func (c *ctx) pageBreakAfter(l *kidsLayout) {
+	if c.paginating() {
+		l.cursor = c.nextPage(l.cursor + max(l.pend, 0) - eps*2)
+		l.pend = 0
+	}
+}
+
 func (c *ctx) atPageTop(y float64) bool {
 	ph := c.cfg.PageHeight
 	return math.Abs(y-math.Round(y/ph)*ph) < eps
