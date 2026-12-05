@@ -363,3 +363,47 @@ func TestBackgroundImageOpacityEndsWithItsClip(t *testing.T) {
 	require.True(t, ok, "the background image restores its clip")
 	assert.Contains(t, after, " gs", "the next fill sets its opacity again")
 }
+
+func TestPaintClips(t *testing.T) {
+	red := Color{R: 1, A: 1}
+	got := newPaintTest(t).content(
+		Item{Kind: IClipPush, X: 1, Y: 2, W: 30, H: 40},
+		Item{Kind: IRect, W: 5, H: 5, Color: Color{R: 1, A: 0.5}},
+		Item{Kind: IClipPush, W: 10, H: 10, Deco: &Deco{Radius: circular(2)}},
+		Item{Kind: IClipPop},
+		Item{Kind: IClipPush, W: -5, H: 10, Deco: &Deco{Radius: circular(2)}},
+		Item{Kind: IClipPop},
+		Item{Kind: IClipPop},
+		Item{Kind: IClipPop}, // unbalanced: ignored
+		Item{Kind: IRect, W: 5, H: 5, Color: red},
+		Item{Kind: IClipPush, W: 5, H: 5}, // left open: closed by Draw
+	)
+	assert.Equal(t, `q
+1 2 30 40 re W n
+1 0 0 rg
+/GS1 gs
+0 0 5 5 re f
+q
+2 0 m
+8 0 l
+9.105 0 10 0.895 10 2 c
+10 8 l
+10 9.105 9.105 10 8 10 c
+2 10 l
+0.895 10 0 9.105 0 8 c
+0 2 l
+0 0.895 0.895 0 2 0 c
+h
+W n
+Q
+q
+0 0 0 10 re W n
+Q
+Q
+1 0 0 rg
+0 0 5 5 re f
+q
+0 0 5 5 re W n
+Q
+`, got, "the opacity of a clip's content ends with the clip")
+}
