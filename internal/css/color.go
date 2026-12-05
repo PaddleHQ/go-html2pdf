@@ -47,8 +47,8 @@ yellow ffff00 yellowgreen 9acd32`
 	return m
 }()
 
-// ParseColor parses a CSS color: a keyword, #rgb, #rgba, #rrggbb,
-// #rrggbbaa, rgb(), rgba(), hsl() or hsla(). currentColor is left to the
+// ParseColor parses a CSS color as QtWebKit does: a keyword, #rgb,
+// #rrggbb, rgb(), rgba(), hsl() or hsla(). currentColor is left to the
 // caller.
 func ParseColor(s string) (Color, bool) {
 	s = ascii.ToLower(strings.TrimSpace(s))
@@ -67,85 +67,92 @@ func ParseColor(s string) (Color, bool) {
 	return parseColorFunc(s)
 }
 
-// parseHexColor parses the digits of #rgb, #rgba, #rrggbb or #rrggbbaa.
+// parseHexColor parses the digits of #rgb or #rrggbb; QtWebKit takes no
+// other length.
 func parseHexColor(h string) (Color, bool) {
-	var d [8]float64
-	if len(h) != 3 && len(h) != 4 && len(h) != 6 && len(h) != 8 {
+	if len(h) != 3 && len(h) != 6 {
 		return Color{}, false
 	}
-	for i := range len(h) {
-		if !ascii.IsHex(h[i]) {
-			return Color{}, false
+	n, err := strconv.ParseUint(h, 16, 32)
+	if err != nil {
+		return Color{}, false
+	}
+	if len(h) == 3 {
+		n = n>>8&0xF*0x110000 | n>>4&0xF*0x1100 | n&0xF*0x11
+	}
+	return Color{float64(n>>16) / 255, float64(n>>8&0xFF) / 255, float64(n&0xFF) / 255, 1}, true
+}
+
+// colorNumber parses a number as QtWebKit does inside a color function:
+// an optional sign, digits and an optional fraction, but no exponent. It
+// reports whether the number has a fraction.
+func colorNumber(a string) (v float64, frac, ok bool) {
+	i := 0
+	if i < len(a) && (a[i] == '+' || a[i] == '-') {
+		i++
+	}
+	digits := 0
+	for ; i < len(a) && ascii.IsDigit(a[i]); i++ {
+		digits++
+	}
+	if i < len(a) && a[i] == '.' {
+		frac = true
+		for i++; i < len(a) && ascii.IsDigit(a[i]); i++ {
+			digits++
 		}
-		d[i] = float64(hexDigit(h[i]))
 	}
-	c := Color{A: 1}
-	if len(h) <= 4 {
-		c.R, c.G, c.B = d[0]/15, d[1]/15, d[2]/15
-		if len(h) == 4 {
-			c.A = d[3] / 15
+	if digits == 0 || i != len(a) {
+		return 0, false, false
+	}
+	v, err := strconv.ParseFloat(a, 64)
+	return v, frac, err == nil
+}
+
+// colorArgs splits the arguments of a color function at commas, the only
+// separator QtWebKit takes, and reports whether none is empty.
+func colorArgs(s string) ([]string, bool) {
+	args := strings.Split(s, ",")
+	for i, a := range args {
+		args[i] = strings.TrimFunc(a, ascii.IsSpaceRune)
+		if args[i] == "" {
+			return nil, false
 		}
-		return c, true
 	}
-	c.R, c.G, c.B = (d[0]*16+d[1])/255, (d[2]*16+d[3])/255, (d[4]*16+d[5])/255
-	if len(h) == 8 {
-		c.A = (d[6]*16 + d[7]) / 255
-	}
-	return c, true
+	return args, true
 }
 
-// colorComponent parses a number or percentage; full is the value of 100%.
-func colorComponent(a string, full float64) (float64, bool) {
-	v, unit, ok := SplitDimension(a)
-	if !ok {
-		return 0, false
-	}
-	switch unit {
-	case "%":
-		return v / 100 * full, true
-	case "":
-		return v, true
-	}
-	return 0, false
-}
-
-// hueComponent parses the hue of hsl(): a number or an angle in degrees,
-// never a percentage.
-func hueComponent(a string) (float64, bool) {
-	if strings.HasSuffix(a, "%") {
-		return 0, false
-	}
-	return colorComponent(strings.TrimSuffix(a, "deg"), 360)
-}
-
-// isColorArgSep reports whether r separates the arguments of a color
-// function.
-func isColorArgSep(r rune) bool { return r == ',' || r == '/' || ascii.IsSpaceRune(r) }
-
-// parseColorFunc parses rgb(), rgba(), hsl() or hsla().
+// parseColorFunc parses rgb(), rgba(), hsl() or hsla() with the CSS 2
+// syntax QtWebKit takes: rgb() and hsl() have three arguments, rgba()
+// and hsla() four.
 func parseColorFunc(s string) (Color, bool) {
 	open := strings.IndexByte(s, '(')
 	if open < 0 || s[len(s)-1] != ')' {
 		return Color{}, false
 	}
 	fn := s[:open]
-	args := strings.FieldsFunc(s[open+1:len(s)-1], isColorArgSep)
-	if len(args) != 3 && len(args) != 4 {
+	args, ok := colorArgs(s[open+1 : len(s)-1])
+	want := 3
+	switch fn {
+	case "rgba", "hsla":
+		want = 4
+	case "rgb", "hsl":
+	default:
+		return Color{}, false
+	}
+	if !ok || len(args) != want {
 		return Color{}, false
 	}
 	c := Color{A: 1}
-	if len(args) == 4 {
-		a, ok := colorComponent(args[3], 1)
+	if want == 4 {
+		a, _, ok := colorNumber(args[3])
 		if !ok {
 			return Color{}, false
 		}
 		c.A = clamp01(a)
 	}
-	var ok bool
-	switch fn {
-	case "rgb", "rgba":
+	if fn[0] == 'r' {
 		c.R, c.G, c.B, ok = rgbArgs(args)
-	case "hsl", "hsla":
+	} else {
 		c.R, c.G, c.B, ok = hslArgs(args)
 	}
 	if !ok {
@@ -154,28 +161,37 @@ func parseColorFunc(s string) (Color, bool) {
 	return c, true
 }
 
-// rgbArgs parses the red, green and blue arguments of rgb().
+// rgbArgs parses the red, green and blue arguments of rgb(): all whole
+// numbers, or all percentages.
 func rgbArgs(args []string) (r, g, b float64, ok bool) {
+	pct := strings.HasSuffix(args[0], "%")
 	var v [3]float64
 	for i := range v {
-		x, ok := colorComponent(args[i], 255)
-		if !ok {
+		a, isPct := strings.CutSuffix(args[i], "%")
+		x, frac, ok := colorNumber(a)
+		if !ok || isPct != pct || frac && !pct {
 			return 0, 0, 0, false
+		}
+		if pct {
+			x = x / 100 * 255
 		}
 		v[i] = clamp01(x / 255)
 	}
 	return v[0], v[1], v[2], true
 }
 
-// hslArgs parses the hue, saturation and lightness arguments of hsl().
+// hslArgs parses the hue, saturation and lightness arguments of hsl(): a
+// number of degrees with no unit, then two percentages.
 func hslArgs(args []string) (r, g, b float64, ok bool) {
-	h, ok1 := hueComponent(args[0])
-	sat, ok2 := colorComponent(args[1], 1)
-	l, ok3 := colorComponent(args[2], 1)
-	if !ok1 || !ok2 || !ok3 || !strings.HasSuffix(args[1], "%") || !strings.HasSuffix(args[2], "%") {
+	h, _, ok1 := colorNumber(args[0])
+	sa, sPct := strings.CutSuffix(args[1], "%")
+	la, lPct := strings.CutSuffix(args[2], "%")
+	sat, _, ok2 := colorNumber(sa)
+	l, _, ok3 := colorNumber(la)
+	if !ok1 || !ok2 || !ok3 || !sPct || !lPct {
 		return 0, 0, 0, false
 	}
-	r, g, b = hslToRGB(h, clamp01(sat), clamp01(l))
+	r, g, b = hslToRGB(h, clamp01(sat/100), clamp01(l/100))
 	return r, g, b, true
 }
 
