@@ -718,6 +718,7 @@ func (t *tableLayout) row(ri int, r *tRow, cur float64) float64 {
 	}
 	c.rowStruts = outer + inner
 	t.finishRow(ri, cur, h)
+	t.overlayHeads(r, cur, h)
 	cur += h + gap + t.vs
 	if t.breaksAfter(ri, r) {
 		cur = c.nextPage(cur - eps*2)
@@ -752,6 +753,25 @@ func (t *tableLayout) newPage(r *tRow, cur float64) float64 {
 	}
 	c.markArtifacts(from)
 	return cur
+}
+
+// overlayHeads paints the header rows at the top of each page that row r,
+// laid out at y with height h, continues onto. QtWebKit paints them there
+// over the row's content, without making room for them.
+func (t *tableLayout) overlayHeads(r *tRow, y, h float64) {
+	c, g := t.c, t.g
+	if !c.paginating() || r.head || g.heads <= 0 || g.heads >= len(g.rows) {
+		return
+	}
+	for top := c.nextPage(y); top < y+h-eps; top += c.cfg.PageHeight {
+		from, cur := len(c.items), top
+		for hi := 0; hi < g.heads; hi++ {
+			hh := t.placeRow(hi, cur)
+			t.finishRow(hi, cur, hh)
+			cur += hh + t.vs
+		}
+		c.markArtifacts(from)
+	}
 }
 
 // placeRow lays out the cells starting in row ri at y and returns the row
