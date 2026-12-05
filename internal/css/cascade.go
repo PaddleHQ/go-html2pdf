@@ -77,6 +77,27 @@ func (ix *ruleIndex) add(e *entry) {
 	}
 }
 
+// reindex files the entries again under the class and id keys of the
+// given mode, as rules added before a mode change were keyed for the other.
+func (ix *ruleIndex) reindex(quirks bool) {
+	if ix.quirks == quirks {
+		return
+	}
+	all := slices.Clone(ix.any)
+	for _, m := range [3]map[string][]*entry{ix.byID, ix.byClass, ix.byTag} {
+		for _, es := range m {
+			all = append(all, es...)
+		}
+	}
+	slices.SortFunc(all, func(a, b *entry) int { return cmp.Compare(a.id, b.id) })
+	ix.byID, ix.byClass, ix.byTag, ix.any = map[string][]*entry{}, map[string][]*entry{}, map[string][]*entry{}, nil
+	ix.quirks = quirks
+	for _, e := range all {
+		e.anc = 0
+		ix.add(e)
+	}
+}
+
 // compoundBits returns the filter bits (see keyBit) of the tag, id and
 // classes that a compound requires.
 func compoundBits(p *compound, quirks bool) uint64 {
@@ -155,7 +176,14 @@ func (ix *ruleIndex) appendClassMatches(out []*entry, class string, m *matchCtx,
 		start := off + strings.Index(class[off:], name)
 		off = start + len(name)
 		key := foldName(name, ix.quirks)
-		if ix.byClass[key] == nil || repeatedClass(tested, foldName(class[:start], ix.quirks), key) {
+		if ix.byClass[key] == nil {
+			continue
+		}
+		before := "" // folded only for a short list: a long one would cost K×len
+		if tested == nil {
+			before = foldName(class[:start], ix.quirks)
+		}
+		if repeatedClass(tested, before, key) {
 			continue
 		}
 		out = appendMatches(out, ix.byClass[key], m, n, anc)
@@ -245,11 +273,11 @@ func NewCascade() *Cascade {
 }
 
 // SetQuirks makes class and id selectors match ASCII case-insensitively,
-// as QtWebKit does in a quirks-mode document. Call it before Add.
+// as QtWebKit does in a quirks-mode document.
 func (c *Cascade) SetQuirks(quirks bool) {
 	c.quirks = quirks
 	for _, ix := range [3]*ruleIndex{c.main, c.before, c.after} {
-		ix.quirks = quirks
+		ix.reindex(quirks)
 	}
 	c.main.sets.quirks = quirks
 	c.reset()
