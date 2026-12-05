@@ -33,7 +33,7 @@ func TestMetaCharset(t *testing.T) {
 		assert.Equal(t, c.want, metaCharset([]byte(c.html)), c.name)
 	}
 	long := strings.Repeat("<p>text</p>", 20000) + `<meta charset=gbk>`
-	assert.Equal(t, "gbk", metaCharset([]byte(long)), "QtWebKit honours a <meta> anywhere")
+	assert.Equal(t, "gbk", metaCharset([]byte(long)), "QtWebKit honors a <meta> anywhere")
 }
 
 func TestDecodeText(t *testing.T) {
