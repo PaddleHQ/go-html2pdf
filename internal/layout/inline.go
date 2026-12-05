@@ -471,6 +471,10 @@ func (lb *lineBuilder) fitRunes(st *Style, f *font.Face, rs []rune, k wordKern) 
 	n, cw = 0, k.kern
 	for n < len(rs) {
 		end, w := n+1, cw+adv(n)
+		if end < len(rs) && isRegionalIndicator(rs[n]) && isRegionalIndicator(rs[end]) {
+			w += adv(end) // a flag
+			end++
+		}
 		for end < len(rs) && joins(rs[end-1], rs[end]) {
 			w += adv(end)
 			end++
@@ -486,10 +490,11 @@ func (lb *lineBuilder) fitRunes(st *Style, f *font.Face, rs []rune, k wordKern) 
 const zwj = '\u200d'
 
 // joins reports whether r continues the grapheme cluster of prev, so that
-// a line must not break between them: r is a combining mark (which
-// includes the variation selectors) or either is a zero-width joiner.
+// a line must not break between them: r extends any cluster, either is a
+// zero-width joiner, or both are part of one Hangul syllable. Pairs of
+// regional indicators are left to the caller, which knows their parity.
 func joins(prev, r rune) bool {
-	return prev == zwj || r == zwj || unicode.In(r, unicode.Mn, unicode.Me, unicode.Mc)
+	return prev == zwj || r == zwj || extends(r) || hangulJoins(prev, r)
 }
 
 // pairKern returns the kerning between prev and r in face f and the
