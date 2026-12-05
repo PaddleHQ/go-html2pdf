@@ -186,7 +186,6 @@ const (
 	tagCBDT = "CBDT"
 	tagCmap = "cmap"
 	tagCvt  = "cvt "
-	tagFpgm = "fpgm"
 	tagGlyf = "glyf"
 	tagHead = "head"
 	tagHhea = "hhea"
@@ -196,7 +195,6 @@ const (
 	tagName = "name"
 	tagOS2  = "OS/2"
 	tagPost = "post"
-	tagPrep = "prep"
 	tagSbix = "sbix"
 )
 
