@@ -1,6 +1,7 @@
 package css
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
@@ -135,15 +136,61 @@ func unitlessNumber(v string) bool {
 	return whole && t.kind == tkNumber && t.num != 0
 }
 
-// quirkyLonghands reports whether any value a shorthand expands to is
-// quirky (see quirkyLonghand).
-func quirkyLonghands(longs, vals []string) bool {
-	for i, l := range longs {
-		if quirkyLonghand(l, vals[i]) {
-			return true
+// quirksValue returns v as a quirks-mode parser reads it for the longhand
+// name, and whether only such a parser accepts it.
+func quirksValue(name, v string) (string, bool) {
+	if colorProps.Has(name) && !validColor(v) {
+		if hex, ok := hashlessColor(v); ok {
+			return hex, true
 		}
 	}
-	return false
+	return v, quirkyLonghand(name, v)
+}
+
+// hashlessColor reads v as QtWebKit's quirks-mode parser reads a color
+// without '#': three or six hex digits, or a number below 1000000 padded
+// to six digits.
+func hashlessColor(v string) (string, bool) {
+	t, whole := firstToken(v)
+	if !whole {
+		return "", false
+	}
+	h := t.raw
+	switch t.kind {
+	case tkNumber:
+		if t.num < 0 || t.num >= 1000000 {
+			return "", false
+		}
+		h = fmt.Sprintf("%06d", int(t.num+0.5))
+	case tkIdent, tkDimension:
+	default:
+		return "", false
+	}
+	if len(h) != 3 && len(h) != 6 || !allHex(h) {
+		return "", false
+	}
+	return "#" + h, true
+}
+
+func allHex(s string) bool {
+	for i := range len(s) {
+		if !ascii.IsHex(s[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// quirkyLonghands rewrites the values a shorthand expands to as a
+// quirks-mode parser reads them, and reports whether any is quirky.
+func quirkyLonghands(longs, vals []string) bool {
+	quirky := false
+	for i, l := range longs {
+		var q bool
+		vals[i], q = quirksValue(l, vals[i])
+		quirky = quirky || q
+	}
+	return quirky
 }
 
 // validLonghands reports whether every value a shorthand expands to is
