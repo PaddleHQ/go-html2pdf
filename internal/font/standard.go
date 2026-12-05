@@ -28,6 +28,23 @@ var standardFaces = func() map[string]*Face {
 // and ZapfDingbats are not provided.
 func Standard(name string) *Face { return standardFaces[name] }
 
+// standardFor returns the standard face of a family (stdHelvetica,
+// stdTimes or stdCourier) in the given style.
+func standardFor(family string, bold, italic bool) *Face {
+	suffix := [4]string{"", "-Bold", "-Oblique", "-BoldOblique"}
+	if family == stdTimes {
+		suffix = [4]string{"-Roman", "-Bold", "-Italic", "-BoldItalic"}
+	}
+	i := 0
+	if bold {
+		i |= 1
+	}
+	if italic {
+		i |= 2
+	}
+	return standardFaces[family+suffix[i]]
+}
+
 // cp1252 code points 0x80..0x9F; 0 marks an undefined code.
 var cp1252High = [32]rune{
 	0x20AC, 0, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0, 0x017D, 0,
