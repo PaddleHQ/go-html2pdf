@@ -123,7 +123,8 @@ func TestContextStopsLayout(t *testing.T) {
 	assert.LessOrEqual(t, time.Since(start), bound, "deadline of 50ms stopped the conversion late (bound is 4 x %v, the time to stop a canceled one)", baseline)
 }
 
-// A contained panic still closes the conversion's idle HTTP connections.
+// A contained panic still closes the idle HTTP connections of the
+// transports the conversion cloned (here for its proxy option).
 func TestPanicClosesConnections(t *testing.T) {
 	var open atomic.Int32
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -146,7 +147,7 @@ func TestPanicClosesConnections(t *testing.T) {
 				panic("boom")
 			}
 		}))
-		d.AddPage(srv.URL)
+		d.AddPage(srv.URL, Proxy("none"))
 		require.ErrorAs(t, d.Write(io.Discard), new(*PanicError), stage)
 		assert.Eventually(t, func() bool { return open.Load() == 0 }, 5*time.Second, 10*time.Millisecond,
 			"%s: a connection stayed open", stage)
