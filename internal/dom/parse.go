@@ -169,7 +169,7 @@ func (p *parser) markup() {
 	switch {
 	case strings.HasPrefix(rest, "<!--"):
 		p.markupComment(rest)
-	case strings.HasPrefix(rest, "<![CDATA["):
+	case strings.HasPrefix(rest, "<![CDATA[") && p.inForeign():
 		p.markupCDATA(rest)
 	case rest[1] == '!' || rest[1] == '?':
 		// Doctype, processing instruction or bogus comment: dropped.
@@ -224,7 +224,8 @@ func commentEnd(body string) (e, n int) {
 	}
 }
 
-// markupCDATA consumes the CDATA section that starts rest as text.
+// markupCDATA consumes the CDATA section that starts rest as text. Outside
+// SVG and MathML, HTML reads "<![CDATA[" as a bogus comment instead.
 func (p *parser) markupCDATA(rest string) {
 	body := rest[9:]
 	if e := strings.Index(body, "]]>"); e >= 0 {
