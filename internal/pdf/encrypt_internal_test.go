@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"crypto/sha512"
 	"encoding/hex"
+	"fmt"
 	"math/big"
 	"strings"
 	"testing"
@@ -54,20 +55,24 @@ func secureDoc(t testing.TB) *Document {
 type secureCase struct {
 	name         string
 	enc          Encryption
+	compact      bool
 	uncompressed bool
 }
 
 func TestEncryptionRoundTrip(t *testing.T) {
 	cases := []secureCase{
 		{name: "aes256", enc: Encryption{UserPassword: "user pässwörd ✓", OwnerPassword: "owner", Permissions: PermPrint | PermAccessibility}},
+		{name: "aes256-compact", enc: Encryption{UserPassword: "u", OwnerPassword: "o", Permissions: PermAll}, compact: true},
 		{name: "aes256-uncompressed", enc: Encryption{UserPassword: "u", OwnerPassword: "o"}, uncompressed: true},
 		{name: "aes128", enc: Encryption{UserPassword: "user €", OwnerPassword: "owner", Permissions: PermCopy | PermPrintHighQuality | PermPrint, AES128: true}},
+		{name: "aes128-compact", enc: Encryption{UserPassword: "u", OwnerPassword: "o", Permissions: PermModify | PermAssemble, AES128: true}, compact: true},
 		{name: "aes128-uncompressed", enc: Encryption{UserPassword: "u", OwnerPassword: "o", Permissions: PermAnnotate | PermFillForms, AES128: true}, uncompressed: true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			d := secureDoc(t)
 			require.NoError(t, d.SetEncryption(&c.enc))
+			d.SetObjectStreams(c.compact)
 			d.SetCompression(!c.uncompressed)
 			data := render(t, d)
 			content := make([][]byte, 0, len(d.pages))
@@ -101,6 +106,7 @@ func checkSecure(t *testing.T, data []byte, c secureCase, content [][]byte) {
 	assert.True(t, owner.owner, "the owner password is the owner")
 	assert.False(t, user.owner, "the user password is not the owner")
 	assert.Equal(t, owner.key, user.key, "the owner and user passwords give different file keys")
+	assert.Equal(t, c.compact, user.xrefStm, "xref stream")
 	assert.Equal(t, 0xFFFFF0C0|c.enc.Permissions, user.permissions(), "/P")
 	id, ok := user.trailer["ID"].([]any)
 	assert.True(t, ok && len(id) == 2 && len(id[0].(rString)) == 16, "trailer /ID: %v", user.trailer["ID"])
@@ -113,14 +119,22 @@ func checkSecure(t *testing.T, data []byte, c secureCase, content [][]byte) {
 func checkSecureContent(t *testing.T, r *reader, c secureCase, content [][]byte) {
 	t.Helper()
 	// Every object decrypts: unencrypted strings or streams fail.
+	inStm := 0
 	for _, n := range r.numbers() {
 		o, err := r.object(n)
 		require.NoError(t, err, "object %d", n)
-		if _, ok := o.val.(*rStream); ok && n != r.encID {
+		if o.inObjStm {
+			inStm++
+		}
+		if s, ok := o.val.(*rStream); ok && n != r.encID {
+			if s.dict["Type"] == rName("XRef") {
+				continue
+			}
 			_, err := r.streamData(n)
 			assert.NoError(t, err, "stream %d", n)
 		}
 	}
+	assert.Equal(t, c.compact, inStm > 0, "%d objects in object streams", inStm)
 
 	info := r.dict(r.trailer["Info"])
 	assert.Equal(t, secretTitle, textOf(info["Title"]), "Info title")
@@ -287,7 +301,7 @@ func TestObjBufEncryptsForItsObject(t *testing.T) {
 	enc := newEncryptor(d.encryption)
 	w := &pdfWriter{enc: enc}
 	secret := []byte("secret")
-	tok := (&objBuf{w: w, id: 5}).str(secret)
+	tok := (&objBuf{w: w, id: 5, enc: true}).str(secret)
 	raw, err := hex.DecodeString(strings.Trim(tok, "<>"))
 	require.NoError(t, err, "string token %q", tok)
 
@@ -398,5 +412,185 @@ func TestHash2BMatchesSpecReading(t *testing.T) {
 		{bytes.Repeat([]byte("x"), 127), []byte("ZZZZZZZZ"), udata},
 	} {
 		assert.Equal(t, refHash2B(c.pw, c.salt, c.udata), hash2B(c.pw, c.salt, c.udata), "pw %q", c.pw)
+	}
+}
+
+func TestObjectStreams(t *testing.T) {
+	build := func(compact bool) (*Document, []byte) {
+		d := showcase(t, true)
+		d.SetObjectStreams(compact)
+		return d, render(t, d)
+	}
+	_, classic := build(false)
+	d, compact := build(true)
+	_, again := build(true)
+	assert.True(t, bytes.Equal(compact, again), "compact output is not reproducible")
+	assert.True(t, bytes.HasPrefix(compact, []byte("%PDF-1.5\n%")), "header %q", compact[:9])
+	assert.False(t, bytes.Contains(compact, []byte("\nxref\n")) || bytes.Contains(compact, []byte("trailer")), "compact output has a classic xref table")
+	assert.Less(t, len(compact), len(classic), "compact %d bytes, classic %d", len(compact), len(classic))
+	t.Logf("showcase: classic %d bytes, compact %d bytes", len(classic), len(compact))
+
+	rc, err := openPDF(classic, "")
+	require.NoError(t, err)
+	r, err := openPDF(compact, "")
+	require.NoError(t, err)
+	assert.True(t, r.xrefStm, "xref kind of the compact file")
+	assert.False(t, rc.xrefStm, "xref kind of the classic file")
+	plain, packed := 0, 0
+	for _, n := range r.numbers() {
+		o, err := r.object(n)
+		require.NoError(t, err)
+		_, isStream := o.val.(*rStream)
+		switch {
+		case o.inObjStm:
+			packed++
+			assert.False(t, isStream, "stream %d inside an object stream", n)
+		case isStream:
+			plain++
+		default:
+			assert.Failf(t, "non-stream object outside object streams", "object %d", n)
+		}
+	}
+	assert.NotZero(t, packed, "packed objects")
+	assert.NotZero(t, plain, "streams")
+	// Both files hold the same document.
+	ci, cc := r.dict(r.trailer["Info"]), rc.dict(rc.trailer["Info"])
+	assert.Equal(t, textOf(cc["Title"]), textOf(ci["Title"]), "Info title differs")
+	assert.Equal(t, "Zoë — tester", textOf(ci["Author"]), "Info author")
+	pagesOf := func(r *reader) []any { return r.resolve(r.dict(r.dict(r.trailer["Root"])["Pages"])["Kids"]).([]any) }
+	cp, pp := pagesOf(r), pagesOf(rc)
+	require.Len(t, cp, len(d.pages), "pages")
+	require.Len(t, pp, len(d.pages), "pages")
+	for i := range cp {
+		a, err1 := r.streamData(int(r.dict(cp[i])["Contents"].(rRef)))
+		b, err2 := rc.streamData(int(rc.dict(pp[i])["Contents"].(rRef)))
+		assert.NoError(t, err1, "page %d content", i)
+		assert.NoError(t, err2, "page %d content", i)
+		assert.Equal(t, b, a, "page %d content differs", i)
+	}
+
+	// Without compression, object streams are not used.
+	d = showcase(t, false)
+	d.SetObjectStreams(true)
+	out := render(t, d)
+	assert.True(t, bytes.HasPrefix(out, []byte("%PDF-1.4\n")) && bytes.Contains(out, []byte("\nxref\n")), "uncompressed output should be a classic PDF 1.4")
+	parsePDF(t, out)
+}
+
+func TestObjectStreamsManyObjects(t *testing.T) {
+	// More objects than fit one object stream, and offsets beyond 16 bits.
+	d := New()
+	for i := range 250 {
+		p := d.AddPage(100, 100)
+		p.LinkURI(0, 0, 10, 10, fmt.Sprintf("https://example.com/%d", i))
+		d.AddOutline(nil, fmt.Sprintf("Page %d", i), i, 0)
+	}
+	d.SetObjectStreams(true)
+	data := render(t, d)
+	r, err := openPDF(data, "")
+	require.NoError(t, err)
+	stms := map[int64]bool{}
+	for _, n := range r.numbers() {
+		if e := r.xref[n]; e[0] == 2 {
+			stms[e[1]] = true
+		}
+		_, err := r.object(n)
+		require.NoError(t, err)
+	}
+	assert.GreaterOrEqual(t, len(stms), 7, "object streams for ~750 objects")
+	cat := r.dict(r.trailer["Root"])
+	item := r.dict(r.dict(cat["Outlines"])["Last"])
+	assert.Equal(t, "Page 249", textOf(item["Title"]), "last outline")
+}
+
+func TestObjectStreamsPDFA(t *testing.T) {
+	face := sansFace(400, false)
+	if face == nil {
+		t.Skip("no embeddable system font")
+	}
+	d := New()
+	require.NoError(t, d.SetPDFA(2))
+	d.SetObjectStreams(true)
+	d.Info = Info{Title: "A", Producer: "p", Created: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)}
+	d.AddPage(100, 100).DrawText(face, 12, 10, 20, "PDF/A compact", 0, 0)
+	data := render(t, d)
+	assert.True(t, bytes.HasPrefix(data, []byte("%PDF-1.7\n")), "header %q", data[:9])
+	r, err := openPDF(data, "")
+	require.NoError(t, err)
+	cat := r.dict(r.trailer["Root"])
+	oi := r.resolve(cat["OutputIntents"]).([]any)[0].(rDict)
+	assert.Equal(t, "sRGB IEC61966-2.1", textOf(oi["OutputConditionIdentifier"]), "output intent")
+	xmp, err := r.streamData(int(cat["Metadata"].(rRef)))
+	assert.NoError(t, err, "XMP")
+	assert.True(t, bytes.Contains(xmp, []byte("<pdfaid:part>2</pdfaid:part>")), "XMP %q", xmp)
+}
+
+func TestObjectStreamsEncryptedReproducibleStructure(t *testing.T) {
+	// The encryption dictionary is never inside an object stream.
+	d := secureDoc(t)
+	d.SetObjectStreams(true)
+	require.NoError(t, d.SetEncryption(&Encryption{UserPassword: "u"}))
+	r, err := openPDF(render(t, d), "u")
+	require.NoError(t, err)
+	e := r.xref[r.encID]
+	assert.Equal(t, int64(1), e[0], "encryption dictionary xref type")
+	assert.Equal(t, int64(1), r.xref[catalogObj][0], "the catalog must be a top-level object in encrypted output")
+	assert.Equal(t, int64(2), r.xref[pagesObj][0], "the page tree root stays in an object stream")
+	for _, n := range r.numbers() {
+		_, err := r.object(n)
+		require.NoError(t, err, "object %d", n)
+	}
+}
+
+func TestOutputFeatureCombinations(t *testing.T) {
+	aes128 := &Encryption{UserPassword: "u", AES128: true}
+	aes256 := &Encryption{UserPassword: "u"}
+	for _, c := range []struct {
+		name    string
+		compact bool
+		enc     *Encryption
+		pdfa    int
+		version string
+	}{
+		{"plain", false, nil, 0, "1.4"},
+		{"compact", true, nil, 0, "1.5"},
+		{"aes128", false, aes128, 0, "1.6"},
+		{"aes128-compact", true, aes128, 0, "1.6"},
+		{"aes256", false, aes256, 0, "1.7"},
+		{"aes256-compact", true, aes256, 0, "1.7"},
+		{"pdfa", false, nil, 2, "1.7"},
+		{"pdfa-compact", true, nil, 2, "1.7"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := New()
+			d.Info = Info{Title: "Combination", Lang: "en"}
+			if c.pdfa > 0 {
+				require.NoError(t, d.SetPDFA(c.pdfa))
+			}
+			require.NoError(t, d.SetEncryption(c.enc))
+			d.SetObjectStreams(c.compact)
+			d.AddPage(100, 100).LinkURI(0, 0, 10, 10, "https://example.com/x")
+			d.AddOutline(nil, "Outline", 0, 0)
+			data := render(t, d)
+			assert.True(t, bytes.HasPrefix(data, []byte("%PDF-"+c.version+"\n")), "header %q, want %s", data[:9], c.version)
+
+			password := ""
+			if c.enc != nil {
+				password = c.enc.UserPassword
+			}
+			r, err := openPDF(data, password)
+			require.NoError(t, err)
+			assert.Equal(t, c.compact, r.xrefStm, "xref stream")
+			for _, n := range r.numbers() {
+				_, err := r.object(n)
+				require.NoError(t, err, "object %d", n)
+			}
+			wantType := int64(1)
+			if c.compact && c.enc == nil {
+				wantType = 2
+			}
+			assert.Equal(t, wantType, r.xref[catalogObj][0], "catalog xref type")
+			assert.Equal(t, "Combination", textOf(r.dict(r.trailer["Info"])["Title"]), "Info title")
+		})
 	}
 }
