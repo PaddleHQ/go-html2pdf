@@ -141,3 +141,15 @@ func TestLineHeightNumbersAreBounded(t *testing.T) {
 		assert.Equal(t, want, got, "line-height: %s", v)
 	}
 }
+
+// opacity: inherit takes the parent's own opacity, which then multiplies
+// with the parent's effective one, as nested opacity groups do.
+func TestOpacityInherit(t *testing.T) {
+	c := &ctx{cfg: Config{Width: 800}, remSize: 16}
+	root := c.computeStyle(nil, nil)
+	parent := c.computeStyle(cascaded(map[string]string{"opacity": "0.5"}), root)
+	assert.InDelta(t, 0.5, parent.Alpha, 1e-9)
+	assert.InDelta(t, 0.25, c.computeStyle(cascaded(map[string]string{"opacity": "inherit"}), parent).Alpha, 1e-9)
+	assert.InDelta(t, 0.5, c.computeStyle(cascaded(map[string]string{"opacity": "initial"}), parent).Alpha, 1e-9)
+	assert.InDelta(t, 0.5, c.computeStyle(nil, parent).Alpha, 1e-9, "not inherited")
+}
