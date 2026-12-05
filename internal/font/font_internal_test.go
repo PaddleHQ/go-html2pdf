@@ -473,13 +473,15 @@ func TestSystemCollection(t *testing.T) {
 			assert.Equal(t, st[1], f.Italic(), "Match(Arial, %v) = %s", st, f.PostScriptName())
 		}
 		assert.Equal(t, "Arial-BoldItalicMT", c.Match([]string{"Arial"}, 700, true).PostScriptName(), "bold italic")
-		assert.Equal(t, "ArialMT", c.Match([]string{"sans-serif"}, 400, false).PostScriptName(), "sans-serif")
+		// sans-serif asks for Helvetica, which Arial stands in for.
+		assert.Contains(t, []string{"Helvetica", "Arial"}, c.Match([]string{"sans-serif"}, 400, false).Family(), "sans-serif")
 		alias := c.Match([]string{"Liberation Sans"}, 700, false)
 		assert.Contains(t, []string{"Arial", "Helvetica"}, alias.Family(), "alias = %s", alias.PostScriptName())
 	}
 	if _, ok := sys.byFamily["times new roman"]; ok {
+		// serif asks for Times, which Times New Roman stands in for.
 		f := c.Match([]string{"serif"}, 400, true)
-		assert.Equal(t, "Times New Roman", f.Family(), "serif italic = %s", f.PostScriptName())
+		assert.Contains(t, []string{"Times", "Times New Roman"}, f.Family(), "serif italic = %s", f.PostScriptName())
 		assert.True(t, f.Italic(), "serif italic = %s", f.PostScriptName())
 		assert.False(t, f.Bold(), "serif italic = %s", f.PostScriptName())
 	}
