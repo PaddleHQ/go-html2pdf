@@ -16,23 +16,25 @@ details:not([open]) > :not(summary) { display: none }
 
 body { margin: 8px }
 
-h1 { font-size: 2em; margin: 0.67em 0; font-weight: bold }
-h2 { font-size: 1.5em; margin: 0.83em 0; font-weight: bold }
-h3 { font-size: 1.17em; margin: 1em 0; font-weight: bold }
-h4 { font-size: 1em; margin: 1.33em 0; font-weight: bold }
-h5 { font-size: 0.83em; margin: 1.67em 0; font-weight: bold }
-h6 { font-size: 0.67em; margin: 2.33em 0; font-weight: bold }
+h1 { font-size: 2em; margin: 0.67__qem 0 0.67em; font-weight: bold }
+h2 { font-size: 1.5em; margin: 0.83__qem 0 0.83em; font-weight: bold }
+h3 { font-size: 1.17em; margin: 1__qem 0 1em; font-weight: bold }
+h4 { font-size: 1em; margin: 1.33__qem 0 1.33em; font-weight: bold }
+h5 { font-size: 0.83em; margin: 1.67__qem 0 1.67em; font-weight: bold }
+h6 { font-size: 0.67em; margin: 2.33__qem 0 2.33em; font-weight: bold }
 
-p, dl { margin: 1em 0 }
-blockquote, figure { margin: 1em 40px }
+p { margin: 1__qem 0 }
+dl { margin: 1__qem 0 1em }
+blockquote { margin: 1__qem 40px 1em }
+figure { margin: 1em 40px }
 address { font-style: italic }
 center { text-align: -webkit-center }
 hr { margin: 0.5em auto; border: 1px solid gray; color: gray }
 
-pre, listing, xmp, plaintext { font-family: monospace; white-space: pre; margin: 1em 0 }
+pre, listing, xmp, plaintext { font-family: monospace; white-space: pre; margin: 1__qem 0 }
 
-ul, menu, dir { list-style-type: disc; margin: 1em 0; padding-left: 40px }
-ol { list-style-type: decimal; margin: 1em 0; padding-left: 40px }
+ul, menu, dir { list-style-type: disc; margin: 1__qem 0 1em; padding-left: 40px }
+ol { list-style-type: decimal; margin: 1__qem 0 1em; padding-left: 40px }
 li { display: list-item }
 ul ul, ul ol, ul menu, ul dir, ol ul, ol ol, ol menu, ol dir, menu ul, menu ol, menu menu,
 menu dir, dir ul, dir ol, dir menu, dir dir { margin-top: 0; margin-bottom: 0 }
