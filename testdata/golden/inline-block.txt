@@ -19,10 +19,10 @@ page 1
   text x=0 y=224 w=79.37 h=20 base=239 size=14 color=#000000 font=Helvetica "Text with an "
   rect x=79.37 y=223 w=40 h=16 color=#cc0000
   text x=119.37 y=224 w=115.95 h=20 base=239 size=14 color=#000000 font=Helvetica " inline block and a "
-  rect x=235.31 y=222 w=54.47 h=24 color=#f0f0f0 border[t:1 solid #757575 r:1 solid #757575 b:1 solid #757575 l:1 solid #757575] radius[2 2 2 2]
+  rect x=235.31 y=222 w=55 h=24 color=#f0f0f0 border[t:1 solid #757575 r:1 solid #757575 b:1 solid #757575 l:1 solid #757575] radius[2 2 2 2]
   text x=242.31 y=224 w=40.47 h=20 base=239 size=14 color=#000000 font=Helvetica "Button"
-  text x=289.79 y=224 w=44.35 h=20 base=239 size=14 color=#000000 font=Helvetica " inside."
+  text x=290.31 y=224 w=44.35 h=20 base=239 size=14 color=#000000 font=Helvetica " inside."
   rect x=0 y=260 w=210 h=20 color=#eeffee
   text x=0 y=260 w=182.07 h=20 base=275 size=14 color=#000000 font=Helvetica "Percentage width inline-block"
-  rect x=210 y=260 w=70.03 h=20 color=#ffeeee
+  rect x=210 y=260 w=71 h=20 color=#ffeeee
   text x=210 y=260 w=70.03 h=20 base=275 size=14 color=#000000 font=Helvetica "Shrink to fit"
