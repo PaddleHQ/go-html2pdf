@@ -36,6 +36,17 @@ type ctx struct {
 	styles  map[styleKey]cachedStyle // see (*ctx).style
 	envs    map[envKey]*varEnv       // interned custom property environments
 	strict  bool                     // a standards-mode document; see lenCtx
+	// bodyColor is the body's color once its style is computed: QtWebKit's
+	// -webkit-text, the document text color.
+	bodyColor *Color
+}
+
+// textColor is the color -webkit-text stands for: the body's, else black.
+func (c *ctx) textColor() Color {
+	if c.bodyColor != nil {
+		return *c.bodyColor
+	}
+	return Color{A: 1}
 }
 
 // Layout builds and lays out the box tree of a parsed document.

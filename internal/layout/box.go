@@ -112,6 +112,10 @@ func (c *ctx) build(n *dom.Node, ps *Style, env buildEnv) *Box {
 func (c *ctx) buildElement(n *dom.Node, ps *Style, env buildEnv) *Box {
 	decl := c.cfg.Cascade.Compute(n)
 	st, vars := c.styleEnv(decl, ps, env.vars)
+	if n.Tag == elemBody {
+		col := st.Color
+		c.bodyColor = &col
+	}
 	if st.Display == displayNone {
 		return nil
 	}

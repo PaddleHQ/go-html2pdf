@@ -518,6 +518,8 @@ func (sc *styleComputer) colors() {
 	if v, ok := sc.val("color"); ok {
 		if col, ok := css.ParseColor(v); ok {
 			s.Color = col
+		} else if v == "-webkit-text" {
+			s.Color = sc.c.textColor()
 		}
 	}
 	if v, ok := sc.val("background-color"); ok {
