@@ -1,39 +1,39 @@
-# page 595.28pt x 841.89pt, margins top=28.35 right=28.35 bottom=28.35 left=28.35, 5 pages
+# page 595pt x 842pt, margins top=28.35 right=28.35 bottom=28.35 left=28.35, 5 pages
 # outline level=1 page=2 "Alpha"
 # outline level=2 page=2 "Alpha one"
 # outline level=1 page=3 "Beta"
 # outline level=1 page=4 "Gamma"
-object 0 kind=1 scale=0.6 viewport=897.64px pageheight=1308.66px pages=1 first=0
+object 0 kind=1 scale=0.6 viewport=897.18px pageheight=1308.85px pages=1 first=0
 page 1 (object page 1)
-  text x=407.06 y=0 w=83.52 h=36.77 base=29.18 size=32 color=#000000 font=Times-Bold "Cover"
-object 1 kind=2 scale=0.6 viewport=897.64px pageheight=1308.66px pages=1 first=1
+  text x=406.83 y=0 w=83.52 h=37 base=29.5 size=32 color=#000000 font=Times-Bold "Cover"
+object 1 kind=2 scale=0.6 viewport=897.18px pageheight=1308.85px pages=1 first=1
 page 2 (object page 1)
-  text x=405.49 y=0 w=86.66 h=23 base=18.43 size=20 color=#000000 font=Helvetica-Bold "Contents"
-  rect x=8 y=36.4 w=881.64 h=24 border[b:1 dashed #c8c8c8]
-  text x=878.52 y=36.4 w=11.12 h=23 base=54.83 size=20 color=#000000 font=Helvetica "3"
-  text x=8 y=36.4 w=51.14 h=23 base=54.83 size=20 color=#000000 font=Helvetica "Alpha"
-  link x=8 y=36.4 w=51.14 h=23 url="#__toc_0"
-  rect x=24 y=60.4 w=865.64 h=19.4 border[b:1 dashed #c8c8c8]
-  text x=880.74 y=60.4 w=8.9 h=18.4 base=75.14 size=16 color=#000000 font=Helvetica "3"
-  text x=24 y=60.4 w=72.05 h=18.4 base=75.14 size=16 color=#000000 font=Helvetica "Alpha one"
-  link x=24 y=60.4 w=72.05 h=18.4 url="#__toc_1"
-  rect x=8 y=79.8 w=881.64 h=24 border[b:1 dashed #c8c8c8]
-  text x=878.52 y=79.8 w=11.12 h=23 base=98.23 size=20 color=#000000 font=Helvetica "4"
-  text x=8 y=79.8 w=41.14 h=23 base=98.23 size=20 color=#000000 font=Helvetica "Beta"
-  link x=8 y=79.8 w=41.14 h=23 url="#__toc_2"
-  rect x=8 y=103.8 w=881.64 h=24 border[b:1 dashed #c8c8c8]
-  text x=878.52 y=103.8 w=11.12 h=23 base=122.23 size=20 color=#000000 font=Helvetica "5"
-  text x=8 y=103.8 w=71.12 h=23 base=122.23 size=20 color=#000000 font=Helvetica "Gamma"
-  link x=8 y=103.8 w=71.12 h=23 url="#__toc_3"
-object 2 kind=0 scale=0.6 viewport=897.64px pageheight=1308.66px pages=3 first=2
+  text x=405.26 y=0 w=86.66 h=25 base=19.5 size=20 color=#000000 font=Helvetica-Bold "Contents"
+  rect x=8 y=38.4 w=881.18 h=26 border[b:1 dashed #c8c8c8]
+  text x=878.06 y=38.4 w=11.12 h=25 base=57.9 size=20 color=#000000 font=Helvetica "3"
+  text x=8 y=38.4 w=51.14 h=25 base=57.9 size=20 color=#000000 font=Helvetica "Alpha"
+  link x=8 y=38.4 w=51.14 h=25 url="#__toc_0"
+  rect x=24 y=64.4 w=865.18 h=21 border[b:1 dashed #c8c8c8]
+  text x=880.28 y=64.4 w=8.9 h=20 base=79.9 size=16 color=#000000 font=Helvetica "3"
+  text x=24 y=64.4 w=72.05 h=20 base=79.9 size=16 color=#000000 font=Helvetica "Alpha one"
+  link x=24 y=64.4 w=72.05 h=20 url="#__toc_1"
+  rect x=8 y=85.4 w=881.18 h=26 border[b:1 dashed #c8c8c8]
+  text x=878.06 y=85.4 w=11.12 h=25 base=104.9 size=20 color=#000000 font=Helvetica "4"
+  text x=8 y=85.4 w=41.14 h=25 base=104.9 size=20 color=#000000 font=Helvetica "Beta"
+  link x=8 y=85.4 w=41.14 h=25 url="#__toc_2"
+  rect x=8 y=111.4 w=881.18 h=26 border[b:1 dashed #c8c8c8]
+  text x=878.06 y=111.4 w=11.12 h=25 base=130.9 size=20 color=#000000 font=Helvetica "5"
+  text x=8 y=111.4 w=71.12 h=25 base=130.9 size=20 color=#000000 font=Helvetica "Gamma"
+  link x=8 y=111.4 w=71.12 h=25 url="#__toc_3"
+object 2 kind=0 scale=0.6 viewport=897.18px pageheight=1308.85px pages=3 first=2
 page 3 (object page 1)
-  text x=8 y=0 w=83.58 h=36.77 base=29.18 size=32 color=#000000 font=Times-Bold "Alpha"
-  text x=8 y=58.21 w=82.67 h=18.38 base=72.8 size=16 color=#000000 font=Times-Roman "First section."
-  text x=8 y=96.51 w=104.69 h=27.58 base=118.4 size=24 color=#000000 font=Times-Bold "Alpha one"
-  text x=8 y=144.01 w=43.1 h=18.38 base=158.6 size=16 color=#000000 font=Times-Roman "Detail."
+  text x=8 y=0 w=83.58 h=37 base=29.5 size=32 color=#000000 font=Times-Bold "Alpha"
+  text x=8 y=58.44 w=82.67 h=20 base=73.94 size=16 color=#000000 font=Times-Roman "First section."
+  text x=8 y=98.36 w=104.69 h=29 base=120.86 size=24 color=#000000 font=Times-Bold "Alpha one"
+  text x=8 y=147.28 w=43.1 h=20 base=162.78 size=16 color=#000000 font=Times-Roman "Detail."
 page 4 (object page 2)
-  text x=8 y=1308.66 w=62.21 h=36.77 base=1337.85 size=32 color=#000000 font=Times-Bold "Beta"
-  text x=8 y=1366.87 w=100.43 h=18.38 base=1381.46 size=16 color=#000000 font=Times-Roman "Second section."
+  text x=8 y=1308.85 w=62.21 h=37 base=1338.35 size=32 color=#000000 font=Times-Bold "Beta"
+  text x=8 y=1367.29 w=100.43 h=20 base=1382.79 size=16 color=#000000 font=Times-Roman "Second section."
 page 5 (object page 3)
-  text x=8 y=2617.32 w=110.21 h=36.77 base=2646.51 size=32 color=#000000 font=Times-Bold "Gamma"
-  text x=8 y=2675.53 w=88.88 h=18.38 base=2690.12 size=16 color=#000000 font=Times-Roman "Third section."
+  text x=8 y=2617.69 w=110.21 h=37 base=2647.19 size=32 color=#000000 font=Times-Bold "Gamma"
+  text x=8 y=2676.13 w=88.88 h=20 base=2691.63 size=16 color=#000000 font=Times-Roman "Third section."
