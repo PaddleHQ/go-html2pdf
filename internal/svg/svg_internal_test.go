@@ -227,7 +227,7 @@ func TestInheritanceAndPainting(t *testing.T) {
   </g>
   <rect width="5" height="5" stroke="blue" stroke-width="0"/>
   <rect width="5" height="5" fill="none"/>
-  <rect width="5" height="5" fill="#ff000000"/>
+  <rect width="5" height="5" fill="rgba(255,0,0,0)"/>
   <rect width="5" height="5" visibility="hidden"/>
   <g visibility="hidden"><rect width="5" height="5" visibility="visible"/></g>
   <rect width="5" height="5" display="none"/>
