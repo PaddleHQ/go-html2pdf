@@ -300,3 +300,28 @@ func TestLineHeightNormalRoundsMetrics(t *testing.T) {
 	a, b := find(t, r, "aaaa"), find(t, r, "bbbb")
 	assert.InDelta(t, want, b.Y-a.Y, 0.01, "line pitch")
 }
+
+// QtWebKit's line metrics are whole pixels: a numeric line-height
+// multiplies the rounded font size and truncates, and the half-leading
+// above the text is truncated.
+func TestLineMetricsAreWholePixels(t *testing.T) {
+	c := &ctx{cfg: Config{Width: 800, Fonts: font.NewEmptyCollection()}, remSize: 16, faces: map[faceKey]*font.Selection{}}
+	root := c.computeStyle(nil, nil)
+	for _, tc := range []struct {
+		size, lineHeight string
+		asc, desc, lh    float64
+	}{
+		{"10px", "20px", 13, 7, 20},  // ascent 10, descent 3: 3.5 above truncates
+		{"10px", "21px", 14, 7, 21},  // 4 above and below
+		{"11px", "1.15", 10, 2, 12},  // 12.65 truncates; -1 above
+		{"13.5px", "1.5", 15, 6, 21}, // 14 × 1.5
+	} {
+		st := c.computeStyle(cascaded(map[string]string{
+			"font-family": "Helvetica", "font-size": tc.size, "line-height": tc.lineHeight,
+		}), root)
+		asc, desc, lh := c.metrics(st)
+		assert.InDelta(t, tc.lh, lh, 0.001, "%s/%s line height", tc.size, tc.lineHeight)
+		assert.InDelta(t, tc.asc, asc, 0.001, "%s/%s ascent", tc.size, tc.lineHeight)
+		assert.InDelta(t, tc.desc, desc, 0.001, "%s/%s descent", tc.size, tc.lineHeight)
+	}
+}
