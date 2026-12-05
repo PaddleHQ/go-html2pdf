@@ -1335,6 +1335,15 @@ func (m *textMeasure) collapsed(ln string, cur float64) float64 {
 	return w
 }
 
+// kernAfter returns the kerning between prev, drawn with prevF, and r,
+// drawn with f, if the measure kerns and both come from the same font.
+func (m *textMeasure) kernAfter(prevF, f *font.Face, prev, r rune) float64 {
+	if !m.kern || f.IsStandard() || f != prevF {
+		return 0
+	}
+	return f.Kern(f.GlyphID(prev), f.GlyphID(r)) * m.st.FontSize / 1000
+}
+
 // word returns the min-content width of a word: its widest piece between
 // the break opportunities addText takes.
 func (m *textMeasure) word(word string) float64 {
@@ -1358,8 +1367,8 @@ func (m *textMeasure) word(word string) float64 {
 		rf := m.c.faceFor(m.sel, r)
 		adv := rf.Advance(r) * st.FontSize / 1000
 		a := adv + st.LetterSp
-		if m.kern && !rf.IsStandard() && seg > 0 && rf == prevF {
-			a += rf.Kern(rf.GlyphID(prevR), rf.GlyphID(r)) * st.FontSize / 1000
+		if seg > 0 {
+			a += m.kernAfter(prevF, rf, prevR, r)
 		}
 		seg += a
 		segH += pixelRound(adv) + st.LetterSp
