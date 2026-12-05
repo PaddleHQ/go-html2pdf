@@ -63,7 +63,7 @@ func knownLabel(label string) bool {
 // standard's prescan: comments and other markup are skipped whole, so a
 // <meta> inside a comment or an attribute value does not count, and names
 // are compared in ASCII case only. Unlike the standard, it reads the whole
-// document, as QtWebKit honours a <meta> anywhere, even in the body.
+// document, as QtWebKit honors a <meta> anywhere, even in the body.
 func metaCharset(data []byte) string {
 	head := data
 	for i := 0; i < len(head); {
