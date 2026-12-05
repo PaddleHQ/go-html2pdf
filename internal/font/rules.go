@@ -2,6 +2,7 @@ package font
 
 import (
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -686,8 +687,10 @@ func (s *runeSet) add(r rune) bool {
 // family list would load, or nil if r is drawn by a loaded face first.
 func (c *Collection) pendingRule(names []string, weight int, italic bool, r rune) *ruleFace {
 	if r != ' ' {
-		_, e := c.find(names, weight, italic, r, true)
-		return e
+		if f, e := c.find(names, weight, italic, r, true); f != nil || e != nil {
+			return e
+		}
+		return c.pendingFallbackRule(r, weight, italic)
 	}
 	for _, name := range names {
 		for _, k := range c.candidates(name, weight, italic) {
@@ -701,6 +704,24 @@ func (c *Collection) pendingRule(names []string, weight int, italic bool, r rune
 				continue
 			}
 			return k.rule
+		}
+	}
+	return nil
+}
+
+// pendingFallbackRule is pendingRule for a character the family list lacks:
+// the rule face of any family that findFallback would load for it.
+func (c *Collection) pendingFallbackRule(r rune, weight int, italic bool) *ruleFace {
+	c.mu.RLock()
+	addedFamilies := slices.Clone(c.added.families)
+	ruleFamilies := slices.Clone(c.ruleFamilies)
+	c.mu.RUnlock()
+	if c.addedFallback(addedFamilies, r, weight, italic) != nil {
+		return nil
+	}
+	for _, fam := range ruleFamilies {
+		if f, e := findIn(c.candidates(fam, weight, italic), r, true); f != nil || e != nil {
+			return e
 		}
 	}
 	return nil
