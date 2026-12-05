@@ -279,9 +279,9 @@ func fontWeightValue(s string) (int, bool) {
 	switch s {
 	case kwNormal:
 		return 400, true
-	case "bold", "bolder": // bolder is not valid here but is accepted as bold
+	case weightBold, weightBolder: // bolder is not valid here but is accepted as bold
 		return 700, true
-	case "lighter":
+	case weightLighter:
 		return 400, true
 	}
 	if t, whole := firstToken(s); whole && t.kind == tkNumber && t.num >= 1 && t.num <= 1000 {
@@ -352,6 +352,13 @@ func unicodeRangeBound(s string, wild bool) (lo, hi rune, ok bool) {
 
 // fontSources returns the usable url() sources of a src descriptor, or
 // local when a local() comes before any of them.
+// The font-weight keywords.
+const (
+	weightBold    = "bold"
+	weightBolder  = "bolder"
+	weightLighter = "lighter"
+)
+
 func (p *parser) fontSources(v string) (out []string, local bool) {
 	for _, part := range splitTop(v, ',') {
 		u, end, ok := urlAt(part, 0)
