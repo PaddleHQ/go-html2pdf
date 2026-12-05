@@ -297,6 +297,50 @@ func TestCSSString(t *testing.T) {
 	assert.Equal(t, "�", cssString(`"\0"`, attr), "NUL escape")
 }
 
+func TestInlineSVGGetsAncestorCustomProperties(t *testing.T) {
+	doc := dom.Parse(`<html style="--a:1;--b:2"><body style="--b:3"><p style="--c:4"><svg></svg></p></body></html>`)
+	cas := css.NewCascade()
+	cas.Add(css.DefaultUA(), css.OriginUA)
+	var inherited map[string]string
+	Layout(doc, Config{
+		Width: 400, Fonts: font.NewEmptyCollection(), Cascade: cas,
+		InlineSVG: func(_ *dom.Node, inh map[string]string, _ float64) (string, float64, float64, bool) {
+			inherited = inh
+			return "svg1", 30, 15, true
+		},
+	})
+	for name, want := range map[string]string{"--a": "1", "--b": "3", "--c": "4"} {
+		assert.Equal(t, want, inherited[name], name)
+	}
+}
+
+func TestInlineSVGGetsParentAndRootFontSize(t *testing.T) {
+	doc := dom.Parse(`<html style="font-size:20px"><body><p style="font-size:10px;color:red"><svg></svg></p></body></html>`)
+	cas := css.NewCascade()
+	cas.Add(css.DefaultUA(), css.OriginUA)
+	var inherited map[string]string
+	var root float64
+	r := Layout(doc, Config{
+		Width: 400, Fonts: font.NewEmptyCollection(), Cascade: cas,
+		InlineSVG: func(_ *dom.Node, inh map[string]string, rootFontSize float64) (string, float64, float64, bool) {
+			inherited, root = inh, rootFontSize
+			return "svg1", 30, 15, true
+		},
+	})
+	assert.InDelta(t, 20, root, 1e-9, "root font size")
+	assert.Equal(t, "10px", inherited["font-size"], "parent font size")
+	assert.Equal(t, "rgba(255,0,0,1)", inherited["color"], "parent color")
+	var img []Item
+	for i := range r.Items {
+		if r.Items[i].Kind == IImage {
+			img = append(img, r.Items[i])
+		}
+	}
+	require.Len(t, img, 1, "image items")
+	assert.Equal(t, "svg1", img[0].URL)
+	assert.InDelta(t, 30, img[0].W, 1e-9, "image width")
+}
+
 // In quirks mode QtWebKit drops the user-agent sheet's quirky margins (the
 // top margin of headings, paragraphs and lists, the bottom margin of
 // paragraphs) at the start and end of the body or a table cell. Author
@@ -435,4 +479,43 @@ func TestIntrinsicWidthsUseHintedAdvances(t *testing.T) {
 	require.Len(t, rd, 1)
 	assert.InDelta(t, 57, rd[0].W, 0.01, "hinted max-content width")
 	assert.InDelta(t, 40, rd[0].H, 0.01, "the exact text wraps at it")
+}
+
+// QtWebKit sizes an image that failed to load to its alt text, draws a
+// light gray outline in its content box, and draws the alt text only where
+// it fits inside that outline.
+func TestBrokenImageOutline(t *testing.T) {
+	gray := Color{R: 0xc0 / 255.0, G: 0xc0 / 255.0, B: 0xc0 / 255.0, A: 1}
+	outline := func(r *Result) (x0, y0, x1, y1 float64) {
+		rs := rects(r, gray)
+		require.Len(t, rs, 4, "outline sides")
+		x0, y0 = rs[0].X, rs[0].Y
+		for _, it := range rs {
+			x0, y0 = min(x0, it.X), min(y0, it.Y)
+			x1, y1 = max(x1, it.X+it.W), max(y1, it.Y+it.H)
+		}
+		return x0, y0, x1, y1
+	}
+	text := func(r *Result) bool {
+		for _, it := range r.Items {
+			if it.Kind == IText && strings.Contains(it.Text, "Seller") {
+				return true
+			}
+		}
+		return false
+	}
+	st := &Style{FontSize: 10, Family: []string{"Helvetica"}, Weight: 400}
+	c := &ctx{cfg: Config{Fonts: font.NewEmptyCollection()}, faces: map[faceKey]*font.Selection{}}
+	altW := c.textWidth(st, c.face(st), "Seller Inc.")
+
+	r := run(t, reset+`<img alt="Seller Inc." src="missing.png" style="height:45px">`, 400, 0)
+	x0, y0, x1, y1 := outline(r)
+	assert.InDelta(t, altW, x1-x0, 0.01, "width is the alt text's, not the aspect ratio's")
+	assert.InDelta(t, 45, y1-y0, 0.01, "height")
+	assert.False(t, text(r), "alt text does not fit inside the outline")
+
+	r = run(t, reset+`<img alt="Seller Inc." src="missing.png" style="width:200px;height:45px">`, 400, 0)
+	x0, _, x1, _ = outline(r)
+	assert.InDelta(t, 200, x1-x0, 0.01, "width")
+	assert.True(t, text(r), "alt text fits")
 }
