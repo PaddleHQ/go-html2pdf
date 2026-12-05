@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
-	"github.com/PaddleHQ/go-html2pdf/internal/css"
 )
 
 const mm = 72.0 / 25.4 // points per millimeter
@@ -36,49 +35,41 @@ func optionError(name string, err error) error {
 	return fmt.Errorf("%w %s: %w", ErrInvalidOption, name, err)
 }
 
-// parseUnitReal parses wkhtmltopdf's <unitreal>: a number with an optional
-// unit, millimeters by default. The result is in points.
+// parseUnitReal parses wkhtmltopdf's <unitreal>: digits with an optional
+// decimal point, then an optional unit, millimeters by default. As in
+// wkhtmltopdf, signs, exponents and spaces before the unit are invalid.
+// The result is in points.
 func parseUnitReal(s string) (float64, error) {
 	s = strings.TrimSpace(s)
-	i := len(s)
-	for i > 0 && !ascii.IsDigit(s[i-1]) && s[i-1] != '.' {
-		i--
+	i, digits := 0, 0
+	for i < len(s) && ascii.IsDigit(s[i]) {
+		i, digits = i+1, digits+1
 	}
-	v, err := strconv.ParseFloat(strings.TrimSpace(s[:i]), 64)
-	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+	if i < len(s) && s[i] == '.' {
+		i++
+		for i < len(s) && ascii.IsDigit(s[i]) {
+			i, digits = i+1, digits+1
+		}
+	}
+	if digits == 0 {
 		return 0, fmt.Errorf("%w %q", errInvalidLength, s)
 	}
-	if pt, ok := unitToPoints(v, ascii.ToLower(strings.TrimSpace(s[i:]))); ok {
-		return pt, nil
+	v, err := strconv.ParseFloat(s[:i], 64)
+	if err != nil || math.IsInf(v, 0) {
+		return 0, fmt.Errorf("%w %q", errInvalidLength, s)
+	}
+	if f, ok := unitPoints[ascii.ToLower(s[i:])]; ok {
+		return v * f, nil
 	}
 	return 0, fmt.Errorf("%w %q", errUnknownUnit, s)
 }
 
-// unitToPoints converts v in one of the units of <unitreal> to points. The
-// CSS units come from the shared table; q is not a unitreal unit.
-func unitToPoints(v float64, unit string) (float64, bool) {
-	switch unit {
-	case "":
-		unit = "mm"
-	case "m":
-		return v * 1000 * mm, true
-	case "inch":
-		unit = "in"
-	case "point":
-		unit = "pt"
-	case "pica":
-		unit = "pc"
-	case "pixel":
-		unit = "px"
-	case "dd", "didot":
-		return v * 0.375 * mm, true
-	case "cc", "cicero":
-		return v * 4.5 * mm, true
-	case "q":
-		return 0, false
-	}
-	px, ok := css.AbsoluteUnitPx(unit)
-	return v * px * 0.75, ok
+// unitPoints holds the points per unit of the units wkhtmltopdf's
+// <unitreal> takes.
+var unitPoints = map[string]float64{
+	"": mm, "mm": mm, "millimeter": mm, "cm": 10 * mm, "centimeter": 10 * mm, "m": 1000 * mm, "meter": 1000 * mm,
+	"in": 72, "inch": 72, "pt": 1, "point": 1, "pc": 12, "pica": 12, "px": 0.75, "pixel": 0.75,
+	"didot": 0.375 * mm, "cicero": 4.5 * mm,
 }
 
 // Paper sizes accepted by --page-size (the QPrinter::PaperSize names), in mm.
@@ -114,19 +105,21 @@ func isLandscape(o string) (bool, error) {
 }
 
 // customPageSize applies the PageWidth and PageHeight options to a page
-// size of w by h points.
+// size of w by h points. As in wkhtmltopdf, one without the other is
+// ignored.
 func customPageSize(g *globalOptions, w, h float64) (width, height float64, err error) {
-	if g.PageWidth != "" {
-		if w, err = parseUnitReal(g.PageWidth); err != nil {
-			return w, h, optionError("PageWidth", err)
-		}
+	if g.PageWidth == "" || g.PageHeight == "" {
+		return w, h, nil
 	}
-	if g.PageHeight != "" {
-		if h, err = parseUnitReal(g.PageHeight); err != nil {
-			return w, h, optionError("PageHeight", err)
-		}
+	cw, err := parseUnitReal(g.PageWidth)
+	if err != nil {
+		return w, h, optionError("PageWidth", err)
 	}
-	return w, h, nil
+	ch, err := parseUnitReal(g.PageHeight)
+	if err != nil {
+		return w, h, optionError("PageHeight", err)
+	}
+	return cw, ch, nil
 }
 
 // pageGeometry returns the page size in points.
