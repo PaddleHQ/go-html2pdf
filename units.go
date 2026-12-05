@@ -41,17 +41,8 @@ func optionError(name string, err error) error {
 // The result is in points.
 func parseUnitReal(s string) (float64, error) {
 	s = strings.TrimSpace(s)
-	i, digits := 0, 0
-	for i < len(s) && ascii.IsDigit(s[i]) {
-		i, digits = i+1, digits+1
-	}
-	if i < len(s) && s[i] == '.' {
-		i++
-		for i < len(s) && ascii.IsDigit(s[i]) {
-			i, digits = i+1, digits+1
-		}
-	}
-	if digits == 0 {
+	i, ok := unitRealDigits(s)
+	if !ok {
 		return 0, fmt.Errorf("%w %q", errInvalidLength, s)
 	}
 	v, err := strconv.ParseFloat(s[:i], 64)
@@ -62,6 +53,22 @@ func parseUnitReal(s string) (float64, error) {
 		return v * f, nil
 	}
 	return 0, fmt.Errorf("%w %q", errUnknownUnit, s)
+}
+
+// unitRealDigits returns the end of the digits, with an optional decimal
+// point, that start s, and whether there is any digit.
+func unitRealDigits(s string) (end int, ok bool) {
+	digits := 0
+	for end < len(s) && ascii.IsDigit(s[end]) {
+		end, digits = end+1, digits+1
+	}
+	if end < len(s) && s[end] == '.' {
+		end++
+		for end < len(s) && ascii.IsDigit(s[end]) {
+			end, digits = end+1, digits+1
+		}
+	}
+	return end, digits > 0
 }
 
 // unitPoints holds the points per unit of the units wkhtmltopdf's
