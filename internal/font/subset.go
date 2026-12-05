@@ -77,8 +77,8 @@ func normalizeGlyphs(gids []uint16, n int) []int {
 }
 
 // subsetGlyf returns a TrueType file with the outlines of the glyphs in
-// keep: head, hhea, maxp, hmtx, loca, glyf and, when present, cvt, fpgm and
-// prep, which is what a PDF viewer needs for an embedded CIDFontType2.
+// keep, without hinting: head, hhea, maxp, hmtx, loca and glyf, which is what
+// a PDF viewer needs for an embedded CIDFontType2.
 func subsetGlyf(r io.ReaderAt, dir tableDir, t *ttFont, keep []int) ([]byte, error) {
 	src, err := readGlyfSource(dir, r, t)
 	if err != nil {
