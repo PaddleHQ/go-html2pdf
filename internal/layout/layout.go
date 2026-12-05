@@ -643,12 +643,11 @@ func (c *ctx) flowKid(l *kidsLayout, k *Box) {
 	l.last = k
 }
 
-// selfCollapsing reports whether the in-flow child k, laid out with no
-// height, lets its top and bottom margins collapse through it.
-func selfCollapsing(k *Box, cw float64) bool {
-	st := k.St
-	return k.Kind == KBlock && !k.isTable() && !k.isFlex() && st.H.auto() && st.MinH.V == 0 &&
-		st.Padding[top].px(cw) == 0 && st.Padding[bottom].px(cw) == 0 && st.BorderW[top] == 0 && st.BorderW[bottom] == 0
+// dropsTopMargin reports whether the in-flow child k is laid out without
+// its top margin: the first child's margin collapses through the parent or
+// is quirky at the edge of a quirk container.
+func (c *ctx) dropsTopMargin(l *kidsLayout, k *Box) bool {
+	return l.first && (l.hoistTop && k.St.Clear == clearNone || l.quirks && c.quirkyTop(k, l.w))
 }
 
 // kidTop returns the top of the border box of the in-flow child k: after
@@ -656,7 +655,7 @@ func selfCollapsing(k *Box, cw float64) bool {
 func (c *ctx) kidTop(l *kidsLayout, k *Box) float64 {
 	st := k.St
 	mt := c.marginTop(k, l.w)
-	if l.first && (l.hoistTop && st.Clear == clearNone || l.quirks && c.quirkyTop(k, l.w)) {
+	if c.dropsTopMargin(l, k) {
 		mt = 0
 	}
 	cy := l.cursor + collapse(l.pend, mt)
@@ -692,4 +691,12 @@ func (c *ctx) textColor() Color {
 		return *c.bodyColor
 	}
 	return Color{A: 1}
+}
+
+// selfCollapsing reports whether the in-flow child k, laid out with no
+// height, lets its top and bottom margins collapse through it.
+func selfCollapsing(k *Box, cw float64) bool {
+	st := k.St
+	return k.Kind == KBlock && !k.isTable() && !k.isFlex() && st.H.auto() && st.MinH.V == 0 &&
+		st.Padding[top].px(cw) == 0 && st.Padding[bottom].px(cw) == 0 && st.BorderW[top] == 0 && st.BorderW[bottom] == 0
 }
