@@ -265,6 +265,9 @@ func TestTables(t *testing.T) {
 	for i := 1; i < len(classRanges); i++ {
 		require.Greater(t, classRanges[i].lo, classRanges[i-1].hi, "classRanges not sorted at %d", i)
 	}
+	for i := 1; i < len(joinRanges); i++ {
+		require.Greater(t, joinRanges[i].lo, joinRanges[i-1].hi, "joinRanges not sorted at %d", i)
+	}
 	for r, want := range map[rune]class{
 		'a': clL, '1': clEN, ' ': clWS, '\n': clB, '\t': clS, '+': clES, ',': clCS, '$': clET, '!': clON,
 		0x00AD: clBN, 0x0300: clNSM, 0x05D0: clR, 0x0627: clAL, 0x0661: clAN, 0x066B: clAN,
@@ -328,6 +331,16 @@ func checkInvariants(t *testing.T, text []rune) {
 			seen[j] = true
 		}
 	}
+	shaped, src := Shape(text, nil)
+	require.LessOrEqual(t, len(shaped), len(text), "Shape(%+q) grew the text", string(text))
+	if src != nil {
+		require.Len(t, src, len(shaped), "Shape(%+q) source map", string(text))
+		for k, j := range src {
+			require.True(t, j >= 0 && int(j) < len(text) && (k == 0 || j > src[k-1]), "Shape(%+q) source map %v", string(text), src)
+		}
+	}
+	unshaped, _ := Shape(text, func(rune) bool { return false })
+	require.Equal(t, text, unshaped, "Shape(%+q) with no glyphs", string(text))
 	for _, r := range text {
 		Mirror(r)
 	}
