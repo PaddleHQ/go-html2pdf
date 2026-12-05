@@ -1027,13 +1027,36 @@ func (r *run) dest(st *objState, name string) (page int, y float64, ok bool) {
 	return 0, 0, false
 }
 
+// canvasHeight returns how far down page local of an object, in points from
+// the top of the content area, the canvas background is painted.
+//
+// wkhtmltopdf paints the canvas background (the root's or, failing that,
+// the body's, CSS 2.1 §14.2) across the full width of the content area,
+// never into the page margins, and down to the bottom of the document: the
+// pages before the last are filled, the last only as far as the content
+// reaches. In quirks mode (no or a legacy doctype) the root is at least one
+// page tall, so a short document still fills its page.
+func (r *run) canvasHeight(st *objState, local int) float64 {
+	docH := st.res.Height
+	if st.doc.Quirks() {
+		docH = max(docH, st.pageH)
+	}
+	h := min(docH-float64(local)*st.pageH, st.pageH)
+	return max(h, 0) * st.scale
+}
+
 func (r *run) paintPage(pg *pdf.Page, st *objState, local int, first bool) {
+	o := &st.o.opts
 	cw, ch := r.pw-r.ml-r.mr, r.ph-r.mt-r.mb
 	yOff := float64(local) * st.pageH
 	items := st.buckets[local]
 
 	pg.Save()
 	pg.ClipRect(r.ml, r.mt, cw, ch)
+	if bg := st.res.Background; bg.A > 0 && !o.NoBackground {
+		pg.SetFillColor(bg.R, bg.G, bg.B)
+		pg.FillRect(r.ml, r.mt, cw, r.canvasHeight(st, local))
+	}
 	pg.Translate(r.ml, r.mt-yOff*st.scale)
 	pg.Scale(st.scale, st.scale)
 	painter := &layout.Painter{Page: pg, Vector: r.vector(st.ld, pg), Image: func(u string, w, h float64) *pdf.Image {
