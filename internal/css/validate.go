@@ -28,6 +28,8 @@ func validLonghand(name, v string) bool {
 		return validLength(name, v)
 	case colorProps.Has(name):
 		return validColor(v)
+	case name == "fill" || name == "stroke":
+		return validPaint(v)
 	}
 	if name == propFontWeight {
 		return validFontWeight(v)
@@ -76,6 +78,35 @@ func validColor(v string) bool {
 		return true
 	}
 	return colorKeywords.Has(ascii.ToLower(v))
+}
+
+// validPaint reports whether v is an SVG paint: none, a color, or a url()
+// reference with an optional fallback.
+func validPaint(v string) bool {
+	if hasPrefixFold(v, "url(") {
+		end := urlEnd(v)
+		if end < 0 {
+			return false
+		}
+		if v = strings.TrimSpace(v[end:]); v == "" {
+			return true
+		}
+	}
+	return ascii.ToLower(v) == "none" || validColor(v)
+}
+
+// urlEnd returns the index just past the url() at the start of v, or -1.
+func urlEnd(v string) int {
+	t, j := nextToken(v, 0)
+	if t.kind == tkURL {
+		return j
+	}
+	for t.kind != tkEOF {
+		if t, j = nextToken(v, j); t.kind == tkCloseParen {
+			return j
+		}
+	}
+	return -1
 }
 
 // validLength reports whether v is a valid value of the length longhand
