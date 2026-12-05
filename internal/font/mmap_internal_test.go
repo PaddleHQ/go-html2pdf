@@ -37,7 +37,6 @@ func TestCFFSubsetOfTruncatedFile(t *testing.T) {
 	path := writeCFFFont(t, true)
 	faces, err := scanFile(path)
 	require.NoError(t, err)
-	t.Cleanup(func() { assert.NoError(t, os.Chmod(path, 0o600)) })
 	tt := faces[0].load()
 	require.NotNil(t, tt)
 	r, err := openSized(path)
