@@ -306,21 +306,35 @@ func TestPrefetchSharesMaxTotalResourceSize(t *testing.T) {
 // The @font-face fonts of an object are prefetched with its images: the
 // prefetch sees the object's own rules.
 func TestPrefetchSeesObjectFontFaces(t *testing.T) {
-	fontIn := make(chan struct{})
-	var imgInFlight, together atomic.Bool
+	// The font counts only if it is requested while the image request is still open.
+	imgIn, imgDone, fontIn := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	var imgOnce, fontOnce sync.Once
+	var together atomic.Bool
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/img.png":
-			imgInFlight.Store(true)
-			select { // wait for the font request, which a prefetch makes meanwhile
-			case <-fontIn:
-			case <-time.After(2 * time.Second):
-			}
-			imgInFlight.Store(false)
+			imgOnce.Do(func() {
+				close(imgIn)
+				select {
+				case <-fontIn:
+				case <-time.After(2 * time.Second):
+				}
+				close(imgDone)
+			})
 			http.NotFound(w, r)
 		case "/web.ttf":
-			together.Store(imgInFlight.Load())
-			close(fontIn)
+			fontOnce.Do(func() {
+				select {
+				case <-imgIn:
+					select {
+					case <-imgDone:
+					default:
+						together.Store(true)
+					}
+				case <-time.After(2 * time.Second):
+				}
+				close(fontIn)
+			})
 			http.NotFound(w, r)
 		default:
 			w.Header().Set("Content-Type", "text/html")
