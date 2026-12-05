@@ -1111,7 +1111,8 @@ func (c *ctx) inlineBoxMinMax(b *Box) (mn, mx float64) {
 	slack := c.mmSlack
 	c.mmSlack = 0
 	c.inlineMinMax(b.Kids, &mn, &mx, &cur)
-	mx = max(mx, c.endMinMaxLine(cur))
+	// A word's exact width can exceed the line's hinted one.
+	mx = max(mx, c.endMinMaxLine(cur), mn)
 	c.mmSlack = slack
 	if ind := b.St.TextIndent; ind > 0 {
 		mn, mx = mn+ind, mx+ind
@@ -1276,7 +1277,7 @@ func (m *textMeasure) line(ln string, mn, cur *float64) {
 	*cur += wh
 	m.c.mmSlack += w - wh
 	if !m.wrap {
-		*mn = max(*mn, fitWidth(w, wh))
+		*mn = max(*mn, w, wh)
 		return
 	}
 	if m.st.BreakWord {
@@ -1331,7 +1332,7 @@ func (m *textMeasure) collapsed(ln string, cur float64) float64 {
 func (m *textMeasure) word(word string) float64 {
 	st := m.st
 	w, seg, segH := 0.0, 0.0, 0.0 // segH: seg in hinted advances
-	end := func() { w, seg, segH = max(w, fitWidth(seg, segH)), 0, 0 }
+	end := func() { w, seg, segH = max(w, seg, segH), 0, 0 }
 	var prevR rune
 	var prevF *font.Face
 	n := 0 // characters in the current piece
