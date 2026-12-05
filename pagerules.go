@@ -26,7 +26,7 @@ func (r *run) applyPageRules() {
 		// box (with LayoutMediaQueries); rebuild them if it changed.
 		if r.contentWidth() != cw || r.contentHeight() != ch {
 			for _, st := range built {
-				st.cascade = nil
+				st.cascade, st.styles = nil, nil
 			}
 		}
 	}()
