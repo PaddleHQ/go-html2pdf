@@ -575,7 +575,8 @@ func (t *tableLayout) placeCell(cell *tCell, y, h float64) float64 {
 	h = max(h, cell.h)
 	if cs := cell.b.St; cs.H.U == UPx {
 		ch := cs.H.V
-		if !cs.BorderBox {
+		// QtWebKit takes a cell's height as its border box in quirks mode.
+		if !cs.BorderBox && c.strict {
 			ch += c.vExtra(cell.b, cw)
 		}
 		h = max(h, ch)
