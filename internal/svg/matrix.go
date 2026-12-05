@@ -58,7 +58,7 @@ func parseTransform(s string) (m pdf.Matrix, ok bool) {
 		s = rest
 		t, valid := buildTransform(name, args)
 		if !valid {
-			return m, ok
+			break
 		}
 		// The rightmost function is applied to the geometry first.
 		m = t.Mul(m)
