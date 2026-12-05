@@ -409,20 +409,20 @@ const (
 	familyMenlo          = "menlo"
 )
 
-// The families each generic family name tries, in order.
-var (
-	sansSerifFamilies = []string{familyArial, familyHelvetica, familyLiberationSans, "dejavu sans", "noto sans"}
-	serifFamilies     = []string{familyTimesNewRoman, familyTimes, "liberation serif", "dejavu serif", "noto serif"}
-	monospaceFamilies = []string{"courier new", familyCourier, familyMenlo, "liberation mono", "dejavu sans mono"}
-)
+// defaultFamilies are tried, in order, for Qt's default font, which draws a
+// family list none of whose families is installed: fontconfig's default
+// sans-serif.
+var defaultFamilies = []string{familyArial, familyHelvetica, familyLiberationSans, "dejavu sans", "noto sans"}
 
-// genericFamilies maps the generic family names, and the newer ones that
-// stand for them, to the families they try.
-var genericFamilies = map[string][]string{
-	familySansSerif: sansSerifFamilies, "system-ui": sansSerifFamilies, "ui-sans-serif": sansSerifFamilies,
-	"cursive": sansSerifFamilies, "fantasy": sansSerifFamilies,
-	familySerif: serifFamilies, "ui-serif": serifFamilies,
-	familyMonospace: monospaceFamilies, "ui-monospace": monospaceFamilies,
+// genericFamilies maps the generic family names to the family QtWebKit
+// asks Qt for: QWebSettings's defaults, Qt's QFont::defaultFamily for each
+// style hint. Like any other family, it is drawn only when it, or a
+// metric-compatible alias of it, is installed; otherwise the next family of
+// the list is tried. Newer generic names (system-ui, ui-serif, ...) are
+// unknown to QtWebKit and so are ordinary family names.
+var genericFamilies = map[string]string{
+	familySansSerif: familyHelvetica, familySerif: familyTimes, familyMonospace: "courier new",
+	"cursive": "comic sans ms", "fantasy": "impact",
 }
 
 // Groups of metric-compatible families that stand in for one another.
