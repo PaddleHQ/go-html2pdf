@@ -3,6 +3,8 @@ package layout
 import (
 	"testing"
 
+	"github.com/PaddleHQ/go-html2pdf/internal/css"
+
 	"github.com/stretchr/testify/assert"
 )
 
@@ -53,7 +55,8 @@ func TestKeywordProperties(t *testing.T) {
 		"vertical-align": "1em", "list-style-type": "lower-latin",
 	}), root)
 	assert.Equal(t, Style{
-		Display: displayTableCell, Position: posRelative, Float: floatLeft, Clear: clearBoth, Visibility: visHidden,
+		// A floated table cell is blockified.
+		Display: displayBlock, Position: posRelative, Float: floatLeft, Clear: clearBoth, Visibility: visHidden,
 		TextAlign: alignCenter, WebkitAlign: true, WhiteSpace: wsPreWrap, TextTransform: transformUppercase,
 		VAlign: valignLength, VAlignLen: 16, ListType: listLowerAlpha,
 	}, Style{
@@ -140,6 +143,90 @@ func TestLineHeightNumbersAreBounded(t *testing.T) {
 		got := c.computeStyle(cascaded(map[string]string{"line-height": v}), root).LH
 		assert.Equal(t, want, got, "line-height: %s", v)
 	}
+}
+
+func TestFlexKeywords(t *testing.T) {
+	c := &ctx{cfg: Config{Width: 800}, remSize: 16}
+	root := c.computeStyle(nil, nil)
+	style := func(decl map[string]string) *Style { return c.computeStyle(cascaded(decl), root) }
+
+	s := style(map[string]string{"display": "inline-flex", "flex-flow": "column-reverse wrap", "justify-content": "space-evenly"})
+	assert.Equal(t, displayInlineFlex, s.Display)
+	assert.Equal(t, flexColumnReverse, s.FlexDir)
+	assert.True(t, s.FlexWrap)
+	assert.Equal(t, flexSpaceEvenly, s.Justify)
+	assert.Equal(t, flexStretch, s.AlignItems)
+	assert.Equal(t, flexAuto, s.AlignSelf)
+	assert.False(t, s.Legacy)
+
+	// The 2009 syntax: its own properties and keywords, and only those.
+	s = style(map[string]string{
+		"display": "-webkit-box", "-webkit-box-orient": "vertical", "-webkit-box-direction": "reverse",
+		"-webkit-box-pack": "justify", "-webkit-box-align": "end", "justify-content": "center",
+	})
+	assert.Equal(t, displayFlex, s.Display)
+	assert.True(t, s.Legacy)
+	assert.Equal(t, flexColumnReverse, s.FlexDir)
+	assert.Equal(t, flexSpaceBetween, s.Justify)
+	assert.Equal(t, flexEnd, s.AlignItems)
+
+	// display: flex over -webkit-box is still a 2009 box in wkhtmltopdf.
+	s = c.computeStyle(&css.Computed{Decls: map[string]string{"display": "flex"}, LegacyDisplay: "-webkit-box"}, root)
+	assert.Equal(t, displayFlex, s.Display)
+	assert.True(t, s.Legacy)
+
+	s = style(map[string]string{"-ms-flex-pack": "distribute", "-ms-flex-align": "baseline", "align-self": "start"})
+	assert.Equal(t, flexSpaceAround, s.Justify)
+	assert.Equal(t, flexBaseline, s.AlignItems)
+	assert.Equal(t, flexStart, s.AlignSelf)
+
+	s = style(map[string]string{"justify-content": "auto", "align-self": "sideways", "flex-direction": "diagonal"})
+	assert.Equal(t, flexStart, s.Justify, "auto is not a justify-content keyword")
+	assert.Equal(t, flexAuto, s.AlignSelf)
+	assert.Equal(t, flexRow, s.FlexDir)
+
+	for in, want := range map[string]Display{
+		"-moz-inline-box": displayInlineFlex, "grid": displayBlock, "inline-grid": displayInlineBlock,
+		"table-column-group": displayNone,
+	} {
+		assert.Equal(t, want, style(map[string]string{"display": in}).Display, in)
+	}
+	assert.Equal(t, displayFlex, style(map[string]string{"display": "-webkit-inline-box", "float": "left"}).Display,
+		"a floated inline box is blockified")
+	assert.Equal(t, "column-reverse", flexColumnReverse.String())
+	assert.Equal(t, "space-between", flexSpaceBetween.String())
+}
+
+func TestBorderRadii(t *testing.T) {
+	c := &ctx{cfg: Config{Width: 800}, remSize: 16}
+	root := c.computeStyle(nil, nil)
+	s := c.computeStyle(cascaded(map[string]string{
+		"border-top-left-radius": "50%", "border-top-right-radius": "10px 20%",
+		"border-bottom-right-radius": "1em", "border-bottom-left-radius": "-1px",
+	}), root)
+	assert.True(t, s.rounded())
+	assert.Equal(t, [4][2]float64{{20, 10}, {10, 4}, {16, 16}, {}}, s.radii(40, 20))
+	assert.False(t, root.rounded())
+}
+
+func TestWideKeywordsOnTheBox(t *testing.T) {
+	c := &ctx{cfg: Config{Width: 800}, remSize: 16}
+	root := c.computeStyle(nil, nil)
+	parent := c.computeStyle(cascaded(map[string]string{
+		"width": "50%", "margin-left": "7px", "border-top-style": "solid", "border-top-width": "5px",
+		"border-top-color": "blue", "z-index": "3", "overflow-x": "hidden",
+	}), root)
+	s := c.computeStyle(cascaded(map[string]string{
+		"width": "inherit", "margin-left": "inherit", "border-top-style": "inherit", "border-top-width": "inherit",
+		"border-top-color": "inherit", "z-index": "inherit", "overflow-x": "inherit",
+	}), parent)
+	assert.Equal(t, Length{V: 50, U: UPct}, s.W, "width")
+	assert.Equal(t, Length{V: 7}, s.Margin[left], "margin-left")
+	assert.Equal(t, borderSolid, s.BorderS[top], "border-top-style")
+	assert.InDelta(t, 5, s.BorderW[top], 1e-9, "border-top-width")
+	assert.Equal(t, blue, s.BorderC[top], "border-top-color")
+	assert.Equal(t, 3, s.Z, "z-index")
+	assert.True(t, s.Clip, "overflow-x")
 }
 
 // opacity: inherit takes the parent's own opacity, which then multiplies

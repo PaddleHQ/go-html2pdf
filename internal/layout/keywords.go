@@ -4,35 +4,28 @@ import "maps"
 
 // CSS keywords that the style computation and the layout both test for.
 const (
-	kwNone         = "none"
-	kwAuto         = "auto"
-	kwNormal       = "normal"
-	kwInherit      = "inherit"
-	kwInitial      = "initial"
-	kwHidden       = "hidden"
-	kwLeft         = "left"
-	kwRight        = "right"
-	kwCenter       = "center"
-	kwTop          = "top"
-	kwBottom       = "bottom"
-	kwMiddle       = "middle"
-	kwBaseline     = "baseline"
-	kwSuper        = "super"
-	kwSub          = "sub"
-	kwStart        = "start"
-	kwStretch      = "stretch"
-	kwRTL          = "rtl"
-	kwRow          = "row"
-	kwFlexStart    = "flex-start"
-	kwFlexEnd      = "flex-end"
-	kwSpaceBetween = "space-between"
-	kwSpaceAround  = "space-around"
-	kwSpaceEvenly  = "space-evenly"
-	kwStatic       = "static"
-	kwAbsolute     = "absolute"
-	kwPre          = "pre"
-	kwPreWrap      = "pre-wrap"
-	kwNowrap       = "nowrap"
+	kwNone     = "none"
+	kwAuto     = "auto"
+	kwNormal   = "normal"
+	kwInherit  = "inherit"
+	kwInitial  = "initial"
+	kwHidden   = "hidden"
+	kwLeft     = "left"
+	kwRight    = "right"
+	kwCenter   = "center"
+	kwTop      = "top"
+	kwBottom   = "bottom"
+	kwMiddle   = "middle"
+	kwBaseline = "baseline"
+	kwSuper    = "super"
+	kwSub      = "sub"
+	kwStart    = "start"
+	kwRTL      = "rtl"
+	kwStatic   = "static"
+	kwAbsolute = "absolute"
+	kwPre      = "pre"
+	kwPreWrap  = "pre-wrap"
+	kwNowrap   = "nowrap"
 )
 
 // keywordTable maps the CSS keywords of a property to the values of the
@@ -85,9 +78,17 @@ var displayNames = [...]string{
 
 func (d Display) String() string { return displayNames[d] }
 
-// Table columns generate no boxes here.
+// The other display values lay out like one the layout implements: the
+// vendor flexbox values (including the 2009 box, see Style.Legacy) as flex,
+// grid and the like as block, and table columns, which generate no boxes
+// here, as none.
 var displayKeywords = newKeywordTable(displayNames[:], map[string]Display{
-	"table-column": displayNone, "table-column-group": displayNone,
+	"-webkit-box": displayFlex, "-moz-box": displayFlex, "box": displayFlex,
+	"-ms-flexbox": displayFlex, "-webkit-flex": displayFlex,
+	"-webkit-inline-box": displayInlineFlex, "-moz-inline-box": displayInlineFlex,
+	"-ms-inline-flexbox": displayInlineFlex, "-webkit-inline-flex": displayInlineFlex,
+	"grid": displayBlock, "flow-root": displayBlock, "run-in": displayBlock,
+	"inline-grid": displayInlineBlock, "table-column": displayNone, "table-column-group": displayNone,
 })
 
 // Position is a computed position value; the zero value is static.
@@ -265,6 +266,8 @@ var borderStyleNames = [...]string{
 
 func (b BorderStyle) String() string { return borderStyleNames[b] }
 
+var borderStyleKeywords = newKeywordTable[BorderStyle](borderStyleNames[:], nil)
+
 // ListStyle is a computed list-style-type; the zero value is disc.
 type ListStyle uint8
 
@@ -324,3 +327,69 @@ var textRenderingKeywords = newKeywordTable[TextRendering]([]string{
 	renderingAuto: kwAuto, renderingOptimizeSpeed: "optimizespeed", renderingOptimizeLegibility: "optimizelegibility",
 	renderingGeometricPrecision: "geometricprecision",
 }, nil)
+
+// FlexDirection is a computed flex-direction; the zero value is row.
+type FlexDirection uint8
+
+// The flex directions.
+const (
+	flexRow FlexDirection = iota
+	flexRowReverse
+	flexColumn
+	flexColumnReverse
+)
+
+var flexDirectionNames = [...]string{
+	flexRow: "row", flexRowReverse: "row-reverse", flexColumn: "column", flexColumnReverse: "column-reverse",
+}
+
+func (d FlexDirection) String() string { return flexDirectionNames[d] }
+
+var flexDirectionKeywords = newKeywordTable[FlexDirection](flexDirectionNames[:], nil)
+
+// reversed returns the reverse of a forward direction, as the 2009
+// box-direction: reverse makes it.
+func reversed(d FlexDirection) FlexDirection {
+	if d == flexColumn {
+		return flexColumnReverse
+	}
+	return flexRowReverse
+}
+
+// FlexAlign is a computed justify-content, align-items or align-self; the
+// zero value is flex-start.
+type FlexAlign uint8
+
+// The flexbox alignments. flexAuto, align-self's initial value, defers to
+// the container's align-items.
+const (
+	flexStart FlexAlign = iota
+	flexEnd
+	flexCenter
+	flexSpaceBetween
+	flexSpaceAround
+	flexSpaceEvenly
+	flexStretch
+	flexBaseline
+	flexAuto
+)
+
+var flexAlignNames = [...]string{
+	flexStart: "flex-start", flexEnd: "flex-end", flexCenter: kwCenter, flexSpaceBetween: "space-between",
+	flexSpaceAround: "space-around", flexSpaceEvenly: "space-evenly", flexStretch: "stretch", flexBaseline: kwBaseline,
+	flexAuto: kwAuto,
+}
+
+func (a FlexAlign) String() string { return flexAlignNames[a] }
+
+// flexAlignKeywords also maps the keywords of the 2009 box-pack and
+// box-align and the 2012 -ms-flex-pack and -ms-flex-align. auto is left to
+// align-self, the one property that takes it.
+var flexAlignKeywords = func() keywordTable[FlexAlign] {
+	t := newKeywordTable(flexAlignNames[:], map[string]FlexAlign{
+		kwStart: flexStart, kwLeft: flexStart, kwNormal: flexStart, "end": flexEnd, kwRight: flexEnd,
+		"justify": flexSpaceBetween, "distribute": flexSpaceAround,
+	})
+	delete(t, kwAuto)
+	return t
+}()
