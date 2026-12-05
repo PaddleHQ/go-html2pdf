@@ -231,8 +231,11 @@ var (
 func expand(dst []Declaration, name, v string, imp bool) []Declaration {
 	longs, isShorthand := shorthands[name]
 	if !isShorthand {
-		if lv, ok := longhandValue(name, v); ok && validLonghand(name, lv) {
-			dst = append(dst, Declaration{Name: name, Value: lv, Important: imp, Quirky: quirkyLonghand(name, lv)})
+		if lv, ok := longhandValue(name, v); ok {
+			lv, quirky := quirksValue(name, lv)
+			if validLonghand(name, lv) {
+				dst = append(dst, Declaration{Name: name, Value: lv, Important: imp, Quirky: quirky})
+			}
 		}
 		return dst
 	}
@@ -240,10 +243,14 @@ func expand(dst []Declaration, name, v string, imp bool) []Declaration {
 		return appendAll(dst, longs, v, imp)
 	}
 	var buf [12]string
-	if vals, ok := shorthandValues(buf[:0], name, v); ok && len(vals) == len(longs) && validLonghands(longs, vals) {
+	if vals, ok := shorthandValues(buf[:0], name, v); ok && len(vals) == len(longs) {
+		quirky := quirkyLonghands(longs, vals)
+		if !validLonghands(longs, vals) {
+			return dst
+		}
 		n := len(dst)
 		dst = appendLongs(dst, longs, vals, imp)
-		if quirkyLonghands(longs, vals) {
+		if quirky {
 			for i := n; i < len(dst); i++ {
 				dst[i].Quirky = true // one quirky component makes the whole shorthand so
 			}
