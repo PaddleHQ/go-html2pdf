@@ -24,11 +24,14 @@ func validLonghand(name, v string) bool {
 	if lengthProps.Has(name) {
 		return validLength(v)
 	}
-	if name == "font-weight" {
+	if name == propFontWeight {
 		return validFontWeight(v)
 	}
 	return true
 }
+
+// propFontWeight is the font-weight property's name.
+const propFontWeight = "font-weight"
 
 // validFontWeight reports whether v is a font weight QtWebKit's parser
 // takes: a keyword, or a number from 100 to 900 in steps of 100.
