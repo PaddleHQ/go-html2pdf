@@ -566,7 +566,7 @@ func columnX(st, ks *Style, align FlexAlign, x, free float64) float64 {
 		case ra:
 		case align == flexCenter:
 			px += free / 2
-		case align == flexEnd, st.RTL && align == flexStart:
+		case align == flexEnd && !st.RTL, align == flexStart && st.RTL:
 			px += free
 		}
 	}
