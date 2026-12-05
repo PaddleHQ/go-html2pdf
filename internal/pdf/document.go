@@ -18,6 +18,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/PaddleHQ/go-html2pdf/internal/font"
 )
 
 // Info is the document information dictionary. Empty fields are omitted, as
@@ -37,6 +39,7 @@ type Document struct {
 
 	resources []*resource // every registered resource, in registration order
 	resCount  [len(resKinds)]int
+	fonts     registry[*font.Face, fontRes]
 	images    registry[imageKey, Image]
 	gstates   registry[[2]float64, extGState]
 
@@ -211,7 +214,9 @@ func (d *Document) WriteTo(out io.Writer) (int64, error) {
 	for _, p := range d.pages {
 		p.id = w.alloc()
 	}
-	d.writeBody(w)
+	if err := d.writeBody(w); err != nil {
+		return w.n, err
+	}
 	d.writePageTree(w, pagesID)
 	w.object(catalogID, "<< /Type /Catalog /Pages "+ref(pagesID)+" >>")
 
@@ -225,7 +230,12 @@ func (d *Document) WriteTo(out io.Writer) (int64, error) {
 
 // writeBody writes the fonts, images, graphics states, shadings, form
 // fields and pages, in that order.
-func (d *Document) writeBody(w *pdfWriter) {
+func (d *Document) writeBody(w *pdfWriter) error {
+	for _, f := range d.fonts.list {
+		if err := f.write(w); err != nil {
+			return err
+		}
+	}
 	for _, img := range d.images.list {
 		img.write(w)
 	}
@@ -236,6 +246,7 @@ func (d *Document) writeBody(w *pdfWriter) {
 	for _, p := range d.pages {
 		p.write(w)
 	}
+	return nil
 }
 
 // writePageTree writes the page tree root, object pagesID.
