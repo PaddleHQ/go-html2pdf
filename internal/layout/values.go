@@ -110,6 +110,20 @@ func unitLength(f float64, unit string, lc lenCtx) (Length, bool) {
 	return l, true
 }
 
+// pixelCeil rounds v up to a whole pixel, ignoring float noise.
+func pixelCeil(v float64) float64 { return math.Ceil(v - 1e-6) }
+
+// pixelRound rounds v to the nearest whole pixel.
+func pixelRound(v float64) float64 { return math.Round(v) }
+
+// pixelTrunc rounds v toward zero to a whole pixel, ignoring float noise.
+func pixelTrunc(v float64) float64 {
+	if v < 0 {
+		return -math.Floor(-v + 1e-6)
+	}
+	return math.Floor(v + 1e-6)
+}
+
 // clampLength limits a finite or infinite length to ±maxLength.
 func clampLength(v float64) float64 { return max(-maxLength, min(v, maxLength)) }
 
