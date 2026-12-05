@@ -404,8 +404,12 @@ func (c *ctx) usedWidth(b *Box, cw, stretch float64) float64 {
 }
 
 // clampWidth applies max-width and min-width to the content width w of a
-// box with horizontal padding and border hx.
+// box with horizontal padding and border hx. Tables take neither, as in
+// QtWebKit, whose RenderTable sizes itself from width and its columns.
 func clampWidth(st *Style, cw, hx, w float64) float64 {
+	if st.Display == displayTable || st.Display == displayInlineTable {
+		return w
+	}
 	if st.MaxW.set() {
 		m := st.MaxW.px(cw)
 		if st.BorderBox {
