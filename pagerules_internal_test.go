@@ -1,6 +1,7 @@
 package html2pdf
 
 import (
+	"math"
 	"regexp"
 	"testing"
 
@@ -57,10 +58,12 @@ func TestCSSPageRules(t *testing.T) {
 		d := New(append([]Option{NoPDFCompression(true)}, tc.opts...)...)
 		d.AddHTML(tc.html)
 		r := render(t, d)
+		// Content starts on whole device pixels (0.75pt at 96 dpi).
+		snap := func(v float64) float64 { return math.Round(v*96/72) * 72 / 96 }
 		for _, v := range []struct {
 			name      string
 			got, want float64
-		}{{"width", r.pw, tc.pw}, {"height", r.ph, tc.ph}, {"top", r.mt, tc.mt}, {"right", r.mr, tc.mr}, {"bottom", r.mb, tc.mb}, {"left", r.ml, tc.ml}} {
+		}{{"width", r.pw, tc.pw}, {"height", r.ph, tc.ph}, {"top", r.mt, snap(tc.mt)}, {"right", r.mr, tc.mr}, {"bottom", r.mb, tc.mb}, {"left", r.ml, snap(tc.ml)}} {
 			assert.InDelta(t, v.want, v.got, 0.01, "%s: %s", tc.name, v.name)
 		}
 	}
@@ -77,7 +80,8 @@ func TestCSSPageRules(t *testing.T) {
 	st := r.objs[0]
 	want := (a5w - 10*mm) / (1.25 * (a5w - 10*mm) / 0.75)
 	assert.InDelta(t, want, st.scale, 1e-6, "scale")
-	assert.Contains(t, string(data), "\n1 0 0 1 14.173 14.173 cm\n", "content not translated to the 5mm margins")
+	// 5mm is 18.9 device px, placed at 19 (14.25pt)
+	assert.Contains(t, string(data), "\n1 0 0 1 14.25 14.25 cm\n", "content not translated to the 5mm margins")
 
 	// The first object declaring @page sets the size for every object.
 	d = New(CSSPageRules(true))
