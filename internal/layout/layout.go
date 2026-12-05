@@ -796,6 +796,8 @@ func (l *blockLayout) content() {
 		l.checkItem()
 	case b.isTable():
 		l.ch = c.layoutTable(b, l.contentX, l.contentY, l.w)
+	case b.isFlex():
+		l.ch = c.layoutFlex(b, l.contentX, l.contentY, l.w)
 	case b.InlineKids:
 		l.ch = c.layoutInline(b, l.contentX, l.contentY, l.w)
 	default:
