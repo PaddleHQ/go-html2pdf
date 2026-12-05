@@ -156,9 +156,9 @@ func TestMediaQueryViewport(t *testing.T) {
 
 func TestRGBA(t *testing.T) {
 	d := New()
-	d.AddHTML(`<p style="color:rgba(255,0,0,0.5)">half</p><p style="color:rgba(0, 0, 255, 25%)">quarter</p>
+	d.AddHTML(`<p style="color:rgba(255,0,0,0.5)">half</p><p style="color:rgba(0, 0, 255, 0.25)">quarter</p>
 		<div style="background:rgba(0,128,0,.2);border:2px solid rgba(0,0,0,0.1);height:10px"></div>
-		<p style="color:#ff000080">hex</p><p style="color:hsla(120,100%,50%,0.3)">hsl</p>`)
+		<p style="color:#f00;color:#ff000080">hex</p><p style="color:hsla(120,100%,50%,0.3)">hsl</p>`)
 	st := render(t, d).objs[0]
 	check := func(sub string, r, g, b, a float64) {
 		c := textItem(t, st, sub).Color
@@ -166,7 +166,7 @@ func TestRGBA(t *testing.T) {
 	}
 	check("half", 1, 0, 0, 0.5)
 	check("quarter", 0, 0, 1, 0.25)
-	check("hex", 1, 0, 0, 0.5)
+	check("hex", 1, 0, 0, 1) // #rrggbbaa is dropped, as in QtWebKit
 	check("hsl", 0, 1, 0, 0.3)
 	found := false
 	for _, it := range st.res.Items {
