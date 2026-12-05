@@ -469,7 +469,7 @@ func (c *ctx) flowKid(l *kidsLayout, k *Box) {
 	cy := c.kidTop(l, k)
 	kx, kw := l.x, l.w
 	cy, h := c.layoutKid(k, kx, cy, kw)
-	if h == 0 && selfCollapsing(k, l.w) && !(l.first && l.hoistTop) {
+	if h == 0 && selfCollapsing(k, l.w) && (!l.first || !l.hoistTop) {
 		// Its margins collapse together with the ones around it, and it
 		// does not count as the last child for a quirky bottom margin.
 		l.pend = collapse(cy-l.cursor, c.marginBottom(k, l.w))
