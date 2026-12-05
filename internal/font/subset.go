@@ -3,6 +3,7 @@ package font
 import (
 	"errors"
 	"io"
+	"runtime/debug"
 	"slices"
 	"sort"
 )
@@ -114,10 +115,20 @@ func subsetGlyf(r io.ReaderAt, dir tableDir, t *ttFont, keep []int) ([]byte, err
 
 // subsetCFF returns a CID-keyed CFF table with the outlines of the glyphs in
 // keep, each with its glyph id as CID.
-func subsetCFF(r io.ReaderAt, dir tableDir, keep []int) ([]byte, error) {
-	b := dir.read(r, tagCFF)
+func subsetCFF(r io.ReaderAt, dir tableDir, keep []int) (out []byte, err error) {
+	b, release := readCFF(r, dir)
 	if b == nil {
 		return nil, errNoCFF
+	}
+	if release != nil {
+		// A font file truncated while mapped faults instead of failing a read.
+		defer release()
+		defer debug.SetPanicOnFault(debug.SetPanicOnFault(true))
+		defer func() {
+			if recover() != nil {
+				out, err = nil, errNoCFF
+			}
+		}()
 	}
 	c, err := parseCFF(b)
 	if err != nil {
@@ -125,6 +136,19 @@ func subsetCFF(r io.ReaderAt, dir tableDir, keep []int) ([]byte, error) {
 	}
 	keep = keep[:sort.SearchInts(keep, len(c.charStrings))]
 	return c.subset(keep), nil
+}
+
+// readCFF returns the CFF table of a font file mapped into memory, with the
+// function that unmaps it, or else the table read into memory: a subset
+// touches only the outlines it keeps, a small part of a large CJK font.
+func readCFF(r io.ReaderAt, dir tableDir) ([]byte, func()) {
+	rec, ok := dir[tagCFF]
+	if ok && rec.length > 0 && rec.length <= maxTableSize && within(r, int64(rec.offset), int64(rec.length)) {
+		if b, release, ok := mapRange(r, int64(rec.offset), int64(rec.length)); ok {
+			return b, release
+		}
+	}
+	return dir.read(r, tagCFF), nil
 }
 
 // Errors from Subset.
