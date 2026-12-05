@@ -133,7 +133,14 @@ func newLoader(ctx context.Context, g *globalOptions, opts *pageOptions, tr *tra
 // releases their idle connections when the conversion ends.
 type transports struct {
 	mu sync.Mutex
-	m  map[transportKey]http.RoundTripper
+	m  map[transportKey]builtTransport
+}
+
+// builtTransport is a transport and whether the conversion built it for
+// itself, as opposed to one shared with other conversions.
+type builtTransport struct {
+	rt    http.RoundTripper
+	owned bool
 }
 
 // transportKey is the options a transport is built from.
@@ -151,34 +158,36 @@ func keyOf(opts *pageOptions) transportKey {
 // get returns the transport for opts, building it on first use.
 func (t *transports) get(g *globalOptions, opts *pageOptions) (http.RoundTripper, error) {
 	if t == nil {
-		return newTransport(g, opts)
+		b, err := newTransport(g, opts)
+		return b.rt, err
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	k := keyOf(opts)
-	if rt, ok := t.m[k]; ok {
-		return rt, nil
+	if b, ok := t.m[k]; ok {
+		return b.rt, nil
 	}
-	rt, err := newTransport(g, opts)
+	b, err := newTransport(g, opts)
 	if err != nil {
 		return nil, err
 	}
 	if t.m == nil {
-		t.m = map[transportKey]http.RoundTripper{}
+		t.m = map[transportKey]builtTransport{}
 	}
-	t.m[k] = rt
-	return rt, nil
+	t.m[k] = b
+	return b.rt, nil
 }
 
 // close closes the idle connections of the transports cloned for the
-// conversion. Every *http.Transport in t, guarded or not, is such a clone;
-// any other RoundTripper is shared with the rest of the program and left
-// alone.
+// conversion; shared ones keep theirs for the next conversion.
 func (t *transports) close() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	for _, rt := range t.m {
-		switch tr := rt.(type) {
+	for _, b := range t.m {
+		if !b.owned {
+			continue
+		}
+		switch tr := b.rt.(type) {
 		case *http.Transport:
 			tr.CloseIdleConnections()
 		case *guardedTransport:
@@ -188,11 +197,14 @@ func (t *transports) close() {
 }
 
 // newTransport builds the round tripper of a loader. HTTPTransport replaces
-// http.DefaultTransport as the starting point; when it is an *http.Transport
-// it is cloned and the proxy, client certificate and private network options
-// are applied to the clone. Any other RoundTripper is used as is and cannot
-// be combined with those options.
-func newTransport(g *globalOptions, opts *pageOptions) (http.RoundTripper, error) {
+// http.DefaultTransport as the starting point. Without proxy or client
+// certificate options it is used as is, so that its connections are reused
+// across conversions; with BlockPrivateNetworks and no HTTPTransport, all
+// conversions share one guarded clone of http.DefaultTransport. Otherwise
+// an *http.Transport is cloned and the options are applied to the clone,
+// which the conversion owns. Any other RoundTripper is used as is and
+// cannot be combined with those options.
+func newTransport(g *globalOptions, opts *pageOptions) (builtTransport, error) {
 	base := http.DefaultTransport
 	if g.Transport != nil {
 		base = g.Transport
@@ -200,25 +212,61 @@ func newTransport(g *globalOptions, opts *pageOptions) (http.RoundTripper, error
 	tr, ok := base.(*http.Transport)
 	if !ok {
 		if g.BlockPrivateNetworks || needsHTTPTransport(opts) {
-			return nil, optionError("HTTPTransport", errNeedsHTTPTransport)
+			return builtTransport{}, optionError("HTTPTransport", errNeedsHTTPTransport)
 		}
-		return base, nil
+		return builtTransport{rt: base}, nil
+	}
+	if !needsHTTPTransport(opts) {
+		switch {
+		case !g.BlockPrivateNetworks:
+			return builtTransport{rt: base}, nil
+		case g.Transport == nil && g.BlockedAddr == nil:
+			gt, err := sharedGuardedTransport(tr)
+			if err != nil {
+				return builtTransport{}, optionError("HTTPTransport", err)
+			}
+			return builtTransport{rt: gt}, nil
+		}
 	}
 	tr = tr.Clone()
 	if err := setProxy(tr, opts); err != nil {
-		return nil, err
+		return builtTransport{}, err
 	}
 	if err := setClientCert(tr, opts); err != nil {
-		return nil, err
+		return builtTransport{}, err
 	}
 	if g.BlockPrivateNetworks {
 		gt, err := guardTransport(tr, g.Transport != nil, g.BlockedAddr)
 		if err != nil {
-			return nil, optionError("HTTPTransport", err)
+			return builtTransport{}, optionError("HTTPTransport", err)
 		}
-		return gt, nil
+		return builtTransport{rt: gt, owned: true}, nil
 	}
-	return tr, nil
+	return builtTransport{rt: tr, owned: true}, nil
+}
+
+// guarded caches the guarded clone of http.DefaultTransport that
+// conversions share.
+var guarded struct {
+	mu   sync.Mutex
+	base *http.Transport
+	gt   *guardedTransport
+}
+
+// sharedGuardedTransport returns the guarded clone of base, which is
+// http.DefaultTransport, building it on first use or when the program has
+// replaced http.DefaultTransport since.
+func sharedGuardedTransport(base *http.Transport) (*guardedTransport, error) {
+	guarded.mu.Lock()
+	defer guarded.mu.Unlock()
+	if guarded.base != base {
+		gt, err := guardTransport(base.Clone(), false, nil)
+		if err != nil {
+			return nil, err
+		}
+		guarded.base, guarded.gt = base, gt
+	}
+	return guarded.gt, nil
 }
 
 var (
