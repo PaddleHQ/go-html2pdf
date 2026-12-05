@@ -531,20 +531,21 @@ func TestDeepStackLinear(t *testing.T) {
 		{"stray p end in spans", strings.Repeat("<span>", 511), strings.Repeat("</p>", n)},
 		{"tags in svg", "<svg>" + strings.Repeat("<g>", 510), strings.Repeat("<i>", n)},
 	}
-	fastest := func(src string) time.Duration {
-		d := time.Duration(1<<63 - 1)
-		for range 3 {
-			start := time.Now()
-			Parse(src)
-			d = min(d, time.Since(start))
-		}
-		return d
+	timed := func(src string) time.Duration {
+		start := time.Now()
+		Parse(src)
+		return time.Since(start)
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			shallow := fastest("<div>" + tt.tail)
-			deep := fastest(tt.deep + tt.tail)
-			assert.Less(t, deep, 5*shallow+50*time.Millisecond, "deep %v, shallow %v", deep, shallow)
+			// Interleaved best-of-7 keeps a busy runner or a GC pause from
+			// landing on one side only; a per-tag walk of the stack costs ~500x.
+			shallow, deep := time.Duration(1<<63-1), time.Duration(1<<63-1)
+			for range 7 {
+				shallow = min(shallow, timed("<div>"+tt.tail))
+				deep = min(deep, timed(tt.deep+tt.tail))
+			}
+			assert.Less(t, deep, 20*shallow+100*time.Millisecond, "deep %v, shallow %v", deep, shallow)
 		})
 	}
 }
