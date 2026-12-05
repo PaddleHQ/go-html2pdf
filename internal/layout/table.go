@@ -1,6 +1,9 @@
 package layout
 
-import "strconv"
+import (
+	"math"
+	"strconv"
+)
 
 type tCell struct {
 	b              *Box
@@ -650,8 +653,19 @@ func (c *ctx) layoutTable(b *Box, x, y, w float64) float64 {
 		cur += t.vs
 	}
 	t.endsAt = rowEnds(g)
+	t.top = y
+	if b.Node != nil {
+		if offs := c.screen[b.Node]; len(offs) == len(g.rows) {
+			t.screen = offs
+		}
+	}
+	var offs []float64
 	for ri, r := range g.rows {
+		offs = append(offs, cur-t.top)
 		cur = t.row(ri, r, cur)
+	}
+	if c.rowsOut != nil && b.Node != nil {
+		c.rowsOut[b.Node] = offs
 	}
 	if st.Collapse {
 		cur -= t.vs
@@ -672,6 +686,10 @@ type tableLayout struct {
 	// endsAt[ri] lists, in row then cell order, the cells whose last row
 	// is ri.
 	endsAt [][]*tCell
+	// top is the top of the table's content box; screen, if set, holds
+	// each row's offset from there in the screen layout (see screenRows).
+	top    float64
+	screen []float64
 }
 
 // columnEdges sets the column edges for a table content box at x of
@@ -712,17 +730,13 @@ func (t *tableLayout) row(ri int, r *tRow, cur float64) float64 {
 	c.rowStruts = 0
 	h := t.placeRow(ri, cur)
 	inner, gap := c.rowStruts, 0.0
-	room := t.footRoom(r)
-	if h+room > c.cfg.PageHeight+eps {
-		// The row and the footer cannot share a page: moving the row
-		// would not make room, so it moves only if it straddles alone.
-		room = 0
-	}
-	if c.straddles(cur, h+room) {
+	sc, h, moved := t.crosses(ri, r, s, cur, h)
+	if moved {
 		c.restore(s)
 		top := cur
 		t.paintFoot(r, cur)
 		cur = t.newPage(r, cur)
+		s = c.snap()
 		h = t.placeRow(ri, cur)
 		// QtWebKit keeps, below the row, the height that rows of tables
 		// inside it moving to a page added where it first laid it out. A
@@ -731,16 +745,110 @@ func (t *tableLayout) row(ri int, r *tRow, cur float64) float64 {
 		if ri > 0 {
 			inner += cur - top
 		}
+		if !sc.ok {
+			sc = t.screenHeights(ri, s, cur, h)
+		}
+		if sc.ok {
+			h, gap = max(h, sc.h), 0
+			sc.apply(t.g.rows[ri].cells)
+		}
 	}
 	c.rowStruts = outer + inner
 	t.finishRow(ri, cur, h)
 	t.onPage = true
 	t.overlayHeads(r, cur, h)
-	cur += h + gap + t.vs
+	cur = t.rowEnd(r, cur, h+gap) + t.vs
 	if t.breaksAfter(ri, r) {
 		cur = c.nextPage(cur - eps*2)
 	}
 	return cur
+}
+
+// crosses reports whether row r (index ri), laid out at cur after the
+// snapshot s with height h, must move to the next page, and returns its
+// screen-layout heights and its height, which they may raise.
+func (t *tableLayout) crosses(ri int, r *tRow, s snapshot, cur, h float64) (screenRow, float64, bool) {
+	if t.c.straddles(cur, h+t.roomBelow(r, h)) {
+		return screenRow{}, h, true
+	}
+	// The row's height where the screen layout left it may make it cross
+	// a page here.
+	sc := t.screenHeights(ri, s, cur, h)
+	if sc.ok {
+		h = max(h, sc.h)
+	}
+	return sc, h, t.c.straddles(cur, h+t.roomBelow(r, h))
+}
+
+// roomBelow returns the room row r, h high, needs below it on its page:
+// the footer's, unless the two cannot share a page, when moving the row
+// would not make room and it moves only if it straddles on its own.
+func (t *tableLayout) roomBelow(r *tRow, h float64) float64 {
+	room := t.footRoom(r)
+	if h+room > t.c.cfg.PageHeight+eps {
+		return 0
+	}
+	return room
+}
+
+// rowEnd returns where the space of row r, at cur and h high, ends.
+func (t *tableLayout) rowEnd(r *tRow, cur, h float64) float64 {
+	c := t.c
+	if c.paginating() && !c.atPageTop(cur) && c.atPageTop(cur+h) {
+		// QtWebKit takes a row ending on a page boundary for one crossing
+		// it: it moves the row's space, not its content, to the next page.
+		return t.newPage(r, cur) + h
+	}
+	return cur + h
+}
+
+// screenRow is the layout of a row at its offset in the screen layout.
+type screenRow struct {
+	ok    bool
+	h     float64   // the row's height there
+	cells []float64 // the heights of its cells there
+}
+
+// cellHeights returns the heights of cells as last laid out.
+func cellHeights(cells []*tCell) []float64 {
+	hs := make([]float64, len(cells))
+	for i, cell := range cells {
+		hs[i] = cell.h
+	}
+	return hs
+}
+
+// apply raises the heights of a row's cells, which align their content,
+// to those they had at the row's screen offset.
+func (sc screenRow) apply(cells []*tCell) {
+	for i, h := range sc.cells {
+		cells[i].h = max(cells[i].h, h)
+	}
+}
+
+// screenHeights returns the height row ri, laid out at cur with height h
+// after the snapshot s, takes in QtWebKit: its height laid out at its
+// offset in the screen layout, where its content may break across a page.
+// It then lays the row out at cur again, its cells keeping the heights
+// they had there. The result is not ok without a screen offset.
+func (t *tableLayout) screenHeights(ri int, s snapshot, cur, h float64) screenRow {
+	c := t.c
+	if r := t.g.rows[ri]; t.screen == nil || !c.paginating() || r.b != nil && r.b.St.AvoidInside {
+		return screenRow{}
+	}
+	cells := t.g.rows[ri].cells
+	at := t.top + t.screen[ri]
+	if math.Abs(at-cur) < eps || !c.straddles(at, h) {
+		return screenRow{ok: true, h: h, cells: cellHeights(cells)}
+	}
+	struts := c.rowStruts
+	c.restore(s)
+	sc := screenRow{ok: true, h: t.placeRow(ri, at), cells: cellHeights(cells)}
+	c.restore(s)
+	t.placeRow(ri, cur)
+	sc.apply(cells)
+	c.rowStruts = struts
+	return sc
 }
 
 // breaksBefore reports whether row ri, at cur, is forced onto a new page.
