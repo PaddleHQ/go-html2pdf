@@ -22,7 +22,7 @@ func validLonghand(name, v string) bool {
 		return true // var() is only checked once substituted
 	}
 	if lengthProps.Has(name) {
-		return validLength(v)
+		return validLength(name, v)
 	}
 	if name == propFontWeight {
 		return validFontWeight(v)
@@ -53,14 +53,40 @@ func validFontWeight(v string) bool {
 	return isMathFunction(v) // checked once computed
 }
 
-// validLength reports whether v is one keyword, number, length,
-// percentage or math function.
-func validLength(v string) bool {
+// validLength reports whether v is a valid value of the length longhand
+// name: one of its keywords, or a number, length, percentage or math
+// function.
+func validLength(name, v string) bool {
 	if t, whole := firstToken(v); t.kind == tkIdent {
-		return whole
+		return whole && lengthKeywords[name].Has(ascii.ToLower(v))
 	}
 	return isLength(v)
 }
+
+// intrinsicSizes are the sizing keywords QtWebKit takes for widths and
+// heights.
+const intrinsicSizes = `intrinsic min-intrinsic -webkit-min-content -webkit-max-content -webkit-fit-content
+	-webkit-fill-available`
+
+// lengthKeywords lists the keywords each length longhand takes.
+var lengthKeywords = func() map[string]ascii.WordSet {
+	m := map[string]ascii.WordSet{}
+	set := func(props, words string) {
+		w := ascii.Words(words)
+		for _, p := range strings.Fields(props) {
+			m[p] = w
+		}
+	}
+	set(`width height min-width min-height`, `auto `+intrinsicSizes)
+	set(`max-width max-height`, `none `+intrinsicSizes)
+	set(`top right bottom left margin-top margin-right margin-bottom margin-left flex-basis`, `auto`)
+	set(`border-top-width border-right-width border-bottom-width border-left-width outline-width`,
+		`thin medium thick`)
+	set(`letter-spacing word-spacing line-height`, `normal`)
+	set(`font-size`, `xx-small x-small small medium large x-large xx-large -webkit-xxx-large larger smaller`)
+	set(`vertical-align`, `baseline sub super text-top text-bottom middle top bottom -webkit-baseline-middle`)
+	return m
+}()
 
 // validLonghands reports whether every value a shorthand expands to is
 // valid for its longhand; one invalid component drops the shorthand.
