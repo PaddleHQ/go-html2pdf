@@ -19,12 +19,12 @@ import (
 // wkhtmltopdf 0.12.6 ignores @page rules altogether (its pages always take
 // the command line's size and margins), which is why this is opt-in.
 func (r *run) applyPageRules() {
-	cw, ch := r.pw-r.ml-r.mr, r.ph-r.mt-r.mb
+	cw, ch := r.contentWidth(), r.contentHeight()
 	var built []*objState
 	defer func() {
 		// The cascades were built for the media queries of the old content
 		// box (with LayoutMediaQueries); rebuild them if it changed.
-		if r.pw-r.ml-r.mr != cw || r.ph-r.mt-r.mb != ch {
+		if r.contentWidth() != cw || r.contentHeight() != ch {
 			for _, st := range built {
 				st.cascade = nil
 			}

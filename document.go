@@ -577,8 +577,8 @@ func (r *run) newFonts() *font.Collection {
 }
 
 // noContentArea reports whether the margins leave less than a point of the
-// page for content.
-func (r *run) noContentArea() bool { return r.pw-r.ml-r.mr <= 1 || r.ph-r.mt-r.mb <= 1 }
+// page for content, once paper and margins are rounded to device pixels.
+func (r *run) noContentArea() bool { return r.contentWidth() <= 1 || r.contentHeight() <= 1 }
 
 // snapContent places the content area on whole device pixels at the layout
 // resolution, as wkhtmltopdf's printer does: the paper and each margin are
@@ -588,8 +588,7 @@ func (r *run) noContentArea() bool { return r.pw-r.ml-r.mr <= 1 || r.ph-r.mt-r.m
 // Legal, symmetric and asymmetric margins, 96 and 300 dpi).
 func (r *run) snapContent() {
 	k, px := r.devicePixels()
-	r.cw = r.contentWidth()
-	r.ch = (px(r.ph) - px(r.mt) - px(r.mb)) / k
+	r.cw, r.ch = r.contentWidth(), r.contentHeight()
 	r.ml, r.mt = px(r.ml)/k, px(r.mt)/k
 }
 
@@ -598,6 +597,12 @@ func (r *run) snapContent() {
 func (r *run) contentWidth() float64 {
 	k, px := r.devicePixels()
 	return (px(r.pw) - px(r.ml) - px(r.mr)) / k
+}
+
+// contentHeight returns the content height in points on whole device pixels.
+func (r *run) contentHeight() float64 {
+	k, px := r.devicePixels()
+	return (px(r.ph) - px(r.mt) - px(r.mb)) / k
 }
 
 // devicePixels returns device pixels per point at the layout resolution and
@@ -835,7 +840,7 @@ func pageScale(o *pageOptions, cw, overflow float64) (scale, vw float64) {
 // in points: WebKit computes page rects in whole pixels, so content is cut
 // into pages at multiples of this rounded height.
 func pageHeight(ch, scale float64) float64 {
-	return math.Round(ch / scale)
+	return max(math.Round(ch/scale), 1)
 }
 
 func viewport(o *pageOptions, defW, defH float64) (w, h float64) {
@@ -884,9 +889,11 @@ func (r *run) mediaOptions(o *pageOptions, vw float64) css.Options {
 	w, h, ok := mediaViewport(o.ViewportSize)
 	if !ok && o.LayoutMediaQueries {
 		// The page's content box in CSS px, as the page is first laid out.
+		// Computed here, not read from r.cw and r.ch: headers and @page
+		// rules build their styles before snapContent runs.
 		w = vw
-		if r.cw > 0 {
-			h = vw * r.ch / r.cw
+		if cw := r.contentWidth(); cw > 0 {
+			h = vw * r.contentHeight() / cw
 		}
 	}
 	mo.ViewportWidth, mo.ViewportHeight = w, h
