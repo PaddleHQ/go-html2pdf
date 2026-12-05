@@ -1,5 +1,7 @@
 package layout
 
+import "math"
+
 // addAbs registers an absolutely positioned box with its containing block:
 // the nearest positioned ancestor, or the root for position: fixed.
 func (c *ctx) addAbs(k *Box, x, y float64) {
@@ -13,12 +15,13 @@ func (c *ctx) addAbs(k *Box, x, y float64) {
 	*frame = append(*frame, absEntry{k, x, y})
 }
 
-// Pager distributes a display list over pages. Each item goes to the pages
-// the caller adds it to; the clips enclosing it are opened on those pages
-// first, so that every page gets balanced IClipPush/IClipPop pairs around
-// its share of a clipped box, however many pages the box spans.
+// Pager distributes a display list over pages of a fixed height. Each item
+// goes to the pages it reaches; the clips enclosing it are opened on those
+// pages first, so that every page gets balanced IClipPush/IClipPop pairs
+// around its share of a clipped box, however many pages the box spans.
 type Pager struct {
 	Pages [][]Item
+	pageH float64
 	open  []pagerClip
 	depth []int // clips of open opened on each page: always a prefix of open
 }
@@ -28,9 +31,61 @@ type pagerClip struct {
 	pages []int
 }
 
-// NewPager returns a Pager for n pages.
-func NewPager(n int) *Pager {
-	return &Pager{Pages: make([][]Item, n), depth: make([]int, n)}
+// PageCount returns how many pages of height pageH a layout of the given
+// height fills, at least 1. It is not rounded to an int so that a caller can
+// reject a count above its page limit (+Inf included) before NewPager. With
+// pageH <= 0 everything is on one page.
+func PageCount(height, pageH float64) float64 {
+	if pageH <= 0 {
+		return 1
+	}
+	// a layout overrunning a page by less than half a px opens no new page
+	n := math.Ceil((height - 0.5) / pageH)
+	if !(n > 1) { // NaN too
+		return 1
+	}
+	return n
+}
+
+// NewPager returns a Pager for n pages of height pageH.
+func NewPager(n int, pageH float64) *Pager {
+	return &Pager{Pages: make([][]Item, n), pageH: pageH, depth: make([]int, n)}
+}
+
+// PageOf returns the page that document position y (in px) falls on.
+func (p *Pager) PageOf(y float64) int {
+	if p.pageH <= 0 {
+		return 0
+	}
+	// Clamp before converting: int() of NaN, ±Inf or a huge float differs by architecture.
+	pg := math.Floor((y + 0.01) / p.pageH)
+	if !(pg > 0) {
+		return 0
+	}
+	return int(min(pg, float64(len(p.Pages)-1)))
+}
+
+// Place adds a display list item to the pages it reaches: a text run to the
+// page of its baseline, an anchor or heading to the page of its top, and
+// anything else to every page it overlaps. Clip items open and close clips.
+// The 0.02 px nudges keep a baseline or bottom edge lying on a page boundary
+// on the page above.
+func (p *Pager) Place(it Item) {
+	if p.Clip(it) {
+		return
+	}
+	switch it.Kind {
+	case INone:
+	case IAnchor, IHeading:
+		p.Add(p.PageOf(it.Y), it)
+	case IText:
+		p.Add(p.PageOf(it.Base-0.02), it)
+	default:
+		p0, p1 := p.PageOf(it.Y), p.PageOf(it.Y+max(it.H, 0.02)-0.02)
+		for pg := p0; pg <= p1; pg++ {
+			p.Add(pg, it)
+		}
+	}
 }
 
 // Clip handles an IClipPush or IClipPop item and reports whether it was one.
