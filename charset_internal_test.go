@@ -22,14 +22,18 @@ func TestMetaCharset(t *testing.T) {
 		{"inside an attribute", `<a title='<meta charset="koi8-r">'></a><meta charset=gbk>`, "gbk"},
 		{"inside a doctype", `<!DOCTYPE html><meta charset=gbk>`, "gbk"},
 		{"metadata is not meta", `<metadata charset="koi8-r"><meta charset=gbk>`, "gbk"},
-		{"Kelvin sign is not k", "<meta charset=\"Koi8-r\">", "Koi8-r"},
+		{"Kelvin sign is not k", "<meta charset=\"Koi8-r\"><meta charset=gbk>", "gbk"},
 		{"long s is not s", "<meta charsſet=\"koi8-r\">", ""},
 		{"none", `<p>charset=koi8-r</p>`, ""},
+		{"unknown label skipped", `<meta charset="bogus"><meta charset="shift_jis">`, "shift_jis"},
+		{"unknown content-type skipped", `<meta http-equiv=content-type content="text/html; charset=bogus"><meta charset=gbk>`, "gbk"},
+		{"first attribute counts", `<meta charset="windows-1252" charset="shift_jis">`, "windows-1252"},
+		{"in the body", `<body><p>text</p><meta charset=gbk>`, "gbk"},
 	} {
 		assert.Equal(t, c.want, metaCharset([]byte(c.html)), c.name)
 	}
-	long := strings.Repeat(" ", maxPrescan) + `<meta charset=gbk>`
-	assert.Empty(t, metaCharset([]byte(long)), "past the prescan")
+	long := strings.Repeat("<p>text</p>", 20000) + `<meta charset=gbk>`
+	assert.Equal(t, "gbk", metaCharset([]byte(long)), "QtWebKit honours a <meta> anywhere")
 }
 
 func TestDecodeText(t *testing.T) {
@@ -40,6 +44,8 @@ func TestDecodeText(t *testing.T) {
 	assert.Equal(t, "é", decodeText([]byte("\xe9"), "text/html; charset=iso-8859-1", "utf-8", true), "Content-Type wins")
 	assert.Equal(t, "é", decodeText([]byte("\xef\xbb\xbf\xc3\xa9"), "text/html; charset=iso-8859-1", "", true), "a BOM wins")
 	assert.Equal(t, "é", decodeText([]byte("\xe9"), "", "latin1", false), "the Encoding default")
+	assert.Equal(t, "<meta charset=latin1>é", decodeText([]byte("<meta charset=latin1>\xe9"), "text/html; charset=bogus", "", true),
+		"an unknown Content-Type charset is ignored")
 }
 
 // Every WHATWG label of UTF-16 found by the prescan means UTF-8, and
