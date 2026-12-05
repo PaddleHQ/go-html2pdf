@@ -42,7 +42,7 @@ func validFontWeight(v string) bool {
 		return false
 	case t.kind == tkIdent:
 		switch ascii.ToLower(v) {
-		case "normal", "bold", "bolder", "lighter":
+		case "normal", weightBold, weightBolder, weightLighter:
 			return true
 		}
 		return false
