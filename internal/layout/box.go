@@ -95,6 +95,10 @@ type buildEnv struct {
 
 // build creates the box (if any) for a DOM node.
 func (c *ctx) build(n *dom.Node, ps *Style, env buildEnv) *Box {
+	if c.tick() {
+		return nil
+	}
+	c.boxes++
 	switch n.Type {
 	case dom.TextNode:
 		if n.Data == "" {
