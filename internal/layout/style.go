@@ -164,9 +164,13 @@ func (s *Style) decorated() bool {
 	return s.BgColor.A > 0 || s.BgImage != "" || s.hasBorder()
 }
 
+// rootFamily is the root's font family. It is shared, so that the
+// inherited family of every layout's root has one identity (see styleKey).
+var rootFamily = []string{"serif"}
+
 func rootStyle() *Style {
 	return &Style{
-		Display: displayBlock, Color: Color{A: 1}, Family: []string{"serif"}, FontSize: 16, Weight: 400, Alpha: 1, Opacity: 1,
+		Display: displayBlock, Color: Color{A: 1}, Family: rootFamily, FontSize: 16, Weight: 400, Alpha: 1, Opacity: 1,
 	}
 }
 
@@ -184,25 +188,27 @@ func (c *ctx) computeStyle(decl *css.Computed, p *Style) *Style {
 // custom properties pv. It also returns the element's own custom
 // properties, which its children inherit.
 func (c *ctx) computeStyleEnv(decl *css.Computed, p *Style, pv *varEnv) (*Style, *varEnv) {
-	s, env, _ := c.computeStyleKeyed(decl, p, pv)
+	s, env, _, _ := c.computeStyleKeyed(decl, p, pv)
 	return s, env
 }
 
 // computeStyleKeyed is computeStyleEnv; keyed is false when the style read a
 // parent field that inheritedKey leaves out, through inherit on a property
-// that is not inherited.
-func (c *ctx) computeStyleKeyed(decl *css.Computed, p *Style, pv *varEnv) (s *Style, env *varEnv, keyed bool) {
+// that is not inherited, or the body's color, and viewport is true when it
+// resolved a viewport unit.
+func (c *ctx) computeStyleKeyed(decl *css.Computed, p *Style, pv *varEnv) (s *Style, env *varEnv, keyed, viewport bool) {
 	if p == nil {
 		p = rootStyle()
 	}
 	s = initialStyle(p)
 	env = pv
+	c.usedViewport = false
 	if hasCustomProps(decl) {
 		env = c.customEnv(decl, pv)
 	}
 	sc := styleComputer{
 		c: c, decl: decl, p: p, s: s, env: env,
-		lc: lenCtx{em: p.FontSize, rem: c.remSize, vw: c.cfg.Width, vh: c.cfg.ViewportHeight, strict: c.strict},
+		lc: lenCtx{em: p.FontSize, rem: c.remSize, vw: c.cfg.Width, vh: c.cfg.ViewportHeight, strict: c.strict, viewport: &c.usedViewport},
 	}
 	sc.wideKeywords()
 	sc.fontSize()
@@ -225,7 +231,7 @@ func (c *ctx) computeStyleKeyed(decl *css.Computed, p *Style, pv *varEnv) (s *St
 	if s.Display == displayTableCell {
 		s.Margin = [4]Length{}
 	}
-	return s, env, !sc.readParent
+	return s, env, !sc.readParent && !sc.readBody, c.usedViewport
 }
 
 // initialStyle returns the style of a child of p before its declarations
@@ -259,6 +265,9 @@ type styleComputer struct {
 	// readParent is set when a property took a parent field that is not
 	// inherited (see computeStyleKeyed).
 	readParent bool
+	// readBody is set when a property took the body's color, which is
+	// outside the key too.
+	readBody bool
 }
 
 // val returns the declared value of a property, or false if it is not
@@ -535,6 +544,7 @@ func (sc *styleComputer) colors() {
 			s.Color = col
 		} else if v == "-webkit-text" {
 			s.Color = sc.c.textColor()
+			sc.readBody = true
 		}
 	}
 	if v, ok := sc.val("background-color"); ok {
@@ -557,7 +567,7 @@ func (sc *styleComputer) colors() {
 func (sc *styleComputer) font() {
 	s := sc.s
 	if v, ok := sc.val("font-family"); ok {
-		s.Family = css.SplitFamilies(v)
+		s.Family = sc.c.families(v)
 	}
 	if v, ok := sc.val("font-weight"); ok {
 		sc.fontWeight(v)

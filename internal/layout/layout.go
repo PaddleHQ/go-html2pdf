@@ -22,8 +22,11 @@ type Config struct {
 	// image item will carry as URL, with its intrinsic size. inherited holds
 	// the parent's computed values and custom properties, and rootFontSize
 	// the root element's font size that rem refers to (see svg.Options).
-	InlineSVG    func(n *dom.Node, inherited map[string]string, rootFontSize float64) (key string, w, h float64, ok bool)
-	MinFontSize  float64
+	InlineSVG   func(n *dom.Node, inherited map[string]string, rootFontSize float64) (key string, w, h float64, ok bool)
+	MinFontSize float64
+	// Styles, if set, shares computed styles with the document's other
+	// layouts (see StyleCache).
+	Styles       *StyleCache
 	NoImages     bool
 	NoBackground bool
 	Forms        bool
@@ -96,7 +99,12 @@ type ctx struct {
 	missing map[missKey]bool         // reported to Config.MissingGlyph
 	styles  map[styleKey]cachedStyle // see (*ctx).style
 	envs    map[envKey]*varEnv       // interned custom property environments
-	strict  bool                     // a standards-mode document; see lenCtx
+	// famLists interns font-family lists; see (*ctx).families.
+	famLists map[string][]string
+	// usedViewport records a viewport unit in the style being computed;
+	// it lives here so that taking its address does not allocate.
+	usedViewport bool
+	strict       bool // a standards-mode document; see lenCtx
 	// bodyColor is the body's color once its style is computed: QtWebKit's
 	// -webkit-text, the document text color.
 	bodyColor *Color
@@ -190,7 +198,9 @@ func Layout(doc *dom.Node, cfg Config) *Result {
 }
 
 func newCtx(doc *dom.Node, cfg Config) *ctx {
-	return &ctx{cfg: cfg, remSize: 16, faces: map[faceKey]*font.Selection{}, strict: standardsMode(doc)}
+	c := &ctx{cfg: cfg, remSize: 16, faces: map[faceKey]*font.Selection{}, strict: standardsMode(doc)}
+	c.attachStyles()
+	return c
 }
 
 // layoutDoc builds and lays out the box tree of doc, setting *bg to its
