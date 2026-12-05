@@ -77,8 +77,9 @@ type Style struct {
 	Collapse bool
 	Spacing  [2]float64
 
-	RTL     bool // direction: rtl
-	Alpha   float64
+	RTL     bool    // direction: rtl
+	Alpha   float64 // opacity times the ancestors' opacities
+	Opacity float64 // the element's own opacity, which opacity: inherit takes
 	Content string
 }
 
@@ -104,7 +105,7 @@ func (s *Style) Kerning() bool {
 
 func rootStyle() *Style {
 	return &Style{
-		Display: displayBlock, Color: Color{A: 1}, Family: []string{"serif"}, FontSize: 16, Weight: 400, Alpha: 1,
+		Display: displayBlock, Color: Color{A: 1}, Family: []string{"serif"}, FontSize: 16, Weight: 400, Alpha: 1, Opacity: 1,
 	}
 }
 
@@ -147,7 +148,7 @@ func initialStyle(p *Style) *Style {
 	s := &Style{
 		W: autoLen, H: autoLen, MinW: autoLen, MaxW: noneLen, MaxH: noneLen,
 		Top: autoLen, Right: autoLen, Bottom: autoLen, Left: autoLen,
-		RTL: p.RTL,
+		RTL: p.RTL, Opacity: 1,
 		// inherited
 		Visibility: p.Visibility, Color: p.Color, Family: p.Family, FontSize: p.FontSize,
 		Italic: p.Italic, Weight: p.Weight, LH: p.LH, TextAlign: p.TextAlign, WebkitAlign: p.WebkitAlign,
@@ -204,6 +205,7 @@ var wideProps = map[string]wideProp{
 	"list-style-type":  {true, func(d, s *Style) { d.ListType = s.ListType }},
 	"direction":        {true, func(d, s *Style) { d.RTL = s.RTL }},
 	"color":            {true, func(d, s *Style) { d.Color = s.Color }},
+	"opacity":          {false, func(d, s *Style) { d.Opacity = s.Opacity }},
 	"background-color": {false, func(d, s *Style) { d.BgColor = s.BgColor }},
 	"font-family":      {true, func(d, s *Style) { d.Family = s.Family }},
 	"font-weight":      {true, func(d, s *Style) { d.Weight = s.Weight }},
@@ -333,9 +335,10 @@ func (sc *styleComputer) colors() {
 	}
 	if v, ok := sc.val("opacity"); ok {
 		if f, ok := numberValue(v); ok {
-			s.Alpha = sc.p.Alpha * min(max(f, 0), 1)
+			s.Opacity = min(max(f, 0), 1)
 		}
 	}
+	s.Alpha = sc.p.Alpha * s.Opacity
 }
 
 // font computes the font family, weight and style, and the line height.
