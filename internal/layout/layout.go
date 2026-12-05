@@ -742,12 +742,13 @@ func (l *blockLayout) autoMargins() {
 }
 
 // autoSides reports which horizontal margins act as auto: those declared
-// so, and for a box of definite width the ones its parent's -webkit-left,
-// -webkit-right or -webkit-center text-align implies.
+// so, and for a box of definite width or a table (which shrinks to fit)
+// the ones its parent's -webkit-left, -webkit-right or -webkit-center
+// text-align implies.
 func (l *blockLayout) autoSides() (la, ra bool) {
 	st := l.st
 	la, ra = st.Margin[left].auto(), st.Margin[right].auto()
-	if !st.W.set() {
+	if !st.W.set() && !l.b.isTable() {
 		return la, ra
 	}
 	switch l.b.parentAlign {
