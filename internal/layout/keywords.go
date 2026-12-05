@@ -9,6 +9,8 @@ const (
 	kwNormal   = "normal"
 	kwInherit  = "inherit"
 	kwInitial  = "initial"
+	kwUnset    = "unset"
+	kwRevert   = "revert"
 	kwHidden   = "hidden"
 	kwLeft     = "left"
 	kwRight    = "right"
