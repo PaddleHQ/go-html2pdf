@@ -61,17 +61,23 @@ func (c *ctx) cutRun(from int, cut *Item, right float64) {
 		mark = []rune("...")
 	}
 	mw := 0.0
-	for _, r := range mark {
-		mw += textAdvance(cut, r)
+	for i, r := range mark {
+		mw += textAdvance(cut, r) + itemKern(cut, runeBefore(mark, i), r)
 	}
+	// markAfter is the width of the mark after the character last.
+	markAfter := func(last rune) float64 { return mw + itemKern(cut, last, mark[0]) }
 	rs := []rune(cut.Text)
 	n, w := 0, 0.0
-	for n < len(rs) && cut.X+w+textAdvance(cut, rs[n])+mw <= right+eps {
-		w += textAdvance(cut, rs[n])
+	for n < len(rs) {
+		adv := textAdvance(cut, rs[n]) + itemKern(cut, runeBefore(rs, n), rs[n])
+		if cut.X+w+adv+markAfter(rs[n]) > right+eps {
+			break
+		}
+		w += adv
 		n++
 	}
 	cut.Text = string(append(rs[:n:n], mark...))
-	cut.W = w + mw
+	cut.W = w + markAfter(runeBefore(rs, n))
 	x, base := cut.X, cut.Base
 	for i := from; i < len(c.items); i++ {
 		if it := &c.items[i]; it != cut && it.Kind == IText && it.Base == base && it.X >= x {
@@ -94,6 +100,23 @@ func (c *ctx) overflowingText(from int, right float64) map[float64]*Item {
 		}
 	}
 	return cuts
+}
+
+// runeBefore returns rs[i-1], or 0 at the start.
+func runeBefore(rs []rune, i int) rune {
+	if i > 0 {
+		return rs[i-1]
+	}
+	return 0
+}
+
+// itemKern is the pair kerning between prev and r in the text item it, or 0
+// when it is not kerned or prev is 0.
+func itemKern(it *Item, prev, r rune) float64 {
+	if !it.Kern || prev == 0 {
+		return 0
+	}
+	return it.Face.Kern(it.Face.GlyphID(prev), it.Face.GlyphID(r)) * it.Size / 1000
 }
 
 // textAdvance is the advance of r in the text item it, with its letter
