@@ -221,6 +221,11 @@ func TestValues(t *testing.T) {
 		_, ok := parseLength(in, lc)
 		assert.False(t, ok, "parseLength(%q)", in)
 	}
+	m, k := listMarker(listUpperRoman, 14)
+	assert.Equal(t, "XIV.", m, "roman marker")
+	assert.Equal(t, markerText, k, "roman marker kind")
+	m, _ = listMarker(listLowerAlpha, 28)
+	assert.Equal(t, "ab.", m, "alpha marker")
 }
 
 func TestUnitlessLengthsAreQuirks(t *testing.T) {
@@ -283,6 +288,13 @@ func TestMinContentBreaksAtZeroWidthSpace(t *testing.T) {
 	}
 	assert.InDelta(t, width(400, "WWWW"), width(1, "WWWW\u200bWWWW"), 0.01, "min-content breaks at U+200B")
 	assert.InDelta(t, width(400, "WWWW"), width(1, "WW\u200bWWWW\u200b"), 0.01, "U+200B adds no width")
+}
+
+func TestCSSString(t *testing.T) {
+	attr := func(name string) string { return "<" + name + ">" }
+	assert.Equal(t, "aA-<title>z", cssString(`"a\41 -" attr( title ) 'z'`, attr))
+	assert.Equal(t, "x", cssString(`"x" attr(open`, attr), "unclosed attr()")
+	assert.Equal(t, "�", cssString(`"\0"`, attr), "NUL escape")
 }
 
 // In quirks mode QtWebKit drops the user-agent sheet's quirky margins (the
