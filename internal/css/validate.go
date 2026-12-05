@@ -73,7 +73,7 @@ var lengthKeywords = func() map[string]ascii.WordSet {
 	m := map[string]ascii.WordSet{}
 	set := func(props, words string) {
 		w := ascii.Words(words)
-		for _, p := range strings.Fields(props) {
+		for p := range strings.FieldsSeq(props) {
 			m[p] = w
 		}
 	}
