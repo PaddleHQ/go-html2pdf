@@ -164,7 +164,7 @@ func (c *ctx) buildElement(n *dom.Node, ps *Style, env buildEnv) *Box {
 		mirrorIndent(st, n.Tag, decl)
 	}
 	b.Anchor = anchorOf(n)
-	if r, done := c.buildTag(b, ps, &env); done {
+	if r, done := c.buildTag(b, ps, &env, decl); done {
 		return r
 	}
 	if st.Display == displayInline {
@@ -234,7 +234,7 @@ func mirrorIndent(st *Style, tag string, decl *css.Computed) {
 // buildTag does what is particular to the element's tag; for the elements
 // that become a box of their own kind it returns that box (or nil) and
 // true.
-func (c *ctx) buildTag(b *Box, ps *Style, env *buildEnv) (*Box, bool) {
+func (c *ctx) buildTag(b *Box, ps *Style, env *buildEnv, decl *css.Computed) (*Box, bool) {
 	n := b.Node
 	switch n.Tag {
 	case elemBr:
@@ -245,7 +245,7 @@ func (c *ctx) buildTag(b *Box, ps *Style, env *buildEnv) (*Box, bool) {
 	case elemImg:
 		return c.buildImage(b), true
 	case elemInput, elemSelect, elemTextarea:
-		return c.buildControl(b), true
+		return c.buildControl(b, decl), true
 	case elemSVG, "canvas", "iframe", "video", "audio", "object", "embed", "math":
 		return c.buildEmbedded(b, ps, env.vars), true
 	case elemA:
@@ -256,7 +256,7 @@ func (c *ctx) buildTag(b *Box, ps *Style, env *buildEnv) (*Box, bool) {
 	case "h1", "h2", "h3", "h4", "h5", "h6":
 		b.Heading = int(n.Tag[1] - '0')
 	case elemButton:
-		c.controlDefaults(b.St, true)
+		c.controlDefaults(b.St, true, decl)
 	}
 	return nil, false
 }
@@ -506,28 +506,54 @@ func (c *ctx) brokenImage(b *Box) *Box {
 	return b
 }
 
-// controlDefaults gives form controls their native look unless styled.
-func (c *ctx) controlDefaults(st *Style, button bool) {
+// controlDefaults gives form controls their native look in the parts the
+// author's style does not declare: as in QtWebKit, "border:none" or
+// "padding:0" is a style, not a missing one.
+func (c *ctx) controlDefaults(st *Style, button bool, decl *css.Computed) {
 	if st.Display == displayInline {
 		st.Display = displayInlineBlock
 	}
-	if !st.hasBorder() && st.BorderS[top] == borderNone {
+	if !declares(decl, borderLonghands) {
 		controlBorder(st)
 	}
-	if st.Padding == [4]Length{} {
+	if !declares(decl, paddingLonghands) {
 		h := 2.0
 		if button {
 			h = 6
 		}
 		st.Padding = [4]Length{{V: 1}, {V: h}, {V: 1}, {V: h}}
 	}
-	if st.BgColor.A == 0 && !c.cfg.NoBackground {
+	if !declares(decl, backgroundLonghands) && !c.cfg.NoBackground {
 		if button {
 			st.BgColor = Color{R: 0.94, G: 0.94, B: 0.94, A: 1}
 		} else {
 			st.BgColor = Color{R: 1, G: 1, B: 1, A: 1}
 		}
 	}
+}
+
+// The longhands whose declaration turns off a part of a control's native look.
+var (
+	borderLonghands = []string{
+		"border-top-style", "border-right-style", "border-bottom-style", "border-left-style",
+		"border-top-width", "border-right-width", "border-bottom-width", "border-left-width",
+	}
+	paddingLonghands    = []string{"padding-top", "padding-right", "padding-bottom", "padding-left"}
+	marginLonghands     = []string{"margin-top", "margin-right", "margin-bottom", "margin-left"}
+	backgroundLonghands = []string{"background-color", "background-image"}
+)
+
+// declares reports whether the cascade declares any of the properties.
+func declares(decl *css.Computed, props []string) bool {
+	if decl == nil {
+		return false
+	}
+	for _, p := range props {
+		if _, ok := decl.Decls[p]; ok {
+			return true
+		}
+	}
+	return false
 }
 
 // controlBorder gives an unstyled form control its native border.
@@ -548,7 +574,7 @@ type controlText struct {
 	button      bool // the control is a button
 }
 
-func (c *ctx) buildControl(b *Box) *Box {
+func (c *ctx) buildControl(b *Box, decl *css.Computed) *Box {
 	n, st := b.Node, b.St
 	b.Kind = KBlock
 	var ctl controlText
@@ -559,7 +585,7 @@ func (c *ctx) buildControl(b *Box) *Box {
 		case "hidden", "image", "file", "range", "color":
 			return nil
 		case "checkbox", "radio":
-			return c.buildCheck(b, typ)
+			return c.buildCheck(b, typ, decl)
 		}
 		ctl = c.inputText(b, typ)
 	case elemSelect:
@@ -568,18 +594,18 @@ func (c *ctx) buildControl(b *Box) *Box {
 	case elemTextarea:
 		ctl = c.textareaText(b)
 	}
-	c.controlDefaults(st, ctl.button)
+	c.controlDefaults(st, ctl.button, decl)
 	c.controlContent(b, ctl)
 	return b
 }
 
 // buildCheck builds a checkbox or radio button.
-func (c *ctx) buildCheck(b *Box, typ string) *Box {
+func (c *ctx) buildCheck(b *Box, typ string, decl *css.Computed) *Box {
 	n, st := b.Node, b.St
 	b.Kind = KCheck
 	b.Radio = typ == "radio"
 	b.Checked = n.HasAttr("checked")
-	if st.Margin == [4]Length{} {
+	if !declares(decl, marginLonghands) {
 		st.Margin = [4]Length{{V: 3}, {V: 3}, {V: 3}, {V: 4}}
 	}
 	if c.cfg.Forms && !b.Radio {
