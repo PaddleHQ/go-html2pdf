@@ -8,6 +8,7 @@ package font
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -40,6 +41,7 @@ type source struct {
 	once   sync.Once
 	tt     *ttFont
 	err    error
+	cache  *tableCache // shared by the faces of one file
 }
 
 // Face is a single font face: either a TrueType/OpenType face (from a file or from
@@ -47,10 +49,12 @@ type source struct {
 type Face struct {
 	psName       string
 	family       string
+	legacyFamily string // name ID 1 when it differs from the typographic family
 	subfamily    string
 	bold, italic bool
-	weight       int // usWeightClass
-	width        int // usWidthClass, 5 = normal
+	weight       int  // usWeightClass
+	width        int  // usWidthClass, 5 = normal
+	colorBitmaps bool // sbix/CBDT color glyphs, which PDF output cannot show
 
 	std *stdFont // non-nil for a standard font
 	src *source  // nil for a standard font
@@ -88,13 +92,13 @@ func (f sizedFile) close() { _ = f.file.Close() }
 func openSized(path string) (sizedFile, error) {
 	file, err := os.Open(path) //nolint:gosec // G304: opening the font file the caller named is the purpose
 	if err != nil {
-		return sizedFile{}, err //nolint:wrapcheck // the *fs.PathError names the operation and file; callers add the "font:" context
+		return sizedFile{}, fmt.Errorf("font: %w", err)
 	}
 	fi, err := file.Stat()
 	if err != nil {
 		// Already failing: the Stat error is the one to report.
 		_ = file.Close()
-		return sizedFile{}, err //nolint:wrapcheck // the *fs.PathError names the operation and file; callers add the "font:" context
+		return sizedFile{}, fmt.Errorf("font: %w", err)
 	}
 	return sizedFile{io.NewSectionReader(file, 0, fi.Size()), file}, nil
 }
@@ -116,6 +120,9 @@ func (s *source) load() *ttFont {
 			return
 		}
 		defer done()
+		if s.cache != nil {
+			r = &cachedReader{ReaderAt: r, cache: s.cache}
+		}
 		s.tt, s.err = loadTT(r, s.offset)
 	})
 	return s.tt

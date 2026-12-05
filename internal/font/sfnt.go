@@ -5,6 +5,11 @@ import (
 	"errors"
 	"io"
 	"sort"
+	"strings"
+	"sync"
+	"unicode/utf16"
+
+	"golang.org/x/text/encoding/charmap"
 )
 
 // Bounds-checked big-endian accessors: out-of-range reads yield zero so that
@@ -75,6 +80,7 @@ func (r *reader) err() error {
 type headTable struct {
 	unitsPerEm uint16
 	bbox       [4]int16
+	macStyle   uint16
 	locFormat  int16
 }
 
@@ -87,7 +93,8 @@ func parseHead(b []byte) (headTable, error) {
 	for i := range h.bbox {
 		h.bbox[i] = r.i16()
 	}
-	r.skip(6)
+	h.macStyle = r.u16()
+	r.skip(4)
 	h.locFormat = r.i16()
 	r.skip(2)
 	return h, r.err()
@@ -122,16 +129,24 @@ func parseMaxp(b []byte) (maxpTable, error) {
 // os2Table holds the OS/2 fields in use. The table comes in several lengths,
 // so the flags say which groups of fields are present.
 type os2Table struct {
-	winAscent, winDescent uint16
-	xHeight, capHeight    int16
-	hasWin, hasHeights    bool
+	weightClass, widthClass uint16
+	fsSelection             uint16
+	winAscent, winDescent   uint16
+	xHeight, capHeight      int16
+	hasStyle, hasWin        bool
+	hasHeights              bool
 }
 
 func parseOS2(b []byte) os2Table {
 	r := newReader(b)
 	var o os2Table
 	version := r.u16()
-	r.skip(72)
+	r.skip(2)
+	o.weightClass, o.widthClass = r.u16(), r.u16()
+	r.skip(54)
+	o.fsSelection = r.u16()
+	o.hasStyle = r.err() == nil
+	r.skip(10)
 	o.winAscent, o.winDescent = r.u16(), r.u16()
 	o.hasWin = r.err() == nil
 	r.skip(8)
@@ -156,6 +171,10 @@ func parsePost(b []byte) (postTable, error) {
 	return p, r.err()
 }
 
+func put16(b []byte, i int, v uint16) { binary.BigEndian.PutUint16(b[i:], v) }
+
+func put32(b []byte, i int, v uint32) { binary.BigEndian.PutUint32(b[i:], v) }
+
 type tableRec struct{ offset, length uint32 }
 
 type tableDir map[string]tableRec
@@ -164,24 +183,62 @@ const maxTableSize = 512 << 20
 
 // Table tags.
 const (
+	tagCBDT = "CBDT"
 	tagCmap = "cmap"
+	tagCvt  = "cvt "
 	tagGlyf = "glyf"
 	tagHead = "head"
 	tagHhea = "hhea"
 	tagHmtx = "hmtx"
 	tagLoca = "loca"
 	tagMaxp = "maxp"
+	tagName = "name"
 	tagOS2  = "OS/2"
 	tagPost = "post"
+	tagSbix = "sbix"
 )
 
 var (
-	errNotSFNT       = errors.New("font: not a TrueType/OpenType file")
-	errTruncated     = errors.New("font: table truncated")
-	errMetricsTables = errors.New("font: head/hhea/maxp table missing or truncated")
-	errUnitsPerEm    = errors.New("font: bad unitsPerEm")
-	errHmtx          = errors.New("font: hmtx table missing or truncated")
+	errNotSFNT        = errors.New("font: not a TrueType/OpenType file")
+	errTruncated      = errors.New("font: table truncated")
+	errMetricsTables  = errors.New("font: head/hhea/maxp table missing or truncated")
+	errUnitsPerEm     = errors.New("font: bad unitsPerEm")
+	errHmtx           = errors.New("font: hmtx table missing or truncated")
+	errNoGlyf         = errors.New("font: no TrueType (glyf) or CFF outlines; bitmap-only fonts are not supported")
+	errRequiredTables = errors.New("font: required tables missing")
 )
+
+// faceOffsets returns the offset of every sfnt table directory in the file:
+// one for a plain font, one per face for a TrueType collection.
+func faceOffsets(r io.ReaderAt) ([]uint32, error) {
+	var h [12]byte
+	if _, err := r.ReadAt(h[:], 0); err != nil {
+		return nil, errNotSFNT
+	}
+	switch string(h[:4]) {
+	case "\x00\x01\x00\x00", "true", "OTTO":
+		return []uint32{0}, nil
+	case "ttcf":
+		n := int(u32(h[:], 8))
+		if n <= 0 || n > 4096 || !within(r, 12, 4*int64(n)) {
+			return nil, errNotSFNT
+		}
+		buf := make([]byte, 4*n)
+		if _, err := r.ReadAt(buf, 12); err != nil {
+			return nil, errNotSFNT
+		}
+		offs := make([]uint32, 0, n)
+		seen := make(map[uint32]bool, n)
+		for i := range n {
+			if off := u32(buf, 4*i); !seen[off] {
+				seen[off] = true
+				offs = append(offs, off)
+			}
+		}
+		return offs, nil
+	}
+	return nil, errNotSFNT
+}
 
 func readDir(r io.ReaderAt, off uint32) (tableDir, error) {
 	var h [12]byte
@@ -204,14 +261,85 @@ func readDir(r io.ReaderAt, off uint32) (tableDir, error) {
 	return dir, nil
 }
 
+func (d tableDir) has(tags ...string) bool {
+	for _, t := range tags {
+		if _, ok := d[t]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
 // within reports whether n bytes at off lie inside r, when r knows its
 // size (bytes.Reader, io.SectionReader). Checking before allocating stops a
 // tiny malformed font from claiming tables of hundreds of megabytes.
 func within(r io.ReaderAt, off, n int64) bool {
+	if c, ok := r.(*cachedReader); ok {
+		r = c.ReaderAt
+	}
 	if s, ok := r.(interface{ Size() int64 }); ok {
 		return off >= 0 && n >= 0 && off+n <= s.Size()
 	}
 	return true
+}
+
+// tableCache memoizes the tables read from one font file, so that the faces
+// of a collection that share tables read them once, and caps the bytes read
+// at a multiple of the file size. Cached slices must not be modified.
+type tableCache struct {
+	mu    sync.Mutex
+	tabs  map[tableRec][]byte
+	spent int64
+	limit int64
+}
+
+const (
+	cacheBudgetFactor = 4
+	unknownSize       = 1 << 60
+)
+
+func newTableCache(size int64) *tableCache {
+	return &tableCache{tabs: map[tableRec][]byte{}, limit: cacheBudgetFactor * size}
+}
+
+// cachedReader reads whole tables through a tableCache.
+type cachedReader struct {
+	io.ReaderAt
+	cache *tableCache
+}
+
+// readerSize returns the size of r, or a very large value if r does not
+// know it.
+func readerSize(r io.ReaderAt) int64 {
+	if s, ok := r.(interface{ Size() int64 }); ok {
+		return s.Size()
+	}
+	return unknownSize
+}
+
+func (c *cachedReader) table(rec tableRec) []byte {
+	c.cache.mu.Lock()
+	defer c.cache.mu.Unlock()
+	if b, ok := c.cache.tabs[rec]; ok {
+		return b
+	}
+	if c.cache.spent+int64(rec.length) > c.cache.limit {
+		return nil
+	}
+	b := readTable(c.ReaderAt, rec)
+	if b != nil {
+		c.cache.spent += int64(rec.length)
+		c.cache.tabs[rec] = b
+	}
+	return b
+}
+
+func readTable(r io.ReaderAt, rec tableRec) []byte {
+	buf := make([]byte, rec.length)
+	if _, err := r.ReadAt(buf, int64(rec.offset)); err != nil {
+		return nil
+	}
+	return buf
 }
 
 // read returns the table's bytes, or nil if it is absent or unreadable.
@@ -220,11 +348,10 @@ func (d tableDir) read(r io.ReaderAt, tag string) []byte {
 	if !ok || rec.length == 0 || rec.length > maxTableSize || !within(r, int64(rec.offset), int64(rec.length)) {
 		return nil
 	}
-	buf := make([]byte, rec.length)
-	if _, err := r.ReadAt(buf, int64(rec.offset)); err != nil {
-		return nil
+	if c, ok := r.(*cachedReader); ok {
+		return c.table(rec)
 	}
-	return buf
+	return readTable(r, rec)
 }
 
 // readRange reads n bytes at offset off within the table.
@@ -239,6 +366,158 @@ func (d tableDir) readRange(r io.ReaderAt, tag string, off, n uint32) []byte {
 		return nil
 	}
 	return buf
+}
+
+const (
+	nameFamily        = 1
+	nameSubfamily     = 2
+	namePostScript    = 6
+	nameTypoFamily    = 16
+	nameTypoSubfamily = 17
+)
+
+// parseNames extracts the name records we care about, preferring English
+// Windows strings, then English Macintosh, then Unicode-platform ones.
+func parseNames(b []byte) map[uint16]string {
+	out := map[uint16]string{}
+	rank := map[uint16]int{}
+	count := int(u16(b, 2))
+	strOff := int(u16(b, 4))
+	for i := range count {
+		rec := 6 + 12*i
+		platform, enc, lang, id := u16(b, rec), u16(b, rec+2), u16(b, rec+4), u16(b, rec+6)
+		if !wantedName(id) {
+			continue
+		}
+		rk := nameRank(platform, enc, lang)
+		if rk == 0 || rk <= rank[id] {
+			continue
+		}
+		start := strOff + int(u16(b, rec+10))
+		end := start + int(u16(b, rec+8))
+		if start < 0 || end > len(b) || start >= end {
+			continue
+		}
+		if s := strings.TrimSpace(decodeName(platform, b[start:end])); s != "" {
+			out[id], rank[id] = s, rk
+		}
+	}
+	return out
+}
+
+// wantedName reports whether parseNames keeps name records with this id.
+func wantedName(id uint16) bool {
+	switch id {
+	case nameFamily, nameSubfamily, namePostScript, nameTypoFamily, nameTypoSubfamily:
+		return true
+	}
+	return false
+}
+
+// nameRank ranks a name record's platform, encoding and language (higher is
+// preferred), or returns 0 for a record that is not used.
+func nameRank(platform, enc, lang uint16) int {
+	switch {
+	case platform == 3 && (enc == 1 || enc == 10 || enc == 0):
+		if lang == 0x409 {
+			return 5
+		}
+		return 2
+	case platform == 1 && enc == 0:
+		if lang == 0 {
+			return 4
+		}
+		return 1
+	case platform == 0:
+		return 3
+	}
+	return 0
+}
+
+// decodeName decodes a name string: Mac Roman on the Macintosh platform,
+// UTF-16BE otherwise.
+func decodeName(platform uint16, b []byte) string {
+	if platform == 1 {
+		return decodeMacRoman(b)
+	}
+	return decodeUTF16BE(b)
+}
+
+func decodeUTF16BE(b []byte) string {
+	u := make([]uint16, len(b)/2)
+	for i := range u {
+		u[i] = binary.BigEndian.Uint16(b[2*i:])
+	}
+	return string(utf16.Decode(u))
+}
+
+// decodeMacRoman decodes Mac OS Roman, the encoding of Macintosh-platform
+// names.
+func decodeMacRoman(b []byte) string {
+	var sb strings.Builder
+	for _, c := range b {
+		sb.WriteRune(charmap.Macintosh.DecodeByte(c))
+	}
+	return sb.String()
+}
+
+// scanFace reads just enough of a face (table directory, name, OS/2, head)
+// to describe it for matching. The heavy tables are left for Face.load.
+func scanFace(r io.ReaderAt, off uint32) (*Face, error) {
+	dir, err := readDir(r, off)
+	if err != nil {
+		return nil, err
+	}
+	if !dir.has(tagHead, tagHhea, tagMaxp, tagHmtx) {
+		return nil, errRequiredTables
+	}
+	f := &Face{src: &source{offset: off}, weight: 400, width: 5}
+	f.colorBitmaps = dir.has(tagSbix) || dir.has(tagCBDT)
+	f.setNames(parseNames(dir.read(r, tagName)))
+
+	head, err := parseHead(dir.readRange(r, tagHead, 0, 54))
+	if err != nil {
+		return nil, errMetricsTables
+	}
+	f.bold, f.italic = head.macStyle&1 != 0, head.macStyle&2 != 0
+	// Only the leading 64 bytes (through fsSelection) are needed.
+	rec := dir[tagOS2]
+	if os2 := parseOS2(dir.readRange(r, tagOS2, 0, min(rec.length, 64))); os2.hasStyle {
+		f.setOS2Style(os2)
+	} else if f.bold {
+		f.weight = 700
+	}
+	return f, nil
+}
+
+// setNames sets the face's family, subfamily and PostScript names from its
+// name records.
+func (f *Face) setNames(names map[uint16]string) {
+	f.legacyFamily = names[nameFamily]
+	f.family, f.subfamily = names[nameTypoFamily], names[nameTypoSubfamily]
+	if f.family == "" {
+		f.family, f.subfamily = f.legacyFamily, names[nameSubfamily]
+	}
+	if f.subfamily == "" {
+		f.subfamily = names[nameSubfamily]
+	}
+	f.psName = names[namePostScript]
+}
+
+// setOS2Style sets the face's weight, width and italic flag from its OS/2
+// table.
+func (f *Face) setOS2Style(os2 os2Table) {
+	if w := int(os2.weightClass); w > 0 {
+		if w < 10 { // some old fonts use 1..9
+			w *= 100
+		}
+		f.weight = w
+		f.bold = w >= 600
+	}
+	if w := int(os2.widthClass); w >= 1 && w <= 9 {
+		f.width = w
+	}
+	f.italic = f.italic || os2.fsSelection&0x201 != 0
 }
 
 // ttFont holds the parsed tables of a loaded TrueType face.
