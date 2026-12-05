@@ -11,6 +11,11 @@ import (
 type Declaration struct {
 	Name, Value string
 	Important   bool
+	// Pending is set when Value holds var() and so cannot be expanded or
+	// validated until the variables are known. It names the property as
+	// declared (Name or a shorthand of it); Value is then the declared value,
+	// unsubstituted. Computed.Resolve finishes the job.
+	Pending string
 }
 
 type rawDecl struct {
@@ -139,10 +144,16 @@ func ParseDeclarations(block, baseURL string) []Declaration {
 	for _, d := range splitDecls(normalizeNewlines(block)) {
 		v := normValue(d.value, baseURL)
 		if IsCustomProp(d.name) {
-			out = append(out, Declaration{d.name, v, d.important})
+			// Custom properties cascade and inherit as written; var()
+			// references in them are resolved per element (see Substitute).
+			out = append(out, Declaration{Name: d.name, Value: v, Important: d.important})
 			continue
 		}
 		if v == "" {
+			continue
+		}
+		if strings.Contains(v, "var(") {
+			out = pending(out, unprefix(d.name), v, d.important)
 			continue
 		}
 		out = expand(out, unprefix(d.name), v, d.important)
@@ -217,7 +228,7 @@ func expand(dst []Declaration, name, v string, imp bool) []Declaration {
 	longs, isShorthand := shorthands[name]
 	if !isShorthand {
 		if lv, ok := longhandValue(name, v); ok && validLonghand(name, lv) {
-			dst = append(dst, Declaration{name, lv, imp})
+			dst = append(dst, Declaration{Name: name, Value: lv, Important: imp})
 		}
 		return dst
 	}
@@ -322,7 +333,7 @@ func appendOverflow(buf, f []string) (vals []string, ok bool) {
 // appendAll appends one declaration per longhand, all with the value v.
 func appendAll(dst []Declaration, longs []string, v string, imp bool) []Declaration {
 	for _, l := range longs {
-		dst = append(dst, Declaration{l, v, imp})
+		dst = append(dst, Declaration{Name: l, Value: v, Important: imp})
 	}
 	return dst
 }
@@ -330,7 +341,7 @@ func appendAll(dst []Declaration, longs []string, v string, imp bool) []Declarat
 // appendLongs appends one declaration per longhand with the matching value.
 func appendLongs(dst []Declaration, longs, vals []string, imp bool) []Declaration {
 	for i, l := range longs {
-		dst = append(dst, Declaration{l, vals[i], imp})
+		dst = append(dst, Declaration{Name: l, Value: vals[i], Important: imp})
 	}
 	return dst
 }

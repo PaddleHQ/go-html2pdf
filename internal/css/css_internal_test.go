@@ -20,6 +20,9 @@ func fmtDecls(ds []Declaration) string {
 	out := make([]string, 0, len(ds))
 	for _, d := range ds {
 		s := d.Name + ":" + d.Value
+		if d.Pending != "" {
+			s += " (pending " + d.Pending + ")"
+		}
 		if d.Important {
 			s += "!"
 		}
@@ -200,6 +203,8 @@ func TestDeclarationsAndValues(t *testing.T) {
 		{`content: 'It\'s "x"'`, "", `content:"It's \"x\""`},
 		{`content: "\201C \A9 x\41"`, "", `content:"“©xA"`},
 		{`content: "A  B" attr(TITLE)`, "", `content:"A  B" attr(title)`},
+		{"color: var(--x); width: 1px; --x: 3px", "", "--x:3px; color:var(--x) (pending color); width:1px"},
+		{"--Main-Color: Red; color: VAR(--Main-Color)", "", "--Main-Color:red; color:var(--Main-Color) (pending color)"},
 		{"--empty:; --x: { a }; --2: 1px", "", "--2:1px; --empty:"},
 		{"-webkit-box-sizing: border-box; -webkit-line-clamp: 2", "", "-webkit-line-clamp:2; box-sizing:border-box"},
 		{"color: {red}; width: 1px", "", "width:1px"},
@@ -211,7 +216,7 @@ func TestDeclarationsAndValues(t *testing.T) {
 		{"color: red ! /* c */ important", "", "color:red!"},
 		{"content: '!important'", "", `content:"!important"`},
 		{"transform: f(1px !important)", "", "transform:f(1px !important)"},
-		{"color: VAR(--Main-Color)", "", "color:var(--Main-Color)"},
+		{"color: VAR(--Main-Color)", "", "color:var(--Main-Color) (pending color)"},
 		{"color: #ABC", "", "color:#abc"},
 		{"content: \"a \\\r\nb\"; color: red;\r\nwidth: 5px", "", `color:red; content:"a b"; width:5px`},
 		{"content: \"a \\\rb\\\fc\"; color: red", "", `color:red; content:"a bc"`},
@@ -232,7 +237,7 @@ func TestDeclarationsAndValues(t *testing.T) {
 		},
 		{
 			"width: var(--w); height: inherit; line-height: 1.5; font-size: larger", "",
-			"font-size:larger; height:inherit; line-height:1.5; width:var(--w)",
+			"font-size:larger; height:inherit; line-height:1.5; width:var(--w) (pending width)",
 		},
 		{"color:", "", ""},
 		{"", "", ""},
@@ -550,6 +555,7 @@ func TestCascade(t *testing.T) {
 		{"legacy display across rules", `<p id=t>`, `#t{display:-webkit-box} p{display:block} p{display:flex}`, legacyDisplay, "-webkit-box"},
 		{"legacy display overridden", `<p id=t>`, `p{display:-webkit-box; display:block; display:flex}`, legacyDisplay, "block"},
 		{"legacy display not settable", `<p id=t>`, `p{-html2pdf-legacy-display:table}`, legacyDisplay, "block"},
+		{"legacy display ignores var", `<p id=t>`, `p{display:-webkit-box; display:var(--d)}`, legacyDisplay, "-webkit-box"},
 		{"important beats specificity", `<p id=t>`, `p{color:red !important} #t{color:blue}`, "color", "red"},
 		{"important specificity", `<p id=t>`, `#t{color:red !important} p{color:blue !important}`, "color", "red"},
 		{"important in same rule", `<p id=t>`, `p{color:red !important; color:blue}`, "color", "red"},
