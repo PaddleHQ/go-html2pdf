@@ -413,9 +413,11 @@ func (c *ctx) fixup(b *Box) {
 	d := b.St.Display
 	if b.isTable() {
 		collapseTable(b)
+		b.Kids = c.wrapInlineRuns(b) // text in a table goes in an anonymous cell
 		return
 	}
 	if d == displayTableRow || d == displayTableRowGroup || d == displayTableHeaderGroup || d == displayTableFooterGroup {
+		b.Kids = c.wrapInlineRuns(b)
 		return
 	}
 	b.Kids = c.wrapTableParts(b)

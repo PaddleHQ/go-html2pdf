@@ -113,10 +113,25 @@ func (gb *gridBuilder) addGroup(k *Box) {
 	} else if k.St.Display == displayTableFooterGroup && gb.foot == nil {
 		dst = &gb.foot
 	}
+	var anon *Box // the anonymous row collecting children that are not rows
 	for _, rb := range k.Kids {
-		if rb.Kind == KBlock && rb.St.Display == displayTableRow {
+		switch {
+		case rb.Kind != KBlock:
+		case rb.St.Display == displayTableRow:
+			if anon != nil {
+				gb.addRow(dst, anon)
+				anon = nil
+			}
 			gb.addRow(dst, rb)
+		default:
+			if anon == nil {
+				anon = gb.c.anon(k.St, displayTableRow)
+			}
+			anon.Kids = append(anon.Kids, rb)
 		}
+	}
+	if anon != nil {
+		gb.addRow(dst, anon)
 	}
 }
 
