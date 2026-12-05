@@ -23,7 +23,8 @@ func mediaBoxes(t *testing.T, d *Document) []string {
 
 func TestCSSPageRules(t *testing.T) {
 	const a5 = `<style>@page { size: A5 landscape; margin: 5mm }</style><p>x</p>`
-	const a4w, a4h, a5w, a5h = 210 * mm, 297 * mm, 210 * mm, 148 * mm // A5 landscape: 210x148mm
+	const a4w, a4h = 595, 842           // the page options give whole points
+	const a5w, a5h = 210 * mm, 148 * mm // A5 landscape: 210x148mm
 	cases := []struct {
 		name           string
 		html           string
@@ -35,7 +36,7 @@ func TestCSSPageRules(t *testing.T) {
 		{"size and margin", a5, []Option{CSSPageRules(true)}, a5w, a5h, 5 * mm, 5 * mm, 5 * mm, 5 * mm},
 		{"page size option wins", a5, []Option{CSSPageRules(true), PageSize("Letter")}, 279.4 * mm, 215.9 * mm, 5 * mm, 5 * mm, 5 * mm, 5 * mm},
 		{"orientation option wins", a5, []Option{CSSPageRules(true), Orientation("Portrait")}, 148 * mm, 210 * mm, 5 * mm, 5 * mm, 5 * mm, 5 * mm},
-		{"page width option wins", a5, []Option{CSSPageRules(true), PageWidth("100mm"), PageHeight("200mm")}, 200 * mm, 100 * mm, 5 * mm, 5 * mm, 5 * mm, 5 * mm},
+		{"page width option wins", a5, []Option{CSSPageRules(true), PageWidth("100mm"), PageHeight("200mm")}, 567, 283, 5 * mm, 5 * mm, 5 * mm, 5 * mm},
 		{"margin options win", a5, []Option{CSSPageRules(true), MarginTop("20mm"), MarginLeft("0")}, a5w, a5h, 20 * mm, 5 * mm, 5 * mm, 0},
 		{"bare landscape", `<style>@page { size: landscape }</style>`, []Option{CSSPageRules(true)}, a4h, a4w, 10 * mm, 10 * mm, 10 * mm, 10 * mm},
 		{
