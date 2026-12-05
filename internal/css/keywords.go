@@ -35,3 +35,8 @@ const (
 	pseudoBefore = "before"
 	pseudoAfter  = "after"
 )
+
+// HTML tag names with presentational hints of their own.
+const (
+	tagTable = "table"
+)

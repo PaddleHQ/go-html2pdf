@@ -3,13 +3,25 @@
 // only, so these helpers never touch bytes above 0x7F.
 package ascii
 
-import "strings"
+import (
+	"iter"
+	"strings"
+	"unicode/utf8"
+)
 
 // IsSpace reports whether c is ASCII whitespace as HTML and CSS define it:
 // space, tab, line feed, form feed or carriage return.
 func IsSpace(c byte) bool {
 	return c == ' ' || c == '\t' || c == '\n' || c == '\f' || c == '\r'
 }
+
+// IsSpaceRune is IsSpace for the strings functions that take a rune
+// predicate.
+func IsSpaceRune(r rune) bool { return r < utf8.RuneSelf && IsSpace(byte(r)) }
+
+// Fields returns the words of s separated by ASCII white space, as HTML
+// splits class lists and CSS splits keyword lists.
+func Fields(s string) iter.Seq[string] { return strings.FieldsFuncSeq(s, IsSpaceRune) }
 
 // IsAllSpace reports whether s holds only IsSpace bytes; it is true for "".
 func IsAllSpace(s string) bool {
