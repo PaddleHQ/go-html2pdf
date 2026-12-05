@@ -459,7 +459,7 @@ func runHasContent(run *Box) bool {
 
 func (c *ctx) buildImage(b *Box) *Box {
 	if c.cfg.NoImages {
-		return nil
+		return c.unloadedImage(b)
 	}
 	src := b.Node.Attr("src")
 	if src != "" && c.cfg.ResolveURL != nil {
@@ -490,6 +490,25 @@ func (c *ctx) brokenImage(b *Box) *Box {
 	if b.St.Display == displayInline {
 		b.St.Display = displayInlineBlock
 	}
+	return b
+}
+
+// unloadedImage lays out an image that is not loaded because images are
+// off, as wkhtmltopdf --no-images does: an empty box of the specified width
+// and height, each 0 when not given (there is no intrinsic size or ratio),
+// with no alt text and no outline.
+func (c *ctx) unloadedImage(b *Box) *Box {
+	st := *b.St
+	if !st.W.set() {
+		st.W = Length{}
+	}
+	if !st.H.set() {
+		st.H = Length{}
+	}
+	if st.Display == displayInline {
+		st.Display = displayInlineBlock
+	}
+	b.Kind, b.St = KBlock, &st
 	return b
 }
 
