@@ -217,18 +217,34 @@ func newTransport(g *globalOptions, opts *pageOptions) (builtTransport, error) {
 		return builtTransport{rt: base}, nil
 	}
 	if !needsHTTPTransport(opts) {
-		switch {
-		case !g.BlockPrivateNetworks:
-			return builtTransport{rt: base}, nil
-		case g.Transport == nil && g.BlockedAddr == nil:
-			gt, err := sharedGuardedTransport(tr)
-			if err != nil {
-				return builtTransport{}, optionError("HTTPTransport", err)
-			}
-			return builtTransport{rt: gt}, nil
+		if bt, ok, err := sharedTransport(g, tr); ok {
+			return bt, err
 		}
 	}
-	tr = tr.Clone()
+	return ownedTransport(g, tr.Clone(), opts)
+}
+
+// sharedTransport returns the round tripper that conversions without
+// proxy or client certificate options share, and whether they can share
+// one: tr itself, or with BlockPrivateNetworks and no HTTPTransport one
+// guarded clone of http.DefaultTransport.
+func sharedTransport(g *globalOptions, tr *http.Transport) (bt builtTransport, ok bool, err error) {
+	switch {
+	case !g.BlockPrivateNetworks:
+		return builtTransport{rt: tr}, true, nil
+	case g.Transport == nil && g.BlockedAddr == nil:
+		gt, err := sharedGuardedTransport(tr)
+		if err != nil {
+			return builtTransport{}, true, optionError("HTTPTransport", err)
+		}
+		return builtTransport{rt: gt}, true, nil
+	}
+	return builtTransport{}, false, nil
+}
+
+// ownedTransport applies the proxy, client certificate and private network
+// options to tr, a clone that the conversion owns.
+func ownedTransport(g *globalOptions, tr *http.Transport, opts *pageOptions) (builtTransport, error) {
 	if err := setProxy(tr, opts); err != nil {
 		return builtTransport{}, err
 	}
