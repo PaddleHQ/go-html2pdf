@@ -576,3 +576,15 @@ func TestAnonymousTableTakesWebkitAlign(t *testing.T) {
 	assert.Less(t, rd[0].W, 300.0, "shrinks to its content")
 	assert.InDelta(t, 400, rd[0].X+rd[0].W, 0.01, "right-aligned")
 }
+
+// QtWebKit takes a table cell's height as its border-box height in quirks
+// mode and as its content height in standards mode.
+func TestCellHeightIsTheBorderBoxInQuirksMode(t *testing.T) {
+	const body = `<table style="border-spacing:0"><tr><td style="height:30px;padding:5px;border:2px solid;background:red"></td></tr></table>`
+	rd := rects(run(t, reset+body, 400, 0), red)
+	require.Len(t, rd, 1)
+	assert.InDelta(t, 30, rd[0].H, 0.01, "quirks")
+	rd = rects(run(t, "<!DOCTYPE html>"+reset+body, 400, 0), red)
+	require.Len(t, rd, 1)
+	assert.InDelta(t, 44, rd[0].H, 0.01, "standards")
+}
