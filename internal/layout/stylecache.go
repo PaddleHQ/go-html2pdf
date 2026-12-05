@@ -1,10 +1,6 @@
 package layout
 
-import (
-	"sync"
-
-	"github.com/PaddleHQ/go-html2pdf/internal/css"
-)
+import "github.com/PaddleHQ/go-html2pdf/internal/css"
 
 // maxCachedStyles bounds the style cache of one layout.
 const maxCachedStyles = 1 << 13
@@ -14,10 +10,9 @@ const maxFamilies = 1 << 10
 
 // StyleCache shares computed styles between the layouts of one document:
 // the resource walk, the screen layout and the print layouts compute the
-// same styles for the same elements. Layouts that share one must not run
-// at the same time.
+// same styles for the same elements. It is not safe for concurrent use:
+// layouts that share one must not run at the same time.
 type StyleCache struct {
-	mu      sync.Mutex // guards buckets; a bucket belongs to one layout at a time
 	buckets map[styleScope]*styleBucket
 }
 
@@ -49,8 +44,6 @@ func newStyleBucket() *styleBucket {
 
 // bucket returns the scope's bucket, creating it.
 func (sc *StyleCache) bucket(k styleScope) *styleBucket {
-	sc.mu.Lock()
-	defer sc.mu.Unlock()
 	b := sc.buckets[k]
 	if b == nil {
 		b = newStyleBucket()

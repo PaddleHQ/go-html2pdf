@@ -37,7 +37,7 @@ func (r *run) applyPageRules() {
 		o := &st.o.opts
 		_, vw := pageScale(o, cw, 0)
 		base := st.url
-		st.cascade = r.styles(st.doc, &base, st.ld, o, vw)
+		st.cascade = r.styles(st.doc, &base, st.ld, o, vw, st.styleCache())
 		st.base = base
 		built = append(built, st)
 		decl := st.cascade.Page()
