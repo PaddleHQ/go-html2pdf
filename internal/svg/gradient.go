@@ -436,6 +436,14 @@ func (c *circles) periods(corners [4][2]float64, limit int) (n int, ok bool) {
 // tile repeats stops over the periods [first, last), mirroring every other
 // period for reflect, with offsets rescaled to the extended gradient.
 func tile(stops []gradStop, sp spread, first, last int) []gradStop {
+	// Each period holds its end colors out to 0 and 1, so the next period
+	// starts with a hard switch rather than a blend across the boundary.
+	if f := stops[0]; f.offset > 0 {
+		stops = slices.Concat([]gradStop{{0, f.c}}, stops)
+	}
+	if l := stops[len(stops)-1]; l.offset < 1 {
+		stops = slices.Concat(stops, []gradStop{{1, l.c}})
+	}
 	n := float64(last - first)
 	out := make([]gradStop, 0, (last-first)*len(stops))
 	for k := first; k < last; k++ {
