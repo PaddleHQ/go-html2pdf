@@ -386,3 +386,20 @@ func TestLineMetricsAreWholePixels(t *testing.T) {
 		assert.InDelta(t, tc.desc, desc, 0.001, "%s/%s descent", tc.size, tc.lineHeight)
 	}
 }
+
+// In quirks mode a line of atoms with no text leaves out the block's strut,
+// so it is only as tall as the atoms; in standards mode the strut stays.
+func TestAtomOnlyLinesInQuirksMode(t *testing.T) {
+	const body = `<div><span style="display:inline-block;width:10px;height:10px;background:red"></span></div>` +
+		`<div style="height:5px;background:blue"></div>`
+	bl := rects(run(t, reset+body, 400, 0), blue)
+	require.Len(t, bl, 1)
+	assert.InDelta(t, 10, bl[0].Y, 0.01, "quirks: the line is the atom's height")
+	bl = rects(run(t, "<!DOCTYPE html>"+reset+body, 400, 0), blue)
+	require.Len(t, bl, 1)
+	assert.Greater(t, bl[0].Y, 10.0, "standards: the strut adds to the line")
+	bl = rects(run(t, reset+`<div><span style="display:inline-block;width:10px;height:10px"></span>x</div>`+
+		`<div style="height:5px;background:blue"></div>`, 400, 0), blue)
+	require.Len(t, bl, 1)
+	assert.InDelta(t, 20, bl[0].Y, 0.01, "quirks: text keeps the strut")
+}
