@@ -1,6 +1,7 @@
 package html2pdf
 
 import (
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -346,4 +347,15 @@ func TestCSSVariablesAndCalc(t *testing.T) {
 	printed := boxes(render(t, d).objs[0])[0]
 	assert.InDelta(t, 1, printed.Color.R, 1e-9, "print box is red")
 	assert.InDelta(t, 0, printed.Color.B, 1e-9, "print box is red")
+}
+
+// TestPriorDropped checks that a page's result does not keep the cell and
+// row positions only a smart-shrink relayout reads, shrunk or not.
+func TestPriorDropped(t *testing.T) {
+	for _, w := range []int{100, 3000} {
+		d := New()
+		d.AddHTML(fmt.Sprintf(`<table><tr><td><div style="width:%dpx">x</div></td></tr></table>`, w))
+		r := render(t, d)
+		assert.Nil(t, r.objs[0].res.Prior, "width %d", w)
+	}
 }
