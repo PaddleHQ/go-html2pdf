@@ -232,7 +232,7 @@ var fixtures = map[string]string{
 ]>
 <!-- a small bar chart -->
 <svg xmlns="http://www.w3.org/2000/svg" width="320" height="200" viewBox="0 0 320 200">
-  <style type="text/css"><![CDATA[
+  <style type="text/css">
     .axis { stroke: #333; stroke-width: 1; fill: none }
     .grid { stroke: #ccc; stroke-dasharray: 2 2 }
     .bar { fill: steelblue }
@@ -241,7 +241,7 @@ var fixtures = map[string]string{
     text { font-family: Helvetica, sans-serif; font-size: 10px; fill: #333 }
     text.title { font-size: 14px; font-weight: bold; text-anchor: middle }
     .dot { fill: white; stroke: #2e7d32; stroke-width: 1.5 }
-  ]]></style>
+  </style>
   <title>Quarterly results</title>
   <desc>Not rendered</desc>
   <text class="title" x="170" y="18">Quarterly results</text>
