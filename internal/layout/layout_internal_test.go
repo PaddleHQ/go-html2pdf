@@ -403,3 +403,24 @@ func TestAtomOnlyLinesInQuirksMode(t *testing.T) {
 	require.Len(t, bl, 1)
 	assert.InDelta(t, 20, bl[0].Y, 0.01, "quirks: text keeps the strut")
 }
+
+// QtWebKit measures intrinsic widths with Qt's hinted metrics, whole-pixel
+// advances, and breaks lines with the exact ones: text set at a max-content
+// width two or more pixels narrower than its exact width wraps.
+func TestIntrinsicWidthsUseHintedAdvances(t *testing.T) {
+	float := func(text string) *Result {
+		return run(t, reset+`<div style="float:left;background:red">`+text+`</div>`, 400, 0)
+	}
+	// W is 9.44px wide at 10px, 9 hinted; a space 2.78, 3 hinted.
+	rd := rects(float("WWWW"), red)
+	require.Len(t, rd, 1)
+	assert.InDelta(t, 37.76, rd[0].W, 0.01, "less than two pixels apart: the exact width")
+	rd = rects(float("WWWWW"), red)
+	require.Len(t, rd, 1)
+	assert.InDelta(t, 45, rd[0].W, 0.01, "two pixels or more apart: the hinted width")
+	r := float("WWW WWW")
+	rd = rects(r, red)
+	require.Len(t, rd, 1)
+	assert.InDelta(t, 57, rd[0].W, 0.01, "hinted max-content width")
+	assert.InDelta(t, 40, rd[0].H, 0.01, "the exact text wraps at it")
+}
