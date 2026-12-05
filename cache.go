@@ -454,6 +454,7 @@ func (l *loader) revalidated(key sharedKey, stale *sharedEntry, h http.Header, g
 	}
 	e.expires = c.now().Add(e.lifetime)
 	c.count(true)
+	e.size = 0 // put measures the entry afresh
 	c.put(&e, gen)
 	return l.cachedResource(&e)
 }
@@ -508,7 +509,7 @@ func (c *Cache) decodedFont(data []byte) (*font.Decoded, error) {
 		return nil, err //nolint:wrapcheck // the error goes back to internal/font, which produced it
 	}
 	// Decoded fonts depend on nothing but their bytes: they never expire.
-	c.put(&sharedEntry{key: key, face: d, size: d.Size() + cacheEntryOverhead, expires: farFuture}, gen)
+	c.put(&sharedEntry{key: key, face: d, size: d.Size(), expires: farFuture}, gen)
 	return d, nil
 }
 
