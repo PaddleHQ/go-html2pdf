@@ -3,9 +3,12 @@ package html2pdf
 import (
 	"encoding/base64"
 	"io/fs"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/font"
@@ -80,4 +83,31 @@ func TestFontFaceScopedToObject(t *testing.T) {
 	r := render(t, d)
 	assert.Equal(t, "Rich-Regular", textItem(t, r.objs[0], "first").Face.PostScriptName())
 	assert.NotEqual(t, "Rich-Regular", textItem(t, r.objs[1], "second").Face.PostScriptName())
+}
+
+// An @font-face rule whose src reaches local() before a usable url is not
+// fetched: as in wkhtmltopdf, the family is drawn with the installed family
+// of that name, or else as an unmatched family, with the default sans.
+func TestFontFaceLocalFirst(t *testing.T) {
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		http.NotFound(w, nil)
+	}))
+	defer srv.Close()
+	d := New()
+	d.newFonts = font.NewEmptyCollection
+	d.AddFont("internal/font/testdata/rich.woff2")
+	require.NoError(t, d.Err())
+	d.AddHTML(`<style>
+		@font-face { font-family: Rich; src: local(Rich), url(` + srv.URL + `/rich.woff2) }
+		@font-face { font-family: Absent; src: local("Absent Regular"), url(` + srv.URL + `/absent.woff2) }
+		</style>
+		<p style="font-family: Rich">installed</p>
+		<p style="font-family: Absent">absent</p>
+		<p style="font-family: sans-serif">default</p>`)
+	r := render(t, d)
+	assert.Zero(t, requests.Load(), "local-first sources fetched")
+	assert.Equal(t, "Rich-Regular", textItem(t, r.objs[0], "installed").Face.PostScriptName())
+	assert.Equal(t, textItem(t, r.objs[0], "default").Face, textItem(t, r.objs[0], "absent").Face)
 }
