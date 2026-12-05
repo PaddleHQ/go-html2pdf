@@ -20,7 +20,7 @@ page 1
   rect x=295 y=201 w=60 h=20 color=#cccccc
   text x=332.43 y=201 w=22.57 h=20 base=216 size=14 color=#000000 font=Helvetica "box"
   text x=246.05 y=240 w=73.95 h=20 base=255 size=14 color=#000000 font=Helvetica "ןושאר טירפ"
-  ellipse x=328.4 y=248.35 w=4.9 h=4.9 color=#000000 level=0
+  ellipse x=328.4 y=248.35 w=4.9 h=4.9 color=#000000 ring=false
   text x=261.62 y=260 w=58.38 h=20 base=275 size=14 color=#000000 font=Helvetica "ינש טירפ"
-  ellipse x=328.4 y=268.35 w=4.9 h=4.9 color=#000000 level=0
+  ellipse x=328.4 y=268.35 w=4.9 h=4.9 color=#000000 ring=false
   text x=290.76 y=294 w=69.24 h=20 base=309 size=14 color=#000000 font=Helvetica "Overridden"

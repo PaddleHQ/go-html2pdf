@@ -54,4 +54,4 @@ page 1
   rect x=63.8 y=530.02 w=33.45 h=0.78 color=#000000
   text x=0 y=538.8 w=424.8 h=19 base=552.8 size=14 color=#000000 font=Helvetica "averyveryveryveryveryverylongunbreakablewordthatoverflowsthebox"
   text x=0 y=571.8 w=40.46 h=19 base=585.8 size=14 color=#000000 font=Helvetica "Target"
-  anchor x=0 y=571.8 w=0 h=0 url="end"
+  anchor x=0 y=571.8 w=0 h=0 anchor="end"
