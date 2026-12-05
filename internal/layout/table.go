@@ -14,6 +14,7 @@ type tRow struct {
 	b     *Box // may be nil for anonymous rows
 	cells []*tCell
 	head  bool
+	foot  bool
 }
 
 type grid struct {
@@ -21,6 +22,7 @@ type grid struct {
 	ncols    int
 	captions []*Box
 	heads    int // number of leading header rows
+	foots    int // number of trailing footer rows
 	ovx, ovy float64
 	minW     []float64
 	maxW     []float64
@@ -70,6 +72,10 @@ func (c *ctx) tableGrid(b *Box) *grid {
 		r.head = true
 	}
 	g.heads = len(gb.head)
+	for _, r := range gb.foot {
+		r.foot = true
+	}
+	g.foots = len(gb.foot)
 	g.rows = append(append(gb.head, gb.body...), gb.foot...)
 	g.assignPositions()
 	// border-collapse is approximated by overlapping adjacent cell borders
@@ -637,7 +643,7 @@ func (c *ctx) layoutTable(b *Box, x, y, w float64) float64 {
 	if g.ncols == 0 {
 		return cur - y
 	}
-	t := tableLayout{c: c, g: g, st: st}
+	t := tableLayout{c: c, g: g, st: st, footH: -1}
 	t.hs, t.vs = g.spacing(st)
 	t.columnEdges(x, w)
 	if !st.Collapse {
@@ -659,6 +665,7 @@ type tableLayout struct {
 	g      *grid
 	st     *Style
 	hs, vs float64   // horizontal and vertical spacing
+	footH  float64   // the footer rows' height and spacing; -1 until measured
 	xs     []float64 // column edges
 	// endsAt[ri] lists, in row then cell order, the cells whose last row
 	// is ri.
@@ -703,9 +710,10 @@ func (t *tableLayout) row(ri int, r *tRow, cur float64) float64 {
 	c.rowStruts = 0
 	h := t.placeRow(ri, cur)
 	inner, gap := c.rowStruts, 0.0
-	if c.straddles(cur, h) {
+	if c.straddles(cur, h+t.footRoom(r)) {
 		c.restore(s)
 		top := cur
+		t.paintFoot(r, cur)
 		cur = t.newPage(r, cur)
 		h = t.placeRow(ri, cur)
 		// QtWebKit keeps, below the row, the height that rows of tables
@@ -753,6 +761,43 @@ func (t *tableLayout) newPage(r *tRow, cur float64) float64 {
 	}
 	c.markArtifacts(from)
 	return cur
+}
+
+// footRoom returns the height that the footer rows need below the body
+// row r: QtWebKit moves a row to the next page unless the footer, which it
+// repeats at the bottom of each page, fits under it.
+func (t *tableLayout) footRoom(r *tRow) float64 {
+	g := t.g
+	if r.head || r.foot || g.foots <= 0 || g.foots >= len(g.rows)-g.heads {
+		return 0
+	}
+	if t.footH < 0 {
+		c, s := t.c, t.c.snap()
+		c.noBreak++
+		t.footH = 0
+		for fi := len(g.rows) - g.foots; fi < len(g.rows); fi++ {
+			t.footH += t.placeRow(fi, 0) + t.vs
+		}
+		c.noBreak--
+		c.restore(s)
+	}
+	return t.footH
+}
+
+// paintFoot paints the footer rows at y, below the last row that body row
+// r leaves on the page when it moves to the next one.
+func (t *tableLayout) paintFoot(r *tRow, y float64) {
+	c, g := t.c, t.g
+	if t.footRoom(r) == 0 {
+		return
+	}
+	from := len(c.items)
+	for fi := len(g.rows) - g.foots; fi < len(g.rows); fi++ {
+		hh := t.placeRow(fi, y)
+		t.finishRow(fi, y, hh)
+		y += hh + t.vs
+	}
+	c.markArtifacts(from)
 }
 
 // overlayHeads paints the header rows at the top of each page that row r,

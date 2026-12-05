@@ -39,6 +39,15 @@ func TestHeadOverlayNeedsABodyRow(t *testing.T) {
 	assert.Len(t, rects(r, red), 1, "header rows are not repeated over themselves")
 }
 
+func TestFootRepeatsAtPageBottom(t *testing.T) {
+	// 20 rows of 20px on 300px pages: a row stays on the page only if the
+	// 20px footer fits under it, and the footer closes each page.
+	rows := strings.Repeat("<tr><td>r</td></tr>", 20)
+	r := run(t, reset+`<style>table{border-spacing:0} td{padding:0}</style><table>
+		<tfoot><tr><td style="background:red">FOOT</td></tr></tfoot><tbody>`+rows+`</tbody></table>`, 400, 300)
+	assert.InDeltaSlice(t, []float64{280, 420}, rectTops(r, red), 0.01, "footer tops")
+}
+
 // rectTops returns the tops of the rectangles of color c, in paint order.
 func rectTops(r *Result, c Color) []float64 {
 	rs := rects(r, c)
