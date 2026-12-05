@@ -170,3 +170,27 @@ func TestQuirkyMarginsAtBodyEdges(t *testing.T) {
 		})
 	}
 }
+
+// boxFor returns the first box in b's subtree built for an element with the
+// tag.
+func boxFor(b *Box, tag string) *Box {
+	if b.Node != nil && b.Node.Tag == tag {
+		return b
+	}
+	for _, k := range b.Kids {
+		if f := boxFor(k, tag); f != nil {
+			return f
+		}
+	}
+	return nil
+}
+
+func TestWebkitTextIsTheBodyColor(t *testing.T) {
+	cas := css.NewCascade()
+	cas.Add(css.DefaultUA(), css.OriginUA)
+	c := &ctx{cfg: Config{Width: 400, Fonts: font.NewEmptyCollection(), Cascade: cas}, remSize: 16}
+	root := c.buildRoot(dom.Parse(`<body style="color:red"><div style="color:blue"><p style="color:-webkit-text">x`))
+	p := boxFor(root, "p")
+	require.NotNil(t, p)
+	assert.Equal(t, red, p.St.Color, "-webkit-text is the body's color, not the parent's")
+}
