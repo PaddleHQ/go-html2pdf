@@ -216,6 +216,11 @@ func TestDeclarationsAndValues(t *testing.T) {
 		{"width: 10px; width: 100dvw", "", "width:10px"},
 		{"width: 10px; width: calc(100dvw - 1px)", "", "width:10px"},
 		{"height: 5px; height: 'x'; height: #123; height: 1px 2px; height: url(a)", "", "height:5px"},
+		{"width: 10px; width: banana; margin-top: thick; padding-left: auto", "", "width:10px"},
+		{
+			"border-top-width: THIN; vertical-align: middle; top: auto; max-height: none; letter-spacing: normal", "",
+			"border-top-width:thin; letter-spacing:normal; max-height:none; top:auto; vertical-align:middle",
+		},
 		{
 			"width: 1Q; height: 2VMIN; margin-top: -webkit-calc(1px + 1em); max-width: none", "",
 			"height:2vmin; margin-top:-webkit-calc(1px + 1em); max-width:none; width:1q",
