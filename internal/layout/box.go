@@ -150,6 +150,14 @@ func (c *ctx) build(n *dom.Node, ps *Style, env buildEnv) *Box {
 	}
 }
 
+// embeddedElems are the elements buildEmbedded builds: an inline SVG, or
+// the box reserved for content the converter cannot show.
+var embeddedElems = ascii.Words("svg canvas iframe video audio object embed math")
+
+// leafElems are the elements buildTag builds whole, without building their
+// children.
+var leafElems = ascii.Words("br wbr img input select textarea svg canvas iframe video audio object embed math")
+
 // buildElement is build for an element.
 func (c *ctx) buildElement(n *dom.Node, ps *Style, env buildEnv) *Box {
 	decl := c.cfg.Cascade.Compute(n)
@@ -258,6 +266,9 @@ func mirrorIndent(st *Style, tag string, decl *css.Computed) {
 // true.
 func (c *ctx) buildTag(b *Box, ps *Style, env *buildEnv, decl *css.Computed) (*Box, bool) {
 	n := b.Node
+	if embeddedElems.Has(n.Tag) {
+		return c.buildEmbedded(b, ps, env.vars), true
+	}
 	switch n.Tag {
 	case elemBr:
 		b.Kind = KBreak
@@ -268,8 +279,6 @@ func (c *ctx) buildTag(b *Box, ps *Style, env *buildEnv, decl *css.Computed) (*B
 		return c.buildImage(b), true
 	case elemInput, elemSelect, elemTextarea:
 		return c.buildControl(b, decl), true
-	case elemSVG, "canvas", "iframe", "video", "audio", "object", "embed", "math":
-		return c.buildEmbedded(b, ps, env.vars), true
 	case elemA:
 		if href := n.Attr("href"); href != "" {
 			b.Link = c.linkURL(href)
@@ -568,10 +577,7 @@ func (c *ctx) buildImage(b *Box) *Box {
 	if c.cfg.NoImages {
 		return c.unloadedImage(b)
 	}
-	src := b.Node.Attr("src")
-	if src != "" && c.cfg.ResolveURL != nil {
-		src = c.cfg.ResolveURL(src)
-	}
+	src := c.resolveURL(b.Node.Attr("src"))
 	if src != "" && c.cfg.ImageSize != nil {
 		if w, h, ok := c.cfg.ImageSize(src); ok && w > 0 && h > 0 {
 			b.Kind, b.Src, b.IW, b.IH = KImage, src, float64(w), float64(h)
