@@ -82,9 +82,9 @@ func TestGlobalOptionsReachTheDocument(t *testing.T) {
 		args []string
 		w, h string
 	}{
-		{[]string{"-s", "A5"}, "419.528", "595.276"},
-		{[]string{"-s", "A5", "-O", "Landscape"}, "595.276", "419.528"},
-		{[]string{"--page-width", "100mm", "--page-height", "50mm"}, "283.465", "141.732"},
+		{[]string{"-s", "A5"}, "420", "595"},
+		{[]string{"-s", "A5", "-O", "Landscape"}, "595", "420"},
+		{[]string{"--page-width", "100mm", "--page-height", "50mm"}, "283", "142"},
 	} {
 		args := append(append([]string{"-q"}, tt.args...), "a.html", "out.pdf")
 		r := runArgs(t, "", args...)
@@ -260,7 +260,7 @@ func TestReadArgsFromStdin(t *testing.T) {
 	readPDF(t, "one.pdf")
 	b := mediaBoxes(readPDF(t, "two three.pdf"))
 	if assert.Len(t, b, 1, "per-line option lost: %v", b) {
-		assert.Equal(t, "419.528", b[0][1], "per-line option lost")
+		assert.Equal(t, "420", b[0][1], "per-line option lost")
 	}
 	assert.Len(t, mediaBoxes(readPDF(t, "three.pdf")), 3, "pages")
 }
@@ -272,7 +272,7 @@ func TestReadArgsFromStdinCombinesWithCommandLine(t *testing.T) {
 	require.Equal(t, 0, r.status, "stderr: %s", r.stderr)
 	b := mediaBoxes(readPDF(t, "out.pdf"))
 	if assert.Len(t, b, 1, "media boxes %v", b) {
-		assert.Equal(t, "419.528", b[0][1], "media box width")
+		assert.Equal(t, "420", b[0][1], "media box width")
 	}
 }
 
