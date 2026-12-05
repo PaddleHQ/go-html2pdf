@@ -1,6 +1,7 @@
 package html2pdf
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -61,4 +62,21 @@ func TestInvalidOptionsAreReportedEagerly(t *testing.T) {
 		assert.ErrorIs(t, err, want)
 	}
 	assert.ErrorContains(t, err, "PageHeight")
+}
+
+// Page options are checked when they are given, as defaults or for one
+// object, and a default's error is reported once.
+func TestInvalidPageOptions(t *testing.T) {
+	d := New(Proxy("socks5://proxy:1080"), CustomHeader("X-Token", "a b"))
+	d.AddPage("a.html", Proxy("none"), Proxy("proxy.example:3128"))
+	assert.NoError(t, d.Err())
+
+	d = New(Proxy("ftp://proxy"))
+	d.AddPage("a.html")
+	d.AddPage("b.html", CustomHeader("Bad Name", "v"), CustomHeader("X", "a\r\nInjected: 1"), Proxy("http://"))
+	err := d.Err()
+	for _, want := range []error{ErrInvalidOption, errProxyScheme, errHeaderName, errHeaderValue, errProxyHost} {
+		assert.ErrorIs(t, err, want)
+	}
+	assert.Equal(t, 1, strings.Count(err.Error(), "ftp"), "the default's error is reported once")
 }
