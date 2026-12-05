@@ -51,8 +51,8 @@ func (c *ctx) flexMinMax(b *Box) (mn, mx float64) {
 	for _, k := range kids {
 		kn, kx := c.outerMinMax(k)
 		if l := k.St.Basis; l.U == UPx && row {
-			e := c.hExtra(k, 0) + k.St.Margin[left].px(0) + k.St.Margin[right].px(0)
-			kx = l.V + e
+			hx := c.hExtra(k, 0)
+			kx = contentSize(k.St, l.V, hx) + hx + k.St.Margin[left].px(0) + k.St.Margin[right].px(0)
 			if k.St.Shrink == 0 {
 				kn = kx
 			}
