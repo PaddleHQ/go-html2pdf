@@ -1,15 +1,15 @@
 # fixed: width=400 page=300 height=664 overflow=400 background=#00000000
 page 1
   rect x=10 y=140 w=380 h=252 border[t:1 solid #000000 r:1 solid #000000 b:1 solid #000000 l:1 solid #000000]
-  text x=11 y=141 w=23.35 h=20 base=155.85 size=14 color=#000000 font=Helvetica "one"
+  text x=11 y=141 w=23.35 h=20 base=156 size=14 color=#000000 font=Helvetica "one"
   rect x=40 y=0 w=320 h=100 color=#eeeeee
   rect x=0 y=0 w=400 h=20 color=#cc0000
-  text x=0 y=0 w=81.7 h=20 base=14.85 size=14 color=#000000 font=Helvetica "Fixed header"
+  text x=0 y=0 w=81.7 h=20 base=15 size=14 color=#000000 font=Helvetica "Fixed header"
 page 2
   rect x=10 y=140 w=380 h=252 border[t:1 solid #000000 r:1 solid #000000 b:1 solid #000000 l:1 solid #000000]
   rect x=10 y=402 w=380 h=252 border[t:1 solid #000000 r:1 solid #000000 b:1 solid #000000 l:1 solid #000000]
-  text x=11 y=403 w=21.78 h=20 base=417.85 size=14 color=#000000 font=Helvetica "two"
+  text x=11 y=403 w=21.78 h=20 base=418 size=14 color=#000000 font=Helvetica "two"
 page 3
   rect x=10 y=402 w=380 h=252 border[t:1 solid #000000 r:1 solid #000000 b:1 solid #000000 l:1 solid #000000]
   rect x=320 y=644 w=80 h=20 color=#0000cc
-  text x=320 y=644 w=73.92 h=20 base=658.85 size=14 color=#000000 font=Helvetica "Fixed footer"
+  text x=320 y=644 w=73.92 h=20 base=659 size=14 color=#000000 font=Helvetica "Fixed footer"
