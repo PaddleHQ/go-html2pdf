@@ -335,6 +335,14 @@ func TestShapePaths(t *testing.T) {
 	if assert.Len(t, poly, 4, "polygon with odd coordinate") {
 		assert.Equal(t, segClose, poly[3].kind, "polygon with odd coordinate")
 	}
+
+	sq := parsePath("M0 0H10V10H0Z")
+	assert.InDelta(t, 100, sq.signedArea(), 1e-9, "signed area")
+	rev := sq.reversed()
+	assert.InDelta(t, -100, rev.signedArea(), 1e-9, "reversed area")
+	assert.Equal(t, rect{0, 0, 10, 10}, bbox(rev), "reversed bounds")
+	curve := parsePath("M0 0C0 10 10 10 10 0")
+	assert.Equal(t, seg{segCubic, 10, 10, 0, 10, 0, 0}, curve.reversed()[1], "reversed cubic")
 }
 
 func TestParseTransform(t *testing.T) {

@@ -166,6 +166,62 @@ func TestParseErrors(t *testing.T) {
 	}
 }
 
+func TestUseAndDefs(t *testing.T) {
+	im := mustParse(t, `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 100 100">
+  <use href="#fwd" x="5" y="7" fill="red"/>
+  <defs>
+    <rect id="fwd" width="10" height="10"/>
+    <rect id="own" width="10" height="10" fill="lime"/>
+    <symbol id="sym" viewBox="0 0 2 2"><rect width="2" height="2"/></symbol>
+    <symbol id="plain"><rect width="100%" height="50%"/></symbol>
+    <g id="grp" fill="blue"><rect width="4" height="4"/><rect x="4" width="4" height="4" fill="inherit"/></g>
+  </defs>
+  <use xlink:href="#fwd" transform="translate(50) scale(2)"/>
+  <use href="#own" fill="red" x="1"/>
+  <use href="#sym" x="10" y="20" width="30" height="40"/>
+  <use href="#sym"/>
+  <use href="#plain" x="50" y="50"/>
+  <g fill="yellow"><use href="#grp" y="90"/></g>
+  <use href="#missing"/><use/><use href="other.svg#fwd"/>
+  <use href="#self" id="self"/>
+  <g id="a"><use href="#b"/></g><g id="b"><use href="#a"/></g>
+  <g id="anc"><g><use href="#anc"/></g></g>
+</svg>`)
+	want := []struct {
+		box  rect
+		fill string
+	}{
+		{rect{5, 7, 10, 10}, "#ff0000"},    // forward reference, style from the use
+		{rect{50, 0, 20, 20}, "#000000"},   // transform on the use
+		{rect{1, 0, 10, 10}, "#00ff00"},    // the referenced element's own fill wins
+		{rect{10, 25, 30, 30}, "#000000"},  // symbol viewBox fitted (meet, centered) into 30x40
+		{rect{0, 0, 100, 100}, "#000000"},  // symbol without a size fills the viewport
+		{rect{50, 50, 100, 50}, "#000000"}, // percentages inside a symbol without viewBox
+		{rect{0, 90, 4, 4}, "#0000ff"},
+		{rect{4, 90, 4, 4}, "#0000ff"},
+	}
+	got := leaves(im)
+	require.Len(t, got, len(want), "shapes")
+	for i, w := range want {
+		b := got[i].bounds()
+		assert.True(t, rectNear(b, w.box), "shape %d: bounds %v, want %v", i, b, w.box)
+		assert.Equal(t, w.fill, hex(got[i].fill.c), "shape %d fill", i)
+	}
+}
+
+func TestUseExpansionIsBounded(t *testing.T) {
+	// Each level references the previous one twice: 2^40 rectangles if
+	// expanded naively.
+	var b strings.Builder
+	b.WriteString(`<svg xmlns="http://www.w3.org/2000/svg"><defs><rect id="l0" width="1" height="1"/>`)
+	for i := 1; i <= 40; i++ {
+		fmt.Fprintf(&b, `<g id="l%d"><use href="#l%d"/><use href="#l%d" x="1"/></g>`, i, i-1, i-1)
+	}
+	b.WriteString(`</defs><use href="#l40"/></svg>`)
+	im := mustParse(t, b.String())
+	assert.LessOrEqual(t, im.nodes, maxNodes+100, "render tree nodes")
+}
+
 func TestStylePrecedence(t *testing.T) {
 	im := mustParse(t, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">
   <style>
@@ -608,4 +664,93 @@ func TestGradientSpreadFarFromVector(t *testing.T) {
 	require.NotNil(t, g)
 	assert.Equal(t, axis{100000, 0, 100010, 0}, g.axis)
 	assert.Len(t, g.stops, 2)
+}
+
+func TestClipPaths(t *testing.T) {
+	im := mustParse(t, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <clipPath id="simple"><rect x="10" y="10" width="20" height="20" clip-rule="evenodd"/></clipPath>
+  <clipPath id="obb" clipPathUnits="objectBoundingBox" transform="scale(.5)"><rect width="1" height="1"/></clipPath>
+  <clipPath id="many"><rect width="10" height="10"/><path d="M5 5v10h10v-10z"/><use href="#shape" x="1"/><text>ignored</text></clipPath>
+  <clipPath id="nested" clip-path="url(#simple)"><circle cx="20" cy="20" r="10"/></clipPath>
+  <clipPath id="empty"></clipPath>
+  <clipPath id="selfish" clip-path="url(#selfish)"><rect width="10" height="10"/></clipPath>
+  <defs><rect id="shape" width="3" height="3"/></defs>
+  <rect id="a" width="50" height="50" clip-path="url(#simple)"/>
+  <g id="b" clip-path="url(#obb)" transform="translate(40 40)"><rect x="10" y="20" width="40" height="20"/></g>
+  <rect id="c" width="50" height="50" clip-path="url(#many)"/>
+  <rect id="d" width="50" height="50" clip-path="url(#nested)"/>
+  <rect id="e" width="50" height="50" clip-path="url(#empty)"/>
+  <rect id="f" width="50" height="50" clip-path="url(#nowhere)"/>
+  <rect id="g" width="50" height="50" clip-path="url(#selfish)"/>
+  <use id="h" href="#shape" x="30" y="30" clip-path="url(#simple)"/>
+</svg>`)
+	kids := im.root.kids
+	require.Len(t, kids, 7, "top-level nodes (the empty clip hides its element)")
+	clipBox := func(c clip) rect {
+		var b bounds
+		b.addPath(c.p, pdf.Identity)
+		return b.rect()
+	}
+	a := kids[0]
+	if assert.Len(t, a.clips, 1, "simple clip") {
+		assert.True(t, a.clips[0].evenOdd, "simple clip evenOdd")
+		assert.Equal(t, rect{10, 10, 20, 20}, clipBox(a.clips[0]), "simple clip bounds")
+	}
+	// Bounding box units: the unit square scaled by the clipPath transform
+	// and mapped onto the group's content box, in the group's user space.
+	b := kids[1]
+	if assert.Len(t, b.clips, 1, "bounding box clip") {
+		cb := clipBox(b.clips[0])
+		assert.True(t, rectNear(cb, rect{10, 20, 20, 10}), "bounding box clip bounds %v", cb)
+	}
+	assert.Equal(t, translate(40, 40), b.m, "bounding box clip matrix")
+	// Several children are merged into one non-zero path with a common
+	// winding direction; text is skipped.
+	c := kids[2]
+	require.Len(t, c.clips, 1, "merged clip")
+	require.False(t, c.clips[0].evenOdd, "merged clip evenOdd")
+	merged := clipBox(c.clips[0])
+	require.True(t, rectNear(merged, rect{0, 0, 15, 15}), "merged clip bounds %v", merged)
+	moves, start := 0, 0
+	for i, s := range c.clips[0].p {
+		if s.kind == segMove {
+			if moves > 0 {
+				assert.Positive(t, c.clips[0].p[start:i].signedArea(), "merged clip: subpath %d is wound backwards", moves)
+			}
+			moves, start = moves+1, i
+		}
+	}
+	assert.Equal(t, 3, moves, "merged clip subpaths")
+	assert.Len(t, kids[3].clips, 2, "clip-path on a clipPath should intersect")
+	assert.Empty(t, kids[4].clips, "unresolved clip reference clipped")
+	assert.Len(t, kids[5].clips, 1, "self-referencing clipPath")
+	// The clip of a use is in the use's user space, not shifted by x/y.
+	h := kids[6]
+	if assert.Len(t, h.clips, 1, "clip on use") {
+		assert.Equal(t, rect{10, 10, 20, 20}, clipBox(h.clips[0]), "clip on use bounds")
+	}
+	assert.Equal(t, pdf.Identity, h.m, "clip on use matrix")
+}
+
+func TestClipPathChildClipPath(t *testing.T) {
+	im := mustParse(t, `<svg width="100" height="100">
+  <clipPath id="small"><rect width="10" height="10"/></clipPath>
+  <clipPath id="c"><rect width="100" height="100" clip-path="url(#small)"/></clipPath>
+  <rect width="100" height="100" fill="red" clip-path="url(#c)"/></svg>`)
+	var clips []clip
+	var walk func(n *node)
+	walk = func(n *node) {
+		clips = append(clips, n.clips...)
+		for _, k := range n.kids {
+			walk(k)
+		}
+	}
+	walk(im.root)
+	require.Len(t, clips, 2, "the child's outline and its own clip")
+	var b bounds
+	b.addPath(clips[0].p, pdf.Identity)
+	assert.Equal(t, rect{0, 0, 100, 100}, b.rect(), "child outline")
+	b = bounds{}
+	b.addPath(clips[1].p, pdf.Identity)
+	assert.Equal(t, rect{0, 0, 10, 10}, b.rect(), "child clip-path")
 }
