@@ -235,17 +235,15 @@ func (n *Node) Walk(fn func(*Node) bool) {
 // Classes returns the class names, which HTML separates with ASCII
 // whitespace only.
 func (n *Node) Classes() []string {
-	return slices.Collect(strings.FieldsFuncSeq(n.Attrs["class"], isSpaceRune))
+	return slices.Collect(ascii.Fields(n.Attrs["class"]))
 }
 
 // HasClass reports whether c is one of the element's class names.
 func (n *Node) HasClass(c string) bool {
-	for name := range strings.FieldsFuncSeq(n.Attrs["class"], isSpaceRune) {
+	for name := range ascii.Fields(n.Attrs["class"]) {
 		if name == c {
 			return true
 		}
 	}
 	return false
 }
-
-func isSpaceRune(r rune) bool { return r < 0x80 && ascii.IsSpace(byte(r)) }

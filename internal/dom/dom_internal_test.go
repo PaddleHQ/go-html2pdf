@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -368,6 +369,23 @@ func TestNodeAPI(t *testing.T) {
 	assert.Nil(t, ul.LastChild, "after removes")
 	assert.Nil(t, b.Parent, "after removes")
 	checkLinks(t, other)
+}
+
+// TestChildPosConcurrent computes sibling positions from several goroutines
+// on a cold cache; run with -race.
+func TestChildPosConcurrent(t *testing.T) {
+	body := Parse(strings.Repeat("<p>a</p> <i>b</i>", 500)).Find("body")
+	kids := body.Children()
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			for _, k := range kids {
+				_, ok := body.ChildPos(k)
+				assert.Equal(t, k.Type == ElementNode, ok)
+			}
+		})
+	}
+	wg.Wait()
 }
 
 func TestChildPosInvalidated(t *testing.T) {
