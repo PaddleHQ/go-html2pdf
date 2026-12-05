@@ -171,6 +171,16 @@ func (k cand) face() *Face {
 	return nil
 }
 
+// firstLoaded returns the face of the first of cands that loads, or nil.
+func firstLoaded(cands []cand) *Face {
+	for _, k := range cands {
+		if f := k.face(); f != nil {
+			return f
+		}
+	}
+	return nil
+}
+
 type candKey struct {
 	name   string
 	weight int
@@ -392,15 +402,11 @@ func (c *Collection) primary(families []string, weight int, italic bool) (f *Fac
 	}
 	// QtWebKit draws such a list with the standard family, Times, and
 	// without it Qt's default font.
-	for _, k := range c.installed(familyTimes, weight, italic) {
-		if f := k.face(); f != nil {
-			return f, nil, first
-		}
+	if f := firstLoaded(c.installed(familyTimes, weight, italic)); f != nil {
+		return f, nil, first
 	}
-	for _, k := range c.installedIn(defaultFamilies, weight, italic) {
-		if f := k.face(); f != nil {
-			return f, nil, first
-		}
+	if f := firstLoaded(c.installedIn(defaultFamilies, weight, italic)); f != nil {
+		return f, nil, first
 	}
 	if std == "" {
 		std = stdHelvetica
