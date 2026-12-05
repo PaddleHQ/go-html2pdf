@@ -100,7 +100,8 @@ type ctx struct {
 	// than its orphans on the first page, set by layoutInline for the
 	// block's parent to move it to the next page.
 	orphanMove *Box
-	tags       []Tag // see tags.go
+	tags       []Tag  // see tags.go
+	cellTags   []*Box // table cells with a Tag; see fixCellSpans
 
 	boxes, work int   // boxes built and work units done, for Config.Check
 	err         error // set once Config.Check fails; layout then winds down
@@ -155,6 +156,7 @@ func Layout(doc *dom.Node, cfg Config) *Result {
 	}
 	c.extent(res)
 	res.Items = c.paintOrder()
+	c.fixCellSpans()
 	res.Tags = c.tags
 	return res
 }

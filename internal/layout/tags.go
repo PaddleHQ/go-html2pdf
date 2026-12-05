@@ -318,16 +318,33 @@ func (w *tagWalker) tablePartType(b, pb *Box, fl *tagFlags, t *Tag) pdf.StructTy
 	return w.cellType(b, pb, t)
 }
 
+// tagSpans returns the RowSpan and ColSpan of a cell's Tag: zero for a
+// cell spanning one row and column.
+func tagSpans(rs, cs int) (int, int) {
+	if rs == 1 && cs == 1 {
+		return 0, 0
+	}
+	return rs, cs
+}
+
+// fixCellSpans gives the cells' Tags the spans the table grid settled on,
+// as a rowspan past the last row is cut short there.
+func (c *ctx) fixCellSpans() {
+	for _, b := range c.cellTags {
+		if b.spans != [2]int{} && b.tag > 0 && int(b.tag) < len(c.tags) {
+			c.tags[b.tag].RowSpan, c.tags[b.tag].ColSpan = tagSpans(b.spans[0], b.spans[1])
+		}
+	}
+}
+
 // rowTypes holds the structure types of row groups and rows.
 var rowTypes = map[string]pdf.StructType{"thead": pdf.StructTHead, "tbody": pdf.StructTBody, "tfoot": pdf.StructTFoot, "tr": pdf.StructTR}
 
 // cellType is standardType for a table cell outside a layout table.
 func (w *tagWalker) cellType(b, pb *Box, t *Tag) pdf.StructType {
 	tag := b.Node.Tag
-	t.RowSpan, t.ColSpan = span(b, "rowspan", maxRowspan), span(b, "colspan", maxColspan)
-	if t.RowSpan == 1 && t.ColSpan == 1 {
-		t.RowSpan, t.ColSpan = 0, 0
-	}
+	t.RowSpan, t.ColSpan = tagSpans(span(b, "rowspan", maxRowspan), span(b, "colspan", maxColspan))
+	w.c.cellTags = append(w.c.cellTags, b)
 	if tag == "td" {
 		return pdf.StructTD
 	}
