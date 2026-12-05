@@ -1,0 +1,86 @@
+package layout
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/PaddleHQ/go-html2pdf/internal/dom"
+
+	"github.com/stretchr/testify/assert"
+)
+
+// rowsTable returns a 100%-wide table: a 10px spacer row, a row whose words
+// wrap one per line in the screen layout, then n 20px rows R1..Rn.
+func rowsTable(tr, caption string, n int) string {
+	var b strings.Builder
+	b.WriteString(reset + `<style>table{border-spacing:0} td{padding:0}</style><table width="100%">`)
+	b.WriteString(caption)
+	b.WriteString(`<tr><td style="height:10px"></td></tr>` + tr + `<td>aaaa bbbb cccc dddd</td></tr>`)
+	for i := 1; i <= n; i++ {
+		fmt.Fprintf(&b, "%s<td>R%d</td></tr>", tr, i)
+	}
+	return b.String() + "</table>"
+}
+
+func TestStaleRowHeightFromScreenLayout(t *testing.T) {
+	// Rows sit 60px lower in the screen layout, where the second row wraps.
+	r := run(t, rowsTable("<tr>", "", 10), 400, 100)
+	y := func(s string) float64 { return find(t, r, s).Y }
+	assert.InDelta(t, 30, y("R1"), 0.01)
+	assert.InDelta(t, 30, y("R2")-y("R1"), 0.01, "R1 crosses the page at 90 there")
+	assert.InDelta(t, 20, y("R3")-y("R2"), 0.01)
+}
+
+func TestStaleRowHeightSkipsAvoidRows(t *testing.T) {
+	r := run(t, rowsTable(`<tr style="page-break-inside:avoid">`, "", 10), 400, 100)
+	y := func(s string) float64 { return find(t, r, s).Y }
+	assert.InDelta(t, 20, y("R2")-y("R1"), 0.01)
+}
+
+func TestMovedRowKeepsStaleHeight(t *testing.T) {
+	// The caption's screen-layout lines count: rows sit 100px lower there.
+	r := run(t, rowsTable("<tr>", "<caption>aaaa bbbb cccc</caption>", 10), 400, 100)
+	y := func(s string) float64 { return find(t, r, s).Y }
+	assert.InDelta(t, 100, y("R3"), 0.01, "R3 crosses the page and moves")
+	assert.InDelta(t, 30, y("R4")-y("R3"), 0.01, "at 190 in the screen layout it crosses 200")
+	assert.InDelta(t, 20, y("R5")-y("R4"), 0.01)
+}
+
+func TestRowEndingOnPageBoundaryMovesItsSpace(t *testing.T) {
+	var b strings.Builder
+	b.WriteString(reset + `<style>table{border-spacing:0} td{padding:0}</style><table width="100%"><thead><tr><td>HEAD</td></tr></thead>`)
+	for i := 1; i <= 6; i++ {
+		fmt.Fprintf(&b, "<tr><td>R%d</td></tr>", i)
+	}
+	r := run(t, b.String()+"</table>", 400, 100)
+	y := func(s string) float64 { return find(t, r, s).Y }
+	heads := 0
+	for _, it := range r.Items {
+		if it.Kind == IText && it.Text == "HEAD" {
+			heads++
+		}
+	}
+	// R4 ends on the page boundary: it stays painted at 80, but the next
+	// row starts below a repeated header and a blank band of R4's height.
+	assert.InDelta(t, 60, y("R4")-y("R1"), 0.01)
+	assert.InDelta(t, 120, y("R5")-y("R1"), 0.01)
+	assert.Equal(t, 2, heads)
+}
+
+func TestOnceSVGRegistersEachElementOnce(t *testing.T) {
+	assert.Nil(t, onceSVG(nil))
+	calls := 0
+	f := onceSVG(func(*dom.Node, map[string]string, float64) (string, float64, float64, bool) {
+		calls++
+		return "k", 1, 2, true
+	})
+	n := &dom.Node{}
+	for range 2 {
+		key, w, h, ok := f(n, nil, 16)
+		assert.Equal(t, "k", key)
+		assert.Equal(t, [2]float64{1, 2}, [2]float64{w, h})
+		assert.True(t, ok)
+	}
+	assert.Equal(t, 1, calls)
+}

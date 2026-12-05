@@ -63,7 +63,9 @@ func rectTops(r *Result, c Color) []float64 {
 	return tops
 }
 
-const footTable = reset + `<style>table{border-spacing:0} td,th{padding:0;height:20px}</style>`
+// footTable's rows avoid page breaks inside them, so they keep their own
+// height rather than the one the screen layout gives them (see screen.go).
+const footTable = reset + `<style>table{border-spacing:0} td,th{padding:0;height:20px} tr{page-break-inside:avoid}</style>`
 
 func TestFootTallerThanPageRoom(t *testing.T) {
 	// A 200px row and the 150px footer never fit on a 300px page together:
