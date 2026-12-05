@@ -143,3 +143,30 @@ func TestUnitlessLengthsOnlyInQuirksMode(t *testing.T) {
 	require.Len(t, strict, 1)
 	assert.InDelta(t, 400, strict[0].W, 0.01, "standards mode drops width: 200")
 }
+
+// In quirks mode QtWebKit drops the user-agent sheet's quirky margins (the
+// top margin of headings, paragraphs and lists, the bottom margin of
+// paragraphs) at the start and end of the body or a table cell. Author
+// margins stay.
+func TestQuirkyMarginsAtBodyEdges(t *testing.T) {
+	const style = `<style>body{margin:0} h3,p{height:10px;font-size:10px}</style>`
+	tests := []struct {
+		name, html  string
+		red, height float64
+	}{
+		{"quirks", style + `<h3 style="background:red"></h3><p style="background:blue"></p>`, 0, 30},
+		{"standards", `<!DOCTYPE html>` + style + `<h3 style="background:red"></h3><p style="background:blue"></p>`, 10, 50},
+		{"author margins", style + `<h3 style="background:red;margin-top:10px"></h3><p style="background:blue;margin-bottom:5px"></p>`, 10, 45},
+		{"through a div", style + `<div><h3 style="background:red"></h3><p style="background:blue"></p></div>`, 0, 30},
+		{"heading bottom stays", style + `<p style="background:red"></p><h3 style="background:blue"></h3>`, 0, 40},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := run(t, tt.html, 400, 0)
+			rd := rects(r, red)
+			require.Len(t, rd, 1)
+			assert.InDelta(t, tt.red, rd[0].Y, 0.01, "red y")
+			assert.InDelta(t, tt.height, r.Height, 0.01, "height")
+		})
+	}
+}
