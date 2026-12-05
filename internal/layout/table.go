@@ -279,48 +279,69 @@ func (c *ctx) addCellWidths(g *grid, cell *tCell, hs float64) {
 // widths, each at most what the cell lacks.
 func (g *grid) spanMin(cell *tCell, need float64) {
 	end := cell.col + cell.cs
-	spanMin, spanMax, fixedW := 0.0, 0.0, 0.0
-	haveAuto := false
-	for i := cell.col; i < end; i++ {
-		spanMin += g.minW[i]
-		spanMax += g.maxW[i]
+	sp := g.spanSums(cell.col, end, need)
+	if need <= sp.remMin {
+		return
+	}
+	for i := cell.col; sp.remMax >= 0 && i < end; i++ {
+		if !sp.fixedFirst(g, i) {
+			continue
+		}
+		w := max(g.minW[i], g.fixedW[i])
+		sp.fixedW -= g.fixedW[i]
+		sp.take(g, i, w)
+	}
+	for i := cell.col; sp.remMax >= 0 && i < end && sp.remMin < sp.need; i++ {
+		if sp.fixedFirst(g, i) {
+			continue
+		}
+		share := sp.need
+		if sp.remMax > 0 {
+			share = sp.need * g.maxW[i] / sp.remMax
+		}
+		sp.take(g, i, min(max(g.minW[i], share), g.minW[i]+sp.need-sp.remMin))
+	}
+}
+
+// spanShare is what spanMin still has to share out over the columns of a
+// spanning cell: the width the cell needs, the fixed widths of its fixed
+// columns and the min- and max-content widths of the columns not yet
+// widened.
+type spanShare struct {
+	need, fixedW, remMin, remMax float64
+	haveAuto                     bool // whether an auto column is spanned
+}
+
+// spanSums sums the widths of columns from to end for a cell that needs
+// need.
+func (g *grid) spanSums(from, end int, need float64) spanShare {
+	sp := spanShare{need: need}
+	for i := from; i < end; i++ {
+		sp.remMin += g.minW[i]
+		sp.remMax += g.maxW[i]
 		switch {
 		case g.pct[i] > 0:
 		case g.fixed[i]:
-			fixedW += g.fixedW[i]
+			sp.fixedW += g.fixedW[i]
 		default:
-			haveAuto = true
+			sp.haveAuto = true
 		}
 	}
-	if need <= spanMin {
-		return
-	}
-	fixedFirst := func(i int) bool { return g.pct[i] == 0 && g.fixed[i] && haveAuto && fixedW <= need }
-	remMax, remMin := spanMax, spanMin
-	for i := cell.col; remMax >= 0 && i < end; i++ {
-		if fixedFirst(i) {
-			w := max(g.minW[i], g.fixedW[i])
-			fixedW -= g.fixedW[i]
-			remMin -= g.minW[i]
-			remMax -= g.maxW[i]
-			need -= w
-			g.minW[i] = w
-		}
-	}
-	for i := cell.col; remMax >= 0 && i < end && remMin < need; i++ {
-		if fixedFirst(i) {
-			continue
-		}
-		share := need
-		if remMax > 0 {
-			share = need * g.maxW[i] / remMax
-		}
-		w := min(max(g.minW[i], share), g.minW[i]+need-remMin)
-		remMax -= g.maxW[i]
-		remMin -= g.minW[i]
-		need -= w
-		g.minW[i] = w
-	}
+	return sp
+}
+
+// fixedFirst reports whether column i takes its fixed width before the
+// other columns share what the cell still needs.
+func (sp *spanShare) fixedFirst(g *grid, i int) bool {
+	return g.pct[i] == 0 && g.fixed[i] && sp.haveAuto && sp.fixedW <= sp.need
+}
+
+// take sets column i's min-content width to w, out of what the cell needs.
+func (sp *spanShare) take(g *grid, i int, w float64) {
+	sp.remMin -= g.minW[i]
+	sp.remMax -= g.maxW[i]
+	sp.need -= w
+	g.minW[i] = w
 }
 
 // cellMinMax returns the min/max content widths of a cell's border box and
@@ -394,82 +415,138 @@ func (c *ctx) tableMinMax(b *Box) (minW, maxW float64) {
 // back from auto, then fixed, then percentage columns, from the last one,
 // in proportion to how far each is above its min-content width.
 func (g *grid) columnWidths(st *Style, w float64) []float64 {
-	n := g.ncols
-	out := make([]float64, n)
+	out := make([]float64, g.ncols)
 	tw := w - g.gaps(st)
-	avail := tw
-	totalPct, totalAuto, totalFixed, allocAuto := 0.0, 0.0, 0.0, 0.0
-	numAuto, numFixed := 0, 0
-	for i := range n {
-		out[i] = g.minW[i]
-		avail -= out[i]
-		switch g.kind(i) {
-		case colPct:
-			totalPct += g.pct[i]
-		case colFixed:
-			numFixed++
-			totalFixed += g.maxW[i]
-		default:
-			numAuto++
-			totalAuto += g.maxW[i]
-			allocAuto += out[i]
-		}
+	t, avail := g.startWidths(out, tw)
+	if avail > 0 && t.pct > 0 {
+		avail = g.allocPercent(out, tw, t.pct, avail)
 	}
-	if avail > 0 && totalPct > 0 {
-		avail = g.allocPercent(out, tw, totalPct, avail)
-	}
-	if avail > 0 {
-		for i := range n {
-			if g.kind(i) == colFixed && g.fixedW[i] > out[i] {
-				avail += out[i] - g.fixedW[i]
-				out[i] = g.fixedW[i]
-			}
-		}
-	}
-	if avail > 0 && numAuto > 0 {
-		avail += allocAuto
-		for i := range n {
-			if g.kind(i) == colAuto && totalAuto > 0 {
-				cw := max(out[i], avail*g.maxW[i]/totalAuto)
-				avail -= cw
-				totalAuto -= g.maxW[i]
-				out[i] = cw
-			}
-		}
-	}
-	if avail > 0 && numFixed > 0 {
-		for i := range n {
-			if g.kind(i) == colFixed && totalFixed > 0 {
-				cw := avail * g.maxW[i] / totalFixed
-				avail -= cw
-				totalFixed -= g.maxW[i]
-				out[i] += cw
-			}
-		}
-	}
-	if avail > 0 && totalPct > 0 && totalPct < 100 {
-		for i := 0; i < n && avail > 0 && totalPct > 0; i++ {
-			if g.kind(i) == colPct {
-				cw := avail * g.pct[i] / totalPct
-				avail -= cw
-				totalPct -= g.pct[i]
-				out[i] += cw
-			}
-		}
-	}
-	if avail > 0 {
-		for i, left := n-1, n; i >= 0; i, left = i-1, left-1 {
-			cw := avail / float64(left)
-			avail -= cw
-			out[i] += cw
-		}
-	}
+	avail = g.growFixed(out, avail)
+	avail = g.spreadAuto(out, avail, t)
+	avail = g.spreadFixed(out, avail, t)
+	avail = g.spreadPercent(out, avail, t)
+	avail = spreadEvenly(out, avail)
 	for _, k := range [...]colKind{colAuto, colFixed, colPct} {
 		if avail < -eps {
 			avail = g.reduce(out, k, avail)
 		}
 	}
 	return out
+}
+
+// colTotals sums what columnWidths shares out over each kind of column.
+type colTotals struct {
+	pct, auto, fixed  float64 // percentages; max-content widths
+	allocAuto         float64 // min-content widths of the auto columns
+	numAuto, numFixed int
+}
+
+// startWidths sets every column of out to its min-content width and
+// returns the totals by kind and what is left of the width tw.
+func (g *grid) startWidths(out []float64, tw float64) (t colTotals, avail float64) {
+	avail = tw
+	for i := range out {
+		out[i] = g.minW[i]
+		avail -= out[i]
+		switch g.kind(i) {
+		case colPct:
+			t.pct += g.pct[i]
+		case colFixed:
+			t.numFixed++
+			t.fixed += g.maxW[i]
+		default:
+			t.numAuto++
+			t.auto += g.maxW[i]
+			t.allocAuto += out[i]
+		}
+	}
+	return t, avail
+}
+
+// growFixed widens the fixed columns to their width, if any of avail is
+// left, and returns what is left.
+func (g *grid) growFixed(out []float64, avail float64) float64 {
+	if avail <= 0 {
+		return avail
+	}
+	for i := range out {
+		if g.kind(i) == colFixed && g.fixedW[i] > out[i] {
+			avail += out[i] - g.fixedW[i]
+			out[i] = g.fixedW[i]
+		}
+	}
+	return avail
+}
+
+// spreadAuto gives the auto columns shares of what is left of avail and
+// their min-content widths, in proportion to their max-content widths, and
+// returns what is left.
+func (g *grid) spreadAuto(out []float64, avail float64, t colTotals) float64 {
+	if avail <= 0 || t.numAuto == 0 {
+		return avail
+	}
+	avail += t.allocAuto
+	total := t.auto
+	for i := range out {
+		if g.kind(i) == colAuto && total > 0 {
+			cw := max(out[i], avail*g.maxW[i]/total)
+			avail -= cw
+			total -= g.maxW[i]
+			out[i] = cw
+		}
+	}
+	return avail
+}
+
+// spreadFixed adds shares of what is left of avail to the fixed columns,
+// in proportion to their max-content widths, and returns what is left.
+func (g *grid) spreadFixed(out []float64, avail float64, t colTotals) float64 {
+	if avail <= 0 || t.numFixed == 0 {
+		return avail
+	}
+	total := t.fixed
+	for i := range out {
+		if g.kind(i) == colFixed && total > 0 {
+			cw := avail * g.maxW[i] / total
+			avail -= cw
+			total -= g.maxW[i]
+			out[i] += cw
+		}
+	}
+	return avail
+}
+
+// spreadPercent adds shares of what is left of avail to the percentage
+// columns, when they add up to less than 100%, in proportion to their
+// percentages, and returns what is left.
+func (g *grid) spreadPercent(out []float64, avail float64, t colTotals) float64 {
+	if avail <= 0 || t.pct <= 0 || t.pct >= 100 {
+		return avail
+	}
+	total := t.pct
+	for i := 0; i < len(out) && avail > 0 && total > 0; i++ {
+		if g.kind(i) == colPct {
+			cw := avail * g.pct[i] / total
+			avail -= cw
+			total -= g.pct[i]
+			out[i] += cw
+		}
+	}
+	return avail
+}
+
+// spreadEvenly adds equal shares of what is left of avail to every
+// column, from the last, and returns what rounding leaves.
+func spreadEvenly(out []float64, avail float64) float64 {
+	if avail <= 0 {
+		return avail
+	}
+	for i, left := len(out)-1, len(out); i >= 0; i, left = i-1, left-1 {
+		cw := avail / float64(left)
+		avail -= cw
+		out[i] += cw
+	}
+	return avail
 }
 
 // colKind is how a column's width is specified.
@@ -508,14 +585,15 @@ func (g *grid) allocPercent(out []float64, tw, totalPct, avail float64) float64 
 	}
 	excess := tw * (totalPct - 100) / 100
 	for i := len(out) - 1; i >= 0; i-- {
-		if g.kind(i) == colPct {
-			cw := out[i]
-			cut := min(cw, excess)
-			excess -= cut
-			nw := max(g.minW[i], cw-cut)
-			avail += cw - nw
-			out[i] = nw
+		if g.kind(i) != colPct {
+			continue
 		}
+		cw := out[i]
+		cut := min(cw, excess)
+		excess -= cut
+		nw := max(g.minW[i], cw-cut)
+		avail += cw - nw
+		out[i] = nw
 	}
 	return avail
 }
