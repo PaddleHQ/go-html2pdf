@@ -25,7 +25,8 @@ type grid struct {
 	minW     []float64
 	maxW     []float64
 	pct      []float64
-	fixed    []bool // column has a cell with a definite width
+	fixed    []bool    // column has a cell with a definite width
+	fixedW   []float64 // the widest definite width of a fixed column
 }
 
 // Span limits, as in browsers: colspan is clamped to 1000 and rowspan to
@@ -236,6 +237,7 @@ func (g *grid) spacing(st *Style) (h, v float64) {
 func (c *ctx) tableColumns(b *Box, g *grid) {
 	n := g.ncols
 	g.minW, g.maxW, g.pct, g.fixed = make([]float64, n), make([]float64, n), make([]float64, n), make([]bool, n)
+	g.fixedW = make([]float64, n)
 	hs, _ := g.spacing(b.St)
 	for pass := range 2 {
 		for _, r := range g.rows {
@@ -259,12 +261,66 @@ func (c *ctx) addCellWidths(g *grid, cell *tCell, hs float64) {
 		g.minW[cell.col] = max(g.minW[cell.col], mn)
 		g.maxW[cell.col] = max(g.maxW[cell.col], mx)
 		g.pct[cell.col] = max(g.pct[cell.col], pct)
-		g.fixed[cell.col] = g.fixed[cell.col] || cell.b.St.W.U == UPx
+		if cell.b.St.W.U == UPx {
+			g.fixed[cell.col] = true
+			g.fixedW[cell.col] = max(g.fixedW[cell.col], mx)
+		}
 		return
 	}
 	gap := hs * float64(cell.cs-1)
-	growSpan(g.minW, cell, gap, mn)
+	g.spanMin(cell, mn-gap)
 	growSpan(g.maxW, cell, gap, mx)
+}
+
+// spanMin widens the columns a spanning cell covers until their min-content
+// widths add up to need, as QtWebKit's AutoTableLayout does: fixed columns
+// beside auto ones take their fixed width first, then the others take
+// shares of what the cell still needs in proportion to their max-content
+// widths, each at most what the cell lacks.
+func (g *grid) spanMin(cell *tCell, need float64) {
+	end := cell.col + cell.cs
+	spanMin, spanMax, fixedW := 0.0, 0.0, 0.0
+	haveAuto := false
+	for i := cell.col; i < end; i++ {
+		spanMin += g.minW[i]
+		spanMax += g.maxW[i]
+		switch {
+		case g.pct[i] > 0:
+		case g.fixed[i]:
+			fixedW += g.fixedW[i]
+		default:
+			haveAuto = true
+		}
+	}
+	if need <= spanMin {
+		return
+	}
+	fixedFirst := func(i int) bool { return g.pct[i] == 0 && g.fixed[i] && haveAuto && fixedW <= need }
+	remMax, remMin := spanMax, spanMin
+	for i := cell.col; remMax >= 0 && i < end; i++ {
+		if fixedFirst(i) {
+			w := max(g.minW[i], g.fixedW[i])
+			fixedW -= g.fixedW[i]
+			remMin -= g.minW[i]
+			remMax -= g.maxW[i]
+			need -= w
+			g.minW[i] = w
+		}
+	}
+	for i := cell.col; remMax >= 0 && i < end && remMin < need; i++ {
+		if fixedFirst(i) {
+			continue
+		}
+		share := need
+		if remMax > 0 {
+			share = need * g.maxW[i] / remMax
+		}
+		w := min(max(g.minW[i], share), g.minW[i]+need-remMin)
+		remMax -= g.maxW[i]
+		remMin -= g.minW[i]
+		need -= w
+		g.minW[i] = w
+	}
 }
 
 // cellMinMax returns the min/max content widths of a cell's border box and
@@ -327,90 +383,168 @@ func (c *ctx) tableMinMax(b *Box) (minW, maxW float64) {
 	return max(mn, 0), max(mx, mn)
 }
 
-// columnWidths distributes the table's content width over its columns.
+// columnWidths distributes the table's content width over its columns as
+// QtWebKit's AutoTableLayout does. Every column starts at its min-content
+// width; percentage columns then take their percentage of the width
+// between the cell spacings (the last ones giving up any excess over
+// 100%), fixed columns their width, and auto columns shares of all that
+// is left in proportion to their max-content widths. Without auto
+// columns, what is left is spread over the fixed columns, then the
+// percentage ones, then all. A table narrower than that takes the excess
+// back from auto, then fixed, then percentage columns, from the last one,
+// in proportion to how far each is above its min-content width.
 func (g *grid) columnWidths(st *Style, w float64) []float64 {
 	n := g.ncols
 	out := make([]float64, n)
-	avail := w - g.gaps(st)
-	sumMin, sumMax := 0.0, 0.0
+	tw := w - g.gaps(st)
+	avail := tw
+	totalPct, totalAuto, totalFixed, allocAuto := 0.0, 0.0, 0.0, 0.0
+	numAuto, numFixed := 0, 0
 	for i := range n {
 		out[i] = g.minW[i]
-		sumMin += g.minW[i]
-		sumMax += g.maxW[i]
+		avail -= out[i]
+		switch g.kind(i) {
+		case colPct:
+			totalPct += g.pct[i]
+		case colFixed:
+			numFixed++
+			totalFixed += g.maxW[i]
+		default:
+			numAuto++
+			totalAuto += g.maxW[i]
+			allocAuto += out[i]
+		}
 	}
-	rem := avail - sumMin
-	if rem <= 0 {
-		return out
+	if avail > 0 && totalPct > 0 {
+		avail = g.allocPercent(out, tw, totalPct, avail)
 	}
-	rem = g.growPercent(out, w, rem)
-	rem = g.growToMax(out, rem)
-	if rem > eps {
-		g.shareSurplus(out, rem)
+	if avail > 0 {
+		for i := range n {
+			if g.kind(i) == colFixed && g.fixedW[i] > out[i] {
+				avail += out[i] - g.fixedW[i]
+				out[i] = g.fixedW[i]
+			}
+		}
+	}
+	if avail > 0 && numAuto > 0 {
+		avail += allocAuto
+		for i := range n {
+			if g.kind(i) == colAuto && totalAuto > 0 {
+				cw := max(out[i], avail*g.maxW[i]/totalAuto)
+				avail -= cw
+				totalAuto -= g.maxW[i]
+				out[i] = cw
+			}
+		}
+	}
+	if avail > 0 && numFixed > 0 {
+		for i := range n {
+			if g.kind(i) == colFixed && totalFixed > 0 {
+				cw := avail * g.maxW[i] / totalFixed
+				avail -= cw
+				totalFixed -= g.maxW[i]
+				out[i] += cw
+			}
+		}
+	}
+	if avail > 0 && totalPct > 0 && totalPct < 100 {
+		for i := 0; i < n && avail > 0 && totalPct > 0; i++ {
+			if g.kind(i) == colPct {
+				cw := avail * g.pct[i] / totalPct
+				avail -= cw
+				totalPct -= g.pct[i]
+				out[i] += cw
+			}
+		}
+	}
+	if avail > 0 {
+		for i, left := n-1, n; i >= 0; i, left = i-1, left-1 {
+			cw := avail / float64(left)
+			avail -= cw
+			out[i] += cw
+		}
+	}
+	for _, k := range [...]colKind{colAuto, colFixed, colPct} {
+		if avail < -eps {
+			avail = g.reduce(out, k, avail)
+		}
 	}
 	return out
 }
 
-// growPercent widens percentage columns towards their percentage of w,
-// taking from rem, and returns what remains.
-func (g *grid) growPercent(out []float64, w, rem float64) float64 {
-	n := g.ncols
-	for i := 0; i < n && rem > 0; i++ {
-		if g.pct[i] > 0 {
-			d := min(max(g.pct[i]*w/100-out[i], 0), rem)
-			out[i] += d
-			rem -= d
-		}
+// colKind is how a column's width is specified.
+type colKind uint8
+
+const (
+	colAuto colKind = iota
+	colFixed
+	colPct
+)
+
+func (g *grid) kind(i int) colKind {
+	switch {
+	case g.pct[i] > 0:
+		return colPct
+	case g.fixed[i]:
+		return colFixed
 	}
-	return rem
+	return colAuto
 }
 
-// growToMax widens the other columns towards their max-content widths,
-// taking from rem, and returns what remains.
-func (g *grid) growToMax(out []float64, rem float64) float64 {
-	n := g.ncols
-	want := 0.0
-	for i := range n {
-		if g.pct[i] == 0 {
-			want += max(g.maxW[i]-out[i], 0)
+// allocPercent widens the percentage columns to their percentage of the
+// width tw, at least their min-content width, and returns what remains of
+// avail (negative when they take more). Percentages over 100% give their
+// excess back from the last columns.
+func (g *grid) allocPercent(out []float64, tw, totalPct, avail float64) float64 {
+	for i := range out {
+		if g.kind(i) == colPct {
+			cw := max(g.minW[i], g.pct[i]*tw/100)
+			avail += out[i] - cw
+			out[i] = cw
 		}
 	}
-	if want > 0 {
-		f := min(rem/want, 1)
-		for i := range n {
-			if g.pct[i] == 0 {
-				d := max(g.maxW[i]-out[i], 0) * f
-				out[i] += d
-				rem -= d
-			}
+	if totalPct <= 100 {
+		return avail
+	}
+	excess := tw * (totalPct - 100) / 100
+	for i := len(out) - 1; i >= 0; i-- {
+		if g.kind(i) == colPct {
+			cw := out[i]
+			cut := min(cw, excess)
+			excess -= cut
+			nw := max(g.minW[i], cw-cut)
+			avail += cw - nw
+			out[i] = nw
 		}
 	}
-	return rem
+	return avail
 }
 
-// shareSurplus shares the surplus rem in proportion to max-content,
-// preferring columns without a width of their own.
-func (g *grid) shareSurplus(out []float64, rem float64) {
-	n := g.ncols
-	anyFlex := false
-	for i := range n {
-		anyFlex = anyFlex || g.flexible(i)
-	}
-	total := 0.0
-	for i := range n {
-		if g.flexible(i) || !anyFlex {
-			total += max(g.maxW[i], 1)
+// reduce takes the overflow -avail back from the columns of kind k, from
+// the last one, in proportion to their widths above min-content, and
+// returns what is still over.
+func (g *grid) reduce(out []float64, k colKind, avail float64) float64 {
+	beyond := 0.0
+	for i := range out {
+		if g.kind(i) == k {
+			beyond += out[i] - g.minW[i]
 		}
 	}
-	for i := range n {
-		if g.flexible(i) || !anyFlex {
-			out[i] += rem * max(g.maxW[i], 1) / total
+	for i := len(out) - 1; i >= 0 && beyond > 0; i-- {
+		if g.kind(i) != k {
+			continue
+		}
+		d := out[i] - g.minW[i]
+		cut := avail * d / beyond
+		out[i] += cut
+		avail -= cut
+		beyond -= d
+		if avail >= -eps {
+			break
 		}
 	}
+	return avail
 }
-
-// flexible reports whether column i has neither a percentage nor a fixed
-// width.
-func (g *grid) flexible(i int) bool { return g.pct[i] == 0 && !g.fixed[i] }
 
 // layoutTable lays out the table's rows inside its content box and returns
 // the content height.
