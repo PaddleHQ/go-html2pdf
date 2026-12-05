@@ -414,6 +414,8 @@ func TestFontFaces(t *testing.T) {
 		@font-face { font-family: light; src: url(l.ttf); font-weight: 500; font-style: oblique 10deg }
 		@font-face { font-family: woffonly; src: url(w.woff) format("woff") }
 		@font-face { src: url(nofamily.ttf) }
+		@font-face { font-family: Lato; font-weight: 300; src: local('Lato Light'), url(lato.woff2) format('woff2') }
+		@font-face { font-family: badfirst; src: url(b.eot) format('embedded-opentype'), local(B), url(b.ttf) }
 		@media print { @font-face { font-family: printonly; src: url(p.ttf) } }
 		@media screen { @font-face { font-family: screenonly; src: url(s.ttf) } }
 	`, Options{Media: "screen", BaseURL: "http://ex.com/css/main.css"})
@@ -426,6 +428,8 @@ func TestFontFaces(t *testing.T) {
 		{Family: "heavy", MinWeight: 600, MaxWeight: 600, Sources: []string{"http://ex.com/css/h.ttf"}},
 		{Family: "light", Italic: true, MinWeight: 500, MaxWeight: 500, Sources: []string{"http://ex.com/css/l.ttf"}},
 		{Family: "woffonly", MinWeight: 400, MaxWeight: 400, Sources: []string{"http://ex.com/css/w.woff"}},
+		{Family: "Lato", MinWeight: 300, MaxWeight: 300, Local: true},
+		{Family: "badfirst", MinWeight: 400, MaxWeight: 400, Local: true},
 		{Family: "screenonly", MinWeight: 400, MaxWeight: 400, Sources: []string{"http://ex.com/css/s.ttf"}},
 	}
 	assert.Equal(t, want, s.FontFaces)
