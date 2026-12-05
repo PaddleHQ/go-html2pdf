@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -29,13 +30,35 @@ import (
 )
 
 const (
-	defaultTimeout = 30 * time.Second
+	defaultMaxResourceSize = 256 << 20
+	defaultTimeout         = 30 * time.Second
+)
+
+// The errors of loading a document or resource. The conversion's error,
+// or the message it logs, wraps them after the name of what failed to load.
+var (
+	// ErrResourceTooLarge is the error of a document or resource larger
+	// than MaxResourceSize.
+	ErrResourceTooLarge = errors.New("resource exceeds the maximum size")
+
+	// ErrBlockedAddress is the error of a connection BlockPrivateNetworks
+	// refuses.
+	ErrBlockedAddress = errors.New("connection to a private network address blocked")
+
+	// ErrLocalFileBlocked is the error of a local file that a document may
+	// not read without EnableLocalFileAccess or Allow.
+	ErrLocalFileBlocked = errors.New("access to local files is blocked (set EnableLocalFileAccess or Allow)")
 )
 
 // The errors of a load are not prefixed: the conversion wraps them in a
 // message naming the document or resource that failed.
 var (
-	errInternalLoad      = errors.New("internal error loading")
+	errInternalLoad       = errors.New("internal error loading")
+	errNeedsHTTPTransport = errors.New("Proxy, BypassProxyFor, SSLCrtPath, SSLKeyPath and BlockPrivateNetworks " +
+		"need an *http.Transport")
+	errGuardDialHooks    = errors.New("BlockPrivateNetworks cannot be enforced with Dial, DialTLS or DialTLSContext set")
+	errInvalidPort       = errors.New("invalid port in")
+	errNoAddresses       = errors.New("no addresses for")
 	errUnsupportedScheme = errors.New("unsupported URL scheme")
 )
 
@@ -63,6 +86,7 @@ type resource struct {
 // used by the conversion goroutine only.
 type loader struct {
 	ctx    context.Context //nolint:containedctx // a loader serves one conversion and fetches within its context
+	g      *globalOptions
 	opts   *pageOptions
 	local  bool // the main document is a local file or in-memory HTML
 	client *http.Client
@@ -89,13 +113,18 @@ type cacheEntry struct {
 // newLoader returns the loader of one object. Its HTTP transport comes from
 // tr, shared with the other objects of the conversion; a nil tr builds one
 // for this loader alone.
-func newLoader(ctx context.Context, opts *pageOptions, tr *transports) (*loader, error) {
-	l := &loader{ctx: ctx, opts: opts, cache: map[string]*cacheEntry{}}
-	rt, err := tr.get(opts)
+func newLoader(ctx context.Context, g *globalOptions, opts *pageOptions, tr *transports) (*loader, error) {
+	l := &loader{ctx: ctx, g: g, opts: opts, cache: map[string]*cacheEntry{}}
+	rt, err := tr.get(g, opts)
 	if err != nil {
 		return nil, err
 	}
 	l.client = &http.Client{Transport: rt, Timeout: defaultTimeout}
+	if opts.Timeout < 0 {
+		l.client.Timeout = 0
+	} else if opts.Timeout > 0 {
+		l.client.Timeout = opts.Timeout
+	}
 	return l, nil
 }
 
@@ -104,7 +133,14 @@ func newLoader(ctx context.Context, opts *pageOptions, tr *transports) (*loader,
 // releases their idle connections when the conversion ends.
 type transports struct {
 	mu sync.Mutex
-	m  map[transportKey]http.RoundTripper
+	m  map[transportKey]builtTransport
+}
+
+// builtTransport is a transport and whether the conversion built it for
+// itself, as opposed to one shared with other conversions.
+type builtTransport struct {
+	rt    http.RoundTripper
+	owned bool
 }
 
 // transportKey is the options a transport is built from.
@@ -120,57 +156,133 @@ func keyOf(opts *pageOptions) transportKey {
 }
 
 // get returns the transport for opts, building it on first use.
-func (t *transports) get(opts *pageOptions) (http.RoundTripper, error) {
+func (t *transports) get(g *globalOptions, opts *pageOptions) (http.RoundTripper, error) {
 	if t == nil {
-		return newTransport(opts)
+		b, err := newTransport(g, opts)
+		return b.rt, err
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	k := keyOf(opts)
-	if rt, ok := t.m[k]; ok {
-		return rt, nil
+	if b, ok := t.m[k]; ok {
+		return b.rt, nil
 	}
-	rt, err := newTransport(opts)
+	b, err := newTransport(g, opts)
 	if err != nil {
 		return nil, err
 	}
 	if t.m == nil {
-		t.m = map[transportKey]http.RoundTripper{}
+		t.m = map[transportKey]builtTransport{}
 	}
-	t.m[k] = rt
-	return rt, nil
+	t.m[k] = b
+	return b.rt, nil
 }
 
 // close closes the idle connections of the transports cloned for the
-// conversion. Every *http.Transport in t is such a clone; any other
-// RoundTripper is shared with the rest of the program and left alone.
+// conversion; shared ones keep theirs for the next conversion.
 func (t *transports) close() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	for _, rt := range t.m {
-		if tr, ok := rt.(*http.Transport); ok {
+	for _, b := range t.m {
+		if !b.owned {
+			continue
+		}
+		switch tr := b.rt.(type) {
+		case *http.Transport:
+			tr.CloseIdleConnections()
+		case *guardedTransport:
 			tr.CloseIdleConnections()
 		}
 	}
 }
 
-// newTransport builds the round tripper of a loader: http.DefaultTransport,
-// cloned with the proxy and client certificate options applied when it is
-// an *http.Transport.
-func newTransport(opts *pageOptions) (http.RoundTripper, error) {
+// newTransport builds the round tripper of a loader. HTTPTransport replaces
+// http.DefaultTransport as the starting point. Without proxy or client
+// certificate options it is used as is, so that its connections are reused
+// across conversions; with BlockPrivateNetworks and no HTTPTransport, all
+// conversions share one guarded clone of http.DefaultTransport. Otherwise
+// an *http.Transport is cloned and the options are applied to the clone,
+// which the conversion owns. Any other RoundTripper is used as is and
+// cannot be combined with those options.
+func newTransport(g *globalOptions, opts *pageOptions) (builtTransport, error) {
 	base := http.DefaultTransport
+	if g.Transport != nil {
+		base = g.Transport
+	}
 	tr, ok := base.(*http.Transport)
 	if !ok {
-		return base, nil
+		if g.BlockPrivateNetworks || needsHTTPTransport(opts) {
+			return builtTransport{}, optionError("HTTPTransport", errNeedsHTTPTransport)
+		}
+		return builtTransport{rt: base}, nil
 	}
-	tr = tr.Clone()
+	if !needsHTTPTransport(opts) {
+		if bt, ok, err := sharedTransport(g, tr); ok {
+			return bt, err
+		}
+	}
+	return ownedTransport(g, tr.Clone(), opts)
+}
+
+// sharedTransport returns the round tripper that conversions without
+// proxy or client certificate options share, and whether they can share
+// one: tr itself, or with BlockPrivateNetworks and no HTTPTransport one
+// guarded clone of http.DefaultTransport.
+func sharedTransport(g *globalOptions, tr *http.Transport) (bt builtTransport, ok bool, err error) {
+	switch {
+	case !g.BlockPrivateNetworks:
+		return builtTransport{rt: tr}, true, nil
+	case g.Transport == nil && g.BlockedAddr == nil:
+		gt, err := sharedGuardedTransport(tr)
+		if err != nil {
+			return builtTransport{}, true, optionError("HTTPTransport", err)
+		}
+		return builtTransport{rt: gt}, true, nil
+	}
+	return builtTransport{}, false, nil
+}
+
+// ownedTransport applies the proxy, client certificate and private network
+// options to tr, a clone that the conversion owns.
+func ownedTransport(g *globalOptions, tr *http.Transport, opts *pageOptions) (builtTransport, error) {
 	if err := setProxy(tr, opts); err != nil {
-		return nil, err
+		return builtTransport{}, err
 	}
 	if err := setClientCert(tr, opts); err != nil {
-		return nil, err
+		return builtTransport{}, err
 	}
-	return tr, nil
+	if g.BlockPrivateNetworks {
+		gt, err := guardTransport(tr, g.Transport != nil, g.BlockedAddr)
+		if err != nil {
+			return builtTransport{}, optionError("HTTPTransport", err)
+		}
+		return builtTransport{rt: gt, owned: true}, nil
+	}
+	return builtTransport{rt: tr, owned: true}, nil
+}
+
+// guarded caches the guarded clone of http.DefaultTransport that
+// conversions share.
+var guarded struct {
+	mu   sync.Mutex
+	base *http.Transport
+	gt   *guardedTransport
+}
+
+// sharedGuardedTransport returns the guarded clone of base, which is
+// http.DefaultTransport, building it on first use or when the program has
+// replaced http.DefaultTransport since.
+func sharedGuardedTransport(base *http.Transport) (*guardedTransport, error) {
+	guarded.mu.Lock()
+	defer guarded.mu.Unlock()
+	if guarded.base != base {
+		gt, err := guardTransport(base.Clone(), false, nil)
+		if err != nil {
+			return nil, err
+		}
+		guarded.base, guarded.gt = base, gt
+	}
+	return guarded.gt, nil
 }
 
 var (
@@ -182,7 +294,7 @@ var (
 
 // parseProxy parses a Proxy option: nil for "" and "none".
 func parseProxy(s string) (*url.URL, error) {
-	if s == "" || strings.EqualFold(s, "none") {
+	if s == "" || strings.EqualFold(s, proxyNone) {
 		return nil, nil //nolint:nilnil // no proxy is not an error
 	}
 	if !strings.Contains(s, "://") {
@@ -192,7 +304,7 @@ func parseProxy(s string) (*url.URL, error) {
 	switch {
 	case err != nil:
 		return nil, err //nolint:wrapcheck // the option error names the option; url.Error quotes the value
-	case u.Scheme != schemeHTTP && u.Scheme != schemeHTTPS && u.Scheme != "socks5" && u.Scheme != "socks5h":
+	case u.Scheme != schemeHTTP && u.Scheme != schemeHTTPS && u.Scheme != schemeSOCKS5 && u.Scheme != schemeSOCKS5H:
 		return nil, fmt.Errorf("%w %q", errProxyScheme, u.Scheme)
 	case u.Hostname() == "":
 		return nil, fmt.Errorf("%w: %q", errProxyHost, s)
@@ -216,9 +328,15 @@ func isTokenChar(r rune) bool {
 	return r < utf8.RuneSelf && (ascii.IsLetter(byte(r)) || ascii.IsDigit(byte(r)) || strings.ContainsRune("!#$%&'*+-.^_`|~", r))
 }
 
+// needsHTTPTransport reports whether opts set options that only an
+// *http.Transport can apply.
+func needsHTTPTransport(opts *pageOptions) bool {
+	return opts.Proxy != "" || len(opts.BypassProxyFor) > 0 || opts.SSLCrtPath != "" || opts.SSLKeyPath != ""
+}
+
 // setProxy applies the Proxy and BypassProxyFor options to tr.
 func setProxy(tr *http.Transport, opts *pageOptions) error {
-	if strings.EqualFold(opts.Proxy, "none") {
+	if strings.EqualFold(opts.Proxy, proxyNone) {
 		tr.Proxy = nil
 		return nil
 	}
@@ -308,9 +426,47 @@ func isURL(input string) bool {
 	return false
 }
 
+// inputURL is like the function of the same name, except that with a
+// FileSystem a bare path names a file in it, relative to its root.
+func (l *loader) inputURL(input string) string {
+	if l.opts.FS == nil || isURL(input) {
+		return inputURL(input)
+	}
+	return (&url.URL{Scheme: schemeFile, Path: path.Clean("/" + filepath.ToSlash(input))}).String()
+}
+
+// fsName turns the path of a file URL into a name in a FileSystem. Every
+// path is taken relative to the root of the file system and cannot leave it.
+func fsName(p string) string {
+	name := strings.TrimPrefix(path.Clean("/"+p), "/")
+	if name == "" {
+		return "."
+	}
+	return name
+}
+
+// readLimited reads r to the end, failing if it holds more than max bytes.
+func readLimited(r io.Reader, limit int64) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if err != nil {
+		return nil, err //nolint:wrapcheck // the read error is reported unchanged as the resource's error
+	}
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("%w of %d bytes", ErrResourceTooLarge, limit)
+	}
+	return data, nil
+}
+
 // closeQuietly closes c and discards the error: it is used for files opened
 // read-only and for response bodies, whose data has been read by then.
 func closeQuietly(c io.Closer) { _ = c.Close() }
+
+func (l *loader) maxSize() int64 {
+	if l.g.MaxResourceSize > 0 {
+		return l.g.MaxResourceSize
+	}
+	return defaultMaxResourceSize
+}
 
 func fileURL(name string) string {
 	p := filepath.ToSlash(name)
@@ -330,12 +486,17 @@ func filePath(u *url.URL) string {
 
 // URL schemes the loader handles.
 const (
-	schemeHTTP  = "http"
-	schemeHTTPS = "https"
-	schemeFile  = "file"
+	schemeHTTP   = "http"
+	schemeHTTPS  = "https"
+	schemeFile   = "file"
+	schemeSOCKS5 = "socks5"
+	// schemeSOCKS5H is socks5 with names resolved by the proxy; net/http
+	// treats both alike.
+	schemeSOCKS5H = "socks5h"
 )
 
-var errBlocked = errors.New("access to local files is blocked (set EnableLocalFileAccess or Allow)")
+// proxyNone is the Proxy value that disables the environment's proxy.
+const proxyNone = "none"
 
 func (l *loader) localAllowed(name string) bool {
 	if !l.local {
@@ -344,8 +505,23 @@ func (l *loader) localAllowed(name string) bool {
 	if l.opts.EnableLocalFileAccess {
 		return true
 	}
+	if l.opts.FS != nil { // the name and the Allow folders are names in the FS
+		return l.fsAllowed(fsName(name))
+	}
 	for range l.allowedRoots(name) {
 		return true
+	}
+	return false
+}
+
+// fsAllowed reports whether Allow lets a page read the file with the given
+// name in the FileSystem.
+func (l *loader) fsAllowed(name string) bool {
+	for _, dir := range l.opts.Allow {
+		d := fsName(filepath.ToSlash(dir))
+		if d == "." || name == d || strings.HasPrefix(name, d+"/") {
+			return true
+		}
 	}
 	return false
 }
@@ -378,23 +554,27 @@ func (l *loader) allowedRoots(name string) iter.Seq2[string, string] {
 // openLocal opens a local file for a fetch. Main documents, and any file of
 // a local document when EnableLocalFileAccess is set, open directly. Other
 // files must be in an Allow folder and open through an os.Root of it, so
-// that a symbolic link or ".." inside the folder cannot lead out of it.
+// that a symbolic link or ".." inside the folder cannot lead out of it. With
+// a FileSystem every file opens from it.
 //
 // A file that is not the main document must be a regular file: a named pipe
 // or a device could block the conversion past its context, and opening it
 // does not block because of O_NONBLOCK.
-func (l *loader) openLocal(name string, main bool) (*os.File, error) {
+func (l *loader) openLocal(name string, main bool) (fs.File, error) {
+	if !main && !l.localAllowed(name) {
+		return nil, ErrLocalFileBlocked
+	}
+	if l.opts.FS != nil {
+		return l.openFS(name, main)
+	}
 	if main {
 		return os.Open(name) //nolint:gosec,wrapcheck // G304: the page itself; the PathError names the file
-	}
-	if !l.localAllowed(name) {
-		return nil, errBlocked
 	}
 	if l.opts.EnableLocalFileAccess {
 		f, err := os.OpenFile(name, os.O_RDONLY|oNonblock, 0) //nolint:gosec // G304: local file access is enabled
 		return regularFile(f, err)
 	}
-	err := errBlocked
+	err := ErrLocalFileBlocked
 	for dir, rel := range l.allowedRoots(name) {
 		f, rerr := openInRoot(dir, rel)
 		if rerr == nil {
@@ -419,8 +599,24 @@ func openInRoot(dir, rel string) (*os.File, error) {
 
 var errNotRegular = errors.New("not a regular file")
 
+// openFS opens a file from the FileSystem. fs.FS has no non-blocking open,
+// so a file that is not the main document is looked at before it is opened.
+func (l *loader) openFS(name string, main bool) (fs.File, error) {
+	n := fsName(filepath.ToSlash(name))
+	if !main {
+		fi, err := fs.Stat(l.opts.FS, n)
+		if err != nil {
+			return nil, err //nolint:wrapcheck // the PathError names the file
+		}
+		if !fi.Mode().IsRegular() {
+			return nil, fmt.Errorf("%w: %s", errNotRegular, name)
+		}
+	}
+	return l.opts.FS.Open(n) //nolint:wrapcheck // the PathError names the file
+}
+
 // regularFile returns f when it is a regular file, and closes it otherwise.
-func regularFile(f *os.File, err error) (*os.File, error) {
+func regularFile(f *os.File, err error) (fs.File, error) {
 	if err != nil {
 		return nil, err //nolint:wrapcheck // the PathError names the file
 	}
@@ -515,6 +711,9 @@ func (l *loader) fetchUncached(rawURL string, main bool) *resource {
 // scheme), from the FileSystem or the local file system.
 func (l *loader) fetchFile(u *url.URL, rawURL string, main bool) *resource {
 	name := filePath(u)
+	if l.opts.FS != nil {
+		name = u.Path
+	}
 	if u.Scheme == "" {
 		name = rawURL
 	}
@@ -523,7 +722,7 @@ func (l *loader) fetchFile(u *url.URL, rawURL string, main bool) *resource {
 		return &resource{err: err}
 	}
 	defer closeQuietly(f)
-	data, err := io.ReadAll(f)
+	data, err := readLimited(f, l.maxSize())
 	return &resource{data: data, err: err, contentType: mime.TypeByExtension(filepath.Ext(name))}
 }
 
@@ -541,7 +740,10 @@ func (l *loader) fetchHTTP(u *url.URL, main bool) *resource {
 		}
 	}
 	defer closeQuietly(resp.Body)
-	data, err := io.ReadAll(resp.Body)
+	if limit := l.maxSize(); resp.ContentLength > limit {
+		return &resource{err: fmt.Errorf("%w of %d bytes (Content-Length %d)", ErrResourceTooLarge, limit, resp.ContentLength)}
+	}
+	data, err := readLimited(resp.Body, l.maxSize())
 	if err != nil {
 		return &resource{err: err}
 	}

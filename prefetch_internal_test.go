@@ -13,6 +13,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
 func TestFetchDeduplicatesConcurrentLoads(t *testing.T) {
 	var calls atomic.Int32
 	release := make(chan struct{})
@@ -22,7 +26,7 @@ func TestFetchDeduplicatesConcurrentLoads(t *testing.T) {
 		_, _ = w.Write([]byte("data"))
 	}))
 	defer srv.Close()
-	l, err := newLoader(t.Context(), &pageOptions{}, nil)
+	l, err := newLoader(t.Context(), &globalOptions{}, &pageOptions{}, nil)
 	require.NoError(t, err)
 	var wg sync.WaitGroup
 	results := make([]*resource, 16)

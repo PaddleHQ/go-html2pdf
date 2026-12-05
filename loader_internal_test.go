@@ -21,7 +21,7 @@ import (
 // data: URLs decode as internal/datauri does for SVG images: a malformed
 // percent escape is kept as written instead of failing the load.
 func TestDataURL(t *testing.T) {
-	l, err := newLoader(t.Context(), &pageOptions{}, nil)
+	l, err := newLoader(t.Context(), &globalOptions{}, &pageOptions{}, nil)
 	require.NoError(t, err)
 	for _, c := range []struct{ url, ctype, data string }{
 		{"data:text/plain,a%20b", "text/plain", "a b"},
@@ -48,7 +48,7 @@ func TestHTTPError(t *testing.T) {
 		http.Error(w, "no", http.StatusNotFound)
 	}))
 	defer srv.Close()
-	l, err := newLoader(t.Context(), &pageOptions{}, nil)
+	l, err := newLoader(t.Context(), &globalOptions{}, &pageOptions{}, nil)
 	require.NoError(t, err)
 	r := l.fetch(srv.URL+"/moved", true)
 	var he *HTTPError
@@ -71,7 +71,7 @@ func TestAllowFollowsNoLinkOut(t *testing.T) {
 	require.NoError(t, os.Symlink(filepath.Join("img", "a.txt"), filepath.Join(allowed, "in.txt")))
 	require.NoError(t, os.Symlink(root, filepath.Join(allowed, "up")))
 
-	l, err := newLoader(t.Context(), &pageOptions{Allow: []string{allowed}}, nil)
+	l, err := newLoader(t.Context(), &globalOptions{}, &pageOptions{Allow: []string{allowed}}, nil)
 	require.NoError(t, err)
 	l.local = true
 	for name, want := range map[string]string{"in.txt": "a", filepath.Join("img", "a.txt"): "a"} {
@@ -81,7 +81,7 @@ func TestAllowFollowsNoLinkOut(t *testing.T) {
 	}
 	for _, name := range []string{"out.txt", filepath.Join("up", "secret.txt")} {
 		r := l.fetch(fileURL(filepath.Join(allowed, name)), false)
-		assert.ErrorIs(t, r.err, errBlocked, name)
+		assert.ErrorIs(t, r.err, ErrLocalFileBlocked, name)
 		assert.Empty(t, r.data, name)
 	}
 	r := l.fetch(fileURL(filepath.Join(allowed, "missing.txt")), false)
@@ -99,7 +99,7 @@ func TestAllowFollowsNoLinkOut(t *testing.T) {
 }
 
 // The objects of a conversion share one transport per set of transport
-// options, and close releases its idle connections.
+// options, and close releases the idle connections of those it cloned.
 func TestTransportsAreShared(t *testing.T) {
 	var conns atomic.Int32
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -114,11 +114,11 @@ func TestTransportsAreShared(t *testing.T) {
 	defer srv.Close()
 
 	var tr transports
-	a, err := newLoader(t.Context(), &pageOptions{}, &tr)
+	a, err := newLoader(t.Context(), &globalOptions{}, &pageOptions{Proxy: "none"}, &tr)
 	require.NoError(t, err)
-	b, err := newLoader(t.Context(), &pageOptions{CustomHeaders: []nameValue{{"X", "y"}}}, &tr)
+	b, err := newLoader(t.Context(), &globalOptions{}, &pageOptions{Proxy: "none", CustomHeaders: []nameValue{{"X", "y"}}}, &tr)
 	require.NoError(t, err)
-	c, err := newLoader(t.Context(), &pageOptions{Proxy: "none"}, &tr)
+	c, err := newLoader(t.Context(), &globalOptions{}, &pageOptions{}, &tr)
 	require.NoError(t, err)
 	assert.Same(t, a.client.Transport, b.client.Transport, "same transport options")
 	assert.NotSame(t, a.client.Transport, c.client.Transport, "different proxy")
@@ -133,6 +133,26 @@ func TestTransportsAreShared(t *testing.T) {
 	assert.Equal(t, int32(2), conns.Load(), "connections after close")
 }
 
+// Without options that need a clone, conversions share a transport, so a
+// service keeps its connections from one conversion to the next.
+func TestTransportsSharedAcrossConversions(t *testing.T) {
+	for _, g := range []*globalOptions{{}, {BlockPrivateNetworks: true}} {
+		var one, two transports
+		a, err := newLoader(t.Context(), g, &pageOptions{}, &one)
+		require.NoError(t, err)
+		one.close()
+		b, err := newLoader(t.Context(), g, &pageOptions{}, &two)
+		require.NoError(t, err)
+		assert.Same(t, a.client.Transport, b.client.Transport, "BlockPrivateNetworks %v", g.BlockPrivateNetworks)
+	}
+	plain, err := newLoader(t.Context(), &globalOptions{}, &pageOptions{}, nil)
+	require.NoError(t, err)
+	assert.Same(t, http.DefaultTransport, plain.client.Transport, "http.DefaultTransport as is")
+	guarded, err := newLoader(t.Context(), &globalOptions{BlockPrivateNetworks: true}, &pageOptions{}, nil)
+	require.NoError(t, err)
+	assert.IsType(t, &guardedTransport{}, guarded.client.Transport, "still guarded")
+}
+
 // HTTPUsername and HTTPPassword send HTTP basic authentication.
 func TestHTTPBasicAuth(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -145,7 +165,7 @@ func TestHTTPBasicAuth(t *testing.T) {
 	defer srv.Close()
 	d := New()
 	d.AddPage(srv.URL, HTTPUsername("me"), HTTPPassword("secret"))
-	l, err := newLoader(t.Context(), &d.objects[0].opts, nil)
+	l, err := newLoader(t.Context(), &globalOptions{}, &d.objects[0].opts, nil)
 	require.NoError(t, err)
 	assert.NoError(t, l.fetch(srv.URL, true).err)
 }
@@ -176,7 +196,7 @@ func TestHTTPBasicAuthOnlyOnChallenge(t *testing.T) {
 	defer page.Close()
 	d := New()
 	d.AddPage(page.URL, HTTPUsername("me"), HTTPPassword("secret"))
-	l, err := newLoader(t.Context(), &d.objects[0].opts, nil)
+	l, err := newLoader(t.Context(), &globalOptions{}, &d.objects[0].opts, nil)
 	require.NoError(t, err)
 	require.NoError(t, l.fetch(page.URL, true).err)
 	require.NoError(t, l.fetch(page.URL+"/img.png", false).err)
