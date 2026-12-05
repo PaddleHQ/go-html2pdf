@@ -2,6 +2,7 @@ package svg
 
 import (
 	"slices"
+	"sort"
 	"strings"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
@@ -420,12 +421,8 @@ func shapeLevels(text []rune, base bidi.Direction, has func(rune) bool) (runes [
 
 // paraLevel returns the level of the paragraph holding rune i.
 func paraLevel(paras []bidi.Paragraph, i int) uint8 {
-	for _, p := range paras {
-		if i < p.End {
-			return p.Level
-		}
-	}
-	return paras[len(paras)-1].Level
+	k := sort.Search(len(paras), func(k int) bool { return i < paras[k].End })
+	return paras[min(k, len(paras)-1)].Level
 }
 
 // bidiSpans lays out spans that hold right-to-left text: each chunk is put
