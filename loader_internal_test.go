@@ -113,12 +113,12 @@ func TestTransportsAreShared(t *testing.T) {
 	srv.Start()
 	defer srv.Close()
 
-	var tr transports
-	a, err := newLoader(t.Context(), &globalOptions{}, &pageOptions{Proxy: "none"}, &tr)
+	var sh netShared
+	a, err := newLoader(t.Context(), &globalOptions{}, &pageOptions{Proxy: "none"}, &sh)
 	require.NoError(t, err)
-	b, err := newLoader(t.Context(), &globalOptions{}, &pageOptions{Proxy: "none", CustomHeaders: []nameValue{{"X", "y"}}}, &tr)
+	b, err := newLoader(t.Context(), &globalOptions{}, &pageOptions{Proxy: "none", CustomHeaders: []nameValue{{"X", "y"}}}, &sh)
 	require.NoError(t, err)
-	c, err := newLoader(t.Context(), &globalOptions{}, &pageOptions{}, &tr)
+	c, err := newLoader(t.Context(), &globalOptions{}, &pageOptions{}, &sh)
 	require.NoError(t, err)
 	assert.Same(t, a.client.Transport, b.client.Transport, "same transport options")
 	assert.NotSame(t, a.client.Transport, c.client.Transport, "different proxy")
@@ -127,7 +127,7 @@ func TestTransportsAreShared(t *testing.T) {
 	require.NoError(t, b.fetch(srv.URL+"/b", true).err)
 	assert.Equal(t, int32(1), conns.Load(), "connections")
 
-	tr.close()
+	sh.transports.close()
 	a.cache = map[string]*cacheEntry{}
 	require.NoError(t, a.fetch(srv.URL+"/a", true).err)
 	assert.Equal(t, int32(2), conns.Load(), "connections after close")
@@ -137,10 +137,10 @@ func TestTransportsAreShared(t *testing.T) {
 // service keeps its connections from one conversion to the next.
 func TestTransportsSharedAcrossConversions(t *testing.T) {
 	for _, g := range []*globalOptions{{}, {BlockPrivateNetworks: true}} {
-		var one, two transports
+		var one, two netShared
 		a, err := newLoader(t.Context(), g, &pageOptions{}, &one)
 		require.NoError(t, err)
-		one.close()
+		one.transports.close()
 		b, err := newLoader(t.Context(), g, &pageOptions{}, &two)
 		require.NoError(t, err)
 		assert.Same(t, a.client.Transport, b.client.Transport, "BlockPrivateNetworks %v", g.BlockPrivateNetworks)
