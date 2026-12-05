@@ -215,14 +215,23 @@ func (c *Collection) storeCands(k candKey, cs []cand, gen uint64) {
 	c.cands[k] = cs
 }
 
-// installed returns the added or system faces for a family name, by style.
+// installed returns the added or system faces for a family name, by style:
+// those of the family a generic name stands for, or else of the first
+// installed metric-compatible alias.
 func (c *Collection) installed(name string, weight int, italic bool) []cand {
+	if g, ok := genericFamilies[name]; ok {
+		name = g
+	}
 	names := []string{name}
-	if list, ok := genericFamilies[name]; ok {
-		names = list
-	} else if g := aliasesOf(name); g != nil {
+	if g := aliasesOf(name); g != nil {
 		names = append(names, g...)
 	}
+	return c.installedIn(names, weight, italic)
+}
+
+// installedIn returns the added or system faces, by style, of the first of
+// the families that has any.
+func (c *Collection) installedIn(names []string, weight int, italic bool) []cand {
 	for _, n := range names {
 		faces := byStyle(c.lookup(n), weight, italic)
 		var cs []cand
@@ -381,7 +390,14 @@ func (c *Collection) primary(families []string, weight int, italic bool) (f *Fac
 			std = standardFamilyFor(name)
 		}
 	}
-	for _, k := range c.candidates(familySansSerif, weight, italic) {
+	// QtWebKit draws such a list with the standard family, Times, and
+	// without it Qt's default font.
+	for _, k := range c.installed(familyTimes, weight, italic) {
+		if f := k.face(); f != nil {
+			return f, nil, first
+		}
+	}
+	for _, k := range c.installedIn(defaultFamilies, weight, italic) {
 		if f := k.face(); f != nil {
 			return f, nil, first
 		}
