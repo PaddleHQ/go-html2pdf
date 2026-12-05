@@ -1,6 +1,8 @@
 package layout
 
 import (
+	"slices"
+
 	"github.com/PaddleHQ/go-html2pdf/internal/dom"
 )
 
@@ -25,16 +27,10 @@ func screenRows(doc *dom.Node, cfg Config) map[*dom.Node][]float64 {
 	return c.rowsOut
 }
 
-// hasTable reports whether the document has a table element.
-func hasTable(doc *dom.Node) bool {
-	found := false
-	doc.Walk(func(n *dom.Node) bool {
-		if n.Type == dom.ElementNode && n.Tag == elemTable {
-			found = true
-		}
-		return !found
-	})
-	return found
+// hasTable reports whether the box tree has a table of an element: an
+// anonymous table has no screen offsets to keep.
+func hasTable(b *Box) bool {
+	return b.isTable() && b.Node != nil || slices.ContainsFunc(b.Kids, hasTable)
 }
 
 // inlineSVG is the type of Config.InlineSVG.

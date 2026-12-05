@@ -11,13 +11,13 @@ import (
 )
 
 // rowsTable returns a 100%-wide table: a 10px spacer row, a row whose words
-// wrap one per line in the screen layout, then n 20px rows R1..Rn.
-func rowsTable(tr, caption string, n int) string {
+// wrap one per line in the screen layout, then ten 20px rows R1..R10.
+func rowsTable(tr, caption string) string {
 	var b strings.Builder
 	b.WriteString(reset + `<style>table{border-spacing:0} td{padding:0}</style><table width="100%">`)
 	b.WriteString(caption)
 	b.WriteString(`<tr><td style="height:10px"></td></tr>` + tr + `<td>aaaa bbbb cccc dddd</td></tr>`)
-	for i := 1; i <= n; i++ {
+	for i := 1; i <= 10; i++ {
 		fmt.Fprintf(&b, "%s<td>R%d</td></tr>", tr, i)
 	}
 	return b.String() + "</table>"
@@ -25,22 +25,41 @@ func rowsTable(tr, caption string, n int) string {
 
 func TestStaleRowHeightFromScreenLayout(t *testing.T) {
 	// Rows sit 60px lower in the screen layout, where the second row wraps.
-	r := run(t, rowsTable("<tr>", "", 10), 400, 100)
+	r := run(t, rowsTable("<tr>", ""), 400, 100)
 	y := func(s string) float64 { return find(t, r, s).Y }
 	assert.InDelta(t, 30, y("R1"), 0.01)
 	assert.InDelta(t, 30, y("R2")-y("R1"), 0.01, "R1 crosses the page at 90 there")
 	assert.InDelta(t, 20, y("R3")-y("R2"), 0.01)
 }
 
+func TestStaleRowHeightInCSSTable(t *testing.T) {
+	// The same table out of display:table divs has the same stale row.
+	doc := rowsTable("<tr>", "")
+	for _, r := range [][2]string{
+		{`<table width="100%">`, `<div style="display:table;width:100%">`},
+		{"</table>", "</div>"},
+		{"<tr>", `<div style="display:table-row">`},
+		{"</tr>", "</div>"},
+		{"<td", `<div class=c`},
+		{"</td>", "</div>"},
+		{"td{", ".c{display:table-cell;"},
+	} {
+		doc = strings.ReplaceAll(doc, r[0], r[1])
+	}
+	r := run(t, doc, 400, 100)
+	y := func(s string) float64 { return find(t, r, s).Y }
+	assert.InDelta(t, 30, y("R2")-y("R1"), 0.01)
+}
+
 func TestStaleRowHeightSkipsAvoidRows(t *testing.T) {
-	r := run(t, rowsTable(`<tr style="page-break-inside:avoid">`, "", 10), 400, 100)
+	r := run(t, rowsTable(`<tr style="page-break-inside:avoid">`, ""), 400, 100)
 	y := func(s string) float64 { return find(t, r, s).Y }
 	assert.InDelta(t, 20, y("R2")-y("R1"), 0.01)
 }
 
 func TestMovedRowKeepsStaleHeight(t *testing.T) {
 	// The caption's screen-layout lines count: rows sit 100px lower there.
-	r := run(t, rowsTable("<tr>", "<caption>aaaa bbbb cccc</caption>", 10), 400, 100)
+	r := run(t, rowsTable("<tr>", "<caption>aaaa bbbb cccc</caption>"), 400, 100)
 	y := func(s string) float64 { return find(t, r, s).Y }
 	assert.InDelta(t, 100, y("R3"), 0.01, "R3 crosses the page and moves")
 	assert.InDelta(t, 30, y("R4")-y("R3"), 0.01, "at 190 in the screen layout it crosses 200")
