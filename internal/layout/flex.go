@@ -100,6 +100,9 @@ func (c *ctx) layoutFlex(b *Box, x, y, w float64) float64 {
 			defH -= c.vExtra(b, w)
 		}
 	}
+	if b.flexColumn() {
+		return c.flexColumnLayout(b, kids, x, y, w, defH)
+	}
 	return c.flexRowLayout(b, kids, x, y, w, defH)
 }
 
@@ -499,4 +502,130 @@ func freezeViolations(line []*flexItem, violation float64) {
 		}
 		it.w = clamped
 	}
+}
+
+func (c *ctx) flexColumnLayout(b *Box, kids []*Box, x, y, w, defH float64) float64 {
+	st := b.St
+	gap := st.Gap[0]
+	if st.FlexDir.reverse() {
+		rev := make([]*Box, len(kids))
+		for i, k := range kids {
+			rev[len(kids)-1-i] = k
+		}
+		kids = rev
+	}
+	items := make([]*flexItem, len(kids))
+	cur := y
+	for i, k := range kids {
+		it, cy := c.columnItem(st, k, x, w, cur)
+		items[i] = it
+		cur = cy + it.h + it.mb
+		if i < len(kids)-1 {
+			cur += gap
+		}
+	}
+	total := cur - y
+	free := defH - total
+	if free <= eps {
+		return total
+	}
+	c.distributeColumn(st, items, free)
+	return defH
+}
+
+// columnItem lays out the child k of a column flex container with its
+// margin box at cur and returns its item and top.
+func (c *ctx) columnItem(st *Style, k *Box, x, w, cur float64) (it *flexItem, cy float64) {
+	ks := k.St
+	it = &flexItem{b: k, mt: ks.Margin[top].px(w), mb: ks.Margin[bottom].px(w)}
+	hx := c.hExtra(k, w)
+	ml, mr := ks.Margin[left].px(w), ks.Margin[right].px(w)
+	align := c.alignOf(st, ks)
+	stretch := -1.0
+	if align == flexStretch && !ks.Margin[left].auto() && !ks.Margin[right].auto() {
+		stretch = max(w-hx-ml-mr, 0)
+	}
+	fw := c.usedWidth(k, w, stretch)
+	px := columnX(st, ks, align, x, w-fw-hx-ml-mr)
+	cy = cur + it.mt
+	cy = c.placeColumnItem(it, px, cy, w, fw)
+	return it, cy
+}
+
+// columnX returns the left edge of an item of a column flex container at
+// x, given the free space beside it.
+func columnX(st, ks *Style, align FlexAlign, x, free float64) float64 {
+	px := x
+	if free > 0 {
+		la, ra := ks.Margin[left].auto(), ks.Margin[right].auto()
+		switch {
+		case la && ra:
+			px += free / 2
+		case la:
+			px += free
+		case ra:
+		case align == flexCenter:
+			px += free / 2
+		case align == flexEnd && !st.RTL, align == flexStart && st.RTL:
+			px += free
+		}
+	}
+	return px
+}
+
+// placeColumnItem lays out the item at (px, cy), moving it to the next page
+// if it must not break, and returns its top.
+func (c *ctx) placeColumnItem(it *flexItem, px, cy, w, fw float64) float64 {
+	k := it.b
+	ks := k.St
+	s := c.snap()
+	it.start = len(c.items)
+	it.h = c.layoutBlock(k, px, cy, w, fw)
+	if unbreakable(k) && c.straddles(cy, it.h) {
+		c.restore(s)
+		cy = c.nextPage(cy)
+		it.start = len(c.items)
+		it.h = c.layoutBlock(k, px, cy, w, fw)
+	}
+	// a definite flex-basis acts as a minimum height in a column
+	if ks.Basis.U == UPx && ks.H.auto() && ks.Basis.V > it.h && k.bgIdx >= 0 {
+		c.items[k.bgIdx].H += ks.Basis.V - it.h
+		it.h = ks.Basis.V
+	}
+	it.end = len(c.items)
+	return cy
+}
+
+// distributeColumn distributes the free space of a definite-height column.
+func (c *ctx) distributeColumn(st *Style, items []*flexItem, free float64) {
+	sumGrow := 0.0
+	for _, it := range items {
+		sumGrow += it.b.St.Grow
+	}
+	var lead, between float64
+	if sumGrow == 0 {
+		lead, between = justifyFree(st.Justify, free, float64(len(items)))
+	}
+	shiftBy := 0.0
+	for i, it := range items {
+		if i == 0 {
+			shiftBy += lead
+		} else {
+			shiftBy += between
+		}
+		c.shift(it.start, it.end, 0, shiftBy)
+		if sumGrow > 0 && it.b.St.Grow > 0 {
+			shiftBy += c.growColumnItem(it, free, sumGrow)
+		}
+	}
+}
+
+// growColumnItem gives a growing item its share of the free space and
+// returns it.
+func (c *ctx) growColumnItem(it *flexItem, free, sumGrow float64) float64 {
+	extra := free * it.b.St.Grow / max(sumGrow, 1)
+	if it.b.bgIdx >= 0 && it.b.bgIdx < len(c.items) {
+		c.items[it.b.bgIdx].H += extra
+	}
+	return extra
 }
