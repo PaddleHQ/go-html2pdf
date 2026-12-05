@@ -107,7 +107,9 @@ Behavior carried over from wkhtmltopdf:
 - Internal (`#anchor`) and external links, `--page-offset`, covers without
   header/footer, `--exclude-from-outline`.
 - Loading over HTTP(S) with custom headers, basic auth (`HTTPUsername`,
-  `HTTPPassword`), POST fields and files, proxy, client certificates, and
+  `HTTPPassword`: sent only to answer a `401` Basic challenge from the host
+  of the object's own page, then with that host's later requests, never to
+  other hosts), POST fields and files, proxy, client certificates, and
   `--load-error-handling` / `--load-media-error-handling`
   (`LoadErrorHandling(html2pdf.LoadIgnore)`, with `LoadAbort`, `LoadIgnore`
   or `LoadSkip`). A document that fails to load reports an `*HTTPError`
@@ -762,7 +764,8 @@ lines as wkhtmltopdf prints them, and problems as `Warning: <message>`
 followed by `key=value` attributes such as `url.full=…`. `--log-level`
 (`none`, `error`, `warn` or `info`, the default) chooses the least severe
 message printed, and `--quiet` is `--log-level none`. `--username` and
-`--password` set `HTTPUsername` and `HTTPPassword`. `--dump-default-toc-xsl`
+`--password` set `HTTPUsername` and `HTTPPassword`, so the credentials go
+only to the page's host, once it asks for them. `--dump-default-toc-xsl`
 exits with an error: the table of contents is generated natively, without
 XSL.
 
