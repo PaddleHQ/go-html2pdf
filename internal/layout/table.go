@@ -842,22 +842,62 @@ func (sc screenRow) apply(cells []*tCell) {
 // they had there. The result is not ok without a screen offset.
 func (t *tableLayout) screenHeights(ri int, s snapshot, cur, h float64) screenRow {
 	c := t.c
-	if r := t.g.rows[ri]; t.screen == nil || !c.paginating() || r.b != nil && r.b.St.AvoidInside {
+	r := t.g.rows[ri]
+	if !t.sizesByScreen(r) {
 		return screenRow{}
 	}
-	cells := t.g.rows[ri].cells
+	cells := r.cells
+	key := screenKey{r, cur, h}
+	if sc, ok := c.screenMemo[key]; ok && c.screenReplay > 0 {
+		sc.apply(cells)
+		return sc
+	}
 	at := t.top + t.screen[ri]
-	if math.Abs(at-cur) < eps || !c.straddles(at, h) {
+	// Unlike pagination, this counts a row taller than a page: QtWebKit sizes
+	// it by its content laid out there too.
+	if math.Abs(at-cur) < eps || !c.crossesBoundary(at, h) {
 		return screenRow{ok: true, h: h, cells: cellHeights(cells)}
 	}
+	sc := t.relayScreen(ri, s, at, cur)
+	if c.screenMemo == nil {
+		c.screenMemo = map[screenKey]screenRow{}
+	}
+	c.screenMemo[key] = sc
+	return sc
+}
+
+// relayScreen lays row ri out after the snapshot s at its screen offset at,
+// then again at cur with the cells' heights from there.
+func (t *tableLayout) relayScreen(ri int, s snapshot, at, cur float64) screenRow {
+	c := t.c
+	cells := t.g.rows[ri].cells
+	// The two layouts again count against the budget like the original's.
+	c.boxes += 2 * t.rowBoxes(ri)
 	struts := c.rowStruts
 	c.restore(s)
+	c.screenAt++
 	sc := screenRow{ok: true, h: t.placeRow(ri, at), cells: cellHeights(cells)}
+	c.screenAt--
 	c.restore(s)
+	c.screenReplay++
 	t.placeRow(ri, cur)
+	c.screenReplay--
 	sc.apply(cells)
 	c.rowStruts = struts
 	return sc
+}
+
+// sizesByScreen reports whether row r is sized at its screen offset.
+func (t *tableLayout) sizesByScreen(r *tRow) bool {
+	// Tables nested in a row laid out at its screen offset keep their plain
+	// heights: sizing them too would multiply the work by each level.
+	return t.screen != nil && t.c.paginating() && t.c.screenAt == 0 && (r.b == nil || !r.b.St.AvoidInside)
+}
+
+// screenKey identifies a row laid out at a position with a height.
+type screenKey struct {
+	r      *tRow
+	cur, h float64
 }
 
 // breaksBefore reports whether row ri, at cur, is forced onto a new page.
