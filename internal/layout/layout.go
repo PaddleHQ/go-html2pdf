@@ -20,6 +20,9 @@ type Config struct {
 	ImageSize      func(url string) (w, h int, ok bool)
 	MinFontSize    float64
 	NoBackground   bool
+	// MissingGlyph, if set, is called when no available font has a glyph
+	// for r (once per rune and style in a layout).
+	MissingGlyph func(r rune)
 	// Check, if set, is called at coarse intervals during layout with the
 	// number of boxes built so far. A non-nil error stops the layout and
 	// is reported in Result.Err; it bounds the work a hostile document can
@@ -44,6 +47,12 @@ type faceKey struct {
 	italic bool
 }
 
+type missKey struct {
+	r      rune
+	weight int
+	italic bool
+}
+
 type absEntry struct {
 	b    *Box
 	x, y float64 // static position
@@ -57,6 +66,7 @@ type ctx struct {
 	noBreak int
 	remSize float64
 	faces   map[faceKey]*font.Selection
+	missing map[missKey]bool         // reported to Config.MissingGlyph
 	styles  map[styleKey]cachedStyle // see (*ctx).style
 	envs    map[envKey]*varEnv       // interned custom property environments
 	strict  bool                     // a standards-mode document; see lenCtx
@@ -202,6 +212,15 @@ func (c *ctx) face(st *Style) *font.Face { return c.sel(st).Primary() }
 func (c *ctx) faceFor(sel *font.Selection, r rune) *font.Face {
 	if f := sel.FaceFor(r); f != nil {
 		return f
+	}
+	if k := (missKey{r, sel.Weight(), sel.Italic()}); !c.missing[k] {
+		if c.missing == nil {
+			c.missing = map[missKey]bool{}
+		}
+		c.missing[k] = true
+		if c.cfg.MissingGlyph != nil {
+			c.cfg.MissingGlyph(r)
+		}
 	}
 	return sel.Primary()
 }
@@ -632,6 +651,26 @@ func (l *blockLayout) decorate() {
 	if b.bgIdx >= 0 {
 		c.items[b.bgIdx] = c.boxItem(st, l.x, l.y, l.w+l.hx, l.h)
 	}
+	if b.Anchor != "" || b.Heading > 0 {
+		l.anchorItems()
+	}
+}
+
+// anchorItems emits the box's anchor and heading items.
+func (l *blockLayout) anchorItems() {
+	c, b := l.c, l.b
+	ay := c.firstContentY(l.start, l.y)
+	if b.Anchor != "" {
+		c.items = append(c.items, Item{Kind: IAnchor, Y: ay, URL: b.Anchor})
+	}
+	if b.Heading > 0 {
+		title := strings.Join(strings.Fields(b.Node.Text()), " ")
+		if title != "" {
+			c.items = append(c.items, Item{
+				Kind: IHeading, X: l.x, Y: ay, W: l.w + l.hx, H: l.h, Level: b.Heading, Text: title, URL: b.Anchor,
+			})
+		}
+	}
 }
 
 // finish lays out the absolutely positioned boxes the box contains, clips
@@ -661,6 +700,21 @@ func (c *ctx) relativeShift(st *Style, cw float64, start int) {
 		dy = -st.Bottom.V
 	}
 	c.shift(start, len(c.items), dx, dy)
+}
+
+// firstContentY returns the top of the first text or image emitted since
+// item index start. A heading whose first line was pushed to the next page
+// is thereby attributed to that page.
+func (c *ctx) firstContentY(start int, def float64) float64 {
+	for i := start; i < len(c.items); i++ {
+		if k := c.items[i].Kind; k == IText || k == IImage {
+			if c.items[i].Y > def {
+				return c.items[i].Y
+			}
+			break
+		}
+	}
+	return def
 }
 
 func (c *ctx) boxItem(st *Style, x, y, w, h float64) Item {

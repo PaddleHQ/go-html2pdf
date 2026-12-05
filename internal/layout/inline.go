@@ -1,6 +1,8 @@
 package layout
 
 import (
+	"math"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -40,6 +42,7 @@ type lineBuilder struct {
 	lineW  float64
 	pend   []frag
 	pendW  float64
+	open   []*Box // inline boxes open at the start of the current line
 	first  bool
 	space  bool // last character was a collapsible space (or line start)
 
@@ -65,6 +68,12 @@ func (c *ctx) inlineLines(b *Box, x, y, w float64) *lineBuilder {
 	lb.commit()
 	if lb.hasContent() {
 		lb.finish(true)
+	} else {
+		for _, f := range lb.line {
+			if f.kind == fOpen && f.box.Anchor != "" {
+				c.items = append(c.items, Item{Kind: IAnchor, Y: lb.y, URL: f.box.Anchor})
+			}
+		}
 	}
 	return lb
 }
@@ -119,6 +128,8 @@ func (lb *lineBuilder) walk(kids []*Box) {
 			c.addAbs(k, lb.lx+lb.lineW, lb.y)
 		case k.St.Float != floatNone:
 			lb.float(k)
+		case k.Kind == KInline:
+			lb.inlineBox(k)
 		}
 	}
 }
@@ -131,6 +142,21 @@ func (lb *lineBuilder) float(k *Box) {
 	x0, x1 := c.band(lb.y, 1, lb.x0, lb.x0+lb.w)
 	lb.lx, lb.lw = x0, x1-x0
 	lb.indent()
+}
+
+// inlineBox adds an inline box and its content.
+func (lb *lineBuilder) inlineBox(k *Box) {
+	st := k.St
+	marked := st.decorated() || k.Anchor != ""
+	ow := st.Margin[left].px(lb.w) + st.BorderW[left] + st.Padding[left].px(lb.w)
+	cw := st.Margin[right].px(lb.w) + st.BorderW[right] + st.Padding[right].px(lb.w)
+	if marked || ow != 0 {
+		lb.push(frag{kind: fOpen, box: k, w: ow, level: lb.para})
+	}
+	lb.walk(k.Kids)
+	if marked || cw != 0 {
+		lb.push(frag{kind: fClose, box: k, w: cw, level: lb.para})
+	}
 }
 
 func (lb *lineBuilder) push(f frag) {
@@ -214,8 +240,15 @@ func (lb *lineBuilder) addText(tb *Box) {
 		case isWhite(r):
 			t.flush()
 			t.space(r, level)
+		case r == 0x200B: // zero-width space: break opportunity
+			t.flush()
+			t.breakOpportunity()
 		default:
-			t.char(r, level)
+			var next rune
+			if i+1 < len(runes) {
+				next = runes[i+1]
+			}
+			t.char(r, next, level)
 		}
 	}
 	t.flush()
@@ -273,6 +306,13 @@ func (t *textAdder) init() {
 	t.spaceW = t.primary.Advance(' ')*st.FontSize/1000 + st.LetterSp + st.WordSp
 }
 
+// breakOpportunity ends the unbreakable unit at a zero-width space.
+func (t *textAdder) breakOpportunity() {
+	if t.wrap {
+		t.lb.commit()
+	}
+}
+
 // kprev returns the character a fragment in face f at level is kerned
 // with, or 0.
 func (t *textAdder) kprev(f *font.Face, level uint8) rune {
@@ -287,7 +327,7 @@ func (t *textAdder) flush() {
 	if len(t.word) == 0 {
 		return
 	}
-	t.lb.pushWord(t.tb, t.wordFace, string(t.word), t.wordLevel, t.wordPrev)
+	t.lb.pushWord(t.tb, t.wordFace, string(t.word), t.wrap, t.wordLevel, t.wordPrev)
 	t.prevR, t.prevF, t.prevLevel = t.word[len(t.word)-1], t.wordFace, t.wordLevel
 	t.word = t.word[:0]
 }
@@ -340,8 +380,9 @@ func (t *textAdder) preservedSpace(r rune, level uint8) {
 	}
 }
 
-// char adds a character other than white space.
-func (t *textAdder) char(r rune, level uint8) {
+// char adds a character other than white space; next is the character
+// after it in the text box, or 0.
+func (t *textAdder) char(r, next rune, level uint8) {
 	lb := t.lb
 	f := lb.c.faceFor(t.sel, r)
 	if f != t.wordFace || level != t.wordLevel {
@@ -351,22 +392,28 @@ func (t *textAdder) char(r rune, level uint8) {
 	if t.wrap && isCJK(r) {
 		t.flush()
 		lb.commit()
+	}
+	if len(t.word) == 0 {
 		t.wordPrev = t.kprev(f, level)
-		t.word = append(t.word, r)
+	}
+	t.word = append(t.word, r)
+	if t.breaksAfter(r, next) {
 		t.flush()
 		lb.commit()
-	} else {
-		if len(t.word) == 0 {
-			t.wordPrev = t.kprev(f, level)
-		}
-		t.word = append(t.word, r)
 	}
 	lb.space = false
 }
 
+// breaksAfter reports whether a line may break after r, just added to the
+// word: after a CJK character or a hyphen, unless next continues its
+// grapheme cluster.
+func (t *textAdder) breaksAfter(r, next rune) bool {
+	return t.wrap && (isCJK(r) || r == '-' && len(t.word) > 1) && !joins(r, next)
+}
+
 // pushWord adds a word drawn in face f at bidi level level, kerned with
 // the character prev before it unless that is 0.
-func (lb *lineBuilder) pushWord(tb *Box, f *font.Face, s string, level uint8, prev rune) {
+func (lb *lineBuilder) pushWord(tb *Box, f *font.Face, s string, wrap bool, level uint8, prev rune) {
 	st := tb.St
 	kern2 := kerned(st, f, level)
 	kern := pairKern(st, f, prev, firstRune(s))
@@ -374,7 +421,87 @@ func (lb *lineBuilder) pushWord(tb *Box, f *font.Face, s string, level uint8, pr
 		prev = 0
 	}
 	w := measureText(st, f, s, kern2) + kern
+	// Break an over-long word when allowed.
+	if wrap && st.BreakWord && lb.pendW+w > lb.lw && lb.lw > st.FontSize {
+		lb.commit()
+		lb.breakWord(tb, f, []rune(s), level, wordKern{kern, prev, kern2})
+		return
+	}
 	lb.push(frag{kind: fText, kprev: prev, box: tb, text: s, face: f, w: w, level: level})
+}
+
+// wordKern is the kerning of a word: with the character prev before it,
+// and between its characters if pairs is set.
+type wordKern struct {
+	kern  float64 // with prev
+	prev  rune
+	pairs bool
+}
+
+// breakWord adds the word rs, breaking it across lines.
+func (lb *lineBuilder) breakWord(tb *Box, f *font.Face, rs []rune, level uint8, k wordKern) {
+	for len(rs) > 0 {
+		n, cw := lb.fitRunes(tb.St, f, rs, k)
+		if n == 0 {
+			lb.finish(false)
+			k.kern, k.prev = 0, 0 // the piece starts a line
+			continue
+		}
+		lb.line = append(lb.line, frag{kind: fText, kprev: k.prev, box: tb, text: string(rs[:n]), face: f, w: cw, level: level})
+		lb.lineW += cw
+		rs, k.kern, k.prev = rs[n:], 0, 0
+		if len(rs) > 0 {
+			lb.finish(false)
+		}
+	}
+}
+
+// clusterEnd returns the end of the grapheme cluster that starts at rs[n].
+func clusterEnd(rs []rune, n int) int {
+	end := n + 1
+	if end < len(rs) && isRegionalIndicator(rs[n]) && isRegionalIndicator(rs[end]) {
+		end++ // a flag
+	}
+	for end < len(rs) && joins(rs[end-1], rs[end]) {
+		end++
+	}
+	return end
+}
+
+// fitRunes returns how many of rs fit on the rest of the line, at least
+// one grapheme cluster on an empty line, and their width. It breaks only
+// between clusters.
+func (lb *lineBuilder) fitRunes(st *Style, f *font.Face, rs []rune, k wordKern) (n int, cw float64) {
+	adv := func(i int) float64 {
+		a := f.Advance(rs[i])*st.FontSize/1000 + st.LetterSp
+		if i > 0 && k.pairs {
+			a += f.Kern(f.GlyphID(rs[i-1]), f.GlyphID(rs[i])) * st.FontSize / 1000
+		}
+		return a
+	}
+	avail := lb.lw - lb.lineW
+	n, cw = 0, k.kern
+	for n < len(rs) {
+		end, w := clusterEnd(rs, n), cw
+		for i := n; i < end; i++ {
+			w += adv(i)
+		}
+		if w > avail && (n > 0 || lb.hasContent()) {
+			break
+		}
+		n, cw = end, w
+	}
+	return n, cw
+}
+
+const zwj = '\u200d'
+
+// joins reports whether r continues the grapheme cluster of prev, so that
+// a line must not break between them: r extends any cluster, either is a
+// zero-width joiner, or both are part of one Hangul syllable. Pairs of
+// regional indicators are left to the caller, which knows their parity.
+func joins(prev, r rune) bool {
+	return prev == zwj || r == zwj || extends(r) || hangulJoins(prev, r)
 }
 
 // pairKern returns the kerning between prev and r in face f and the
@@ -418,6 +545,7 @@ func visualText(f *frag) string {
 func (lb *lineBuilder) finish(last bool) {
 	c := lb.c
 	line := lb.hangSpaces()
+	lb.dropLineStartKerning(line)
 	cache := metricsCache{}
 	ls := lineSet{lb: lb, c: c, bst: lb.blk.St, line: line}
 	ls.metrics(cache)
@@ -427,6 +555,7 @@ func (lb *lineBuilder) finish(last bool) {
 	ls.base = y + ls.asc
 	vis := lb.visualOrder(line, make([]int, len(line)))
 	ls.position(last, vis)
+	ls.inlineBoxes()
 	ls.content(cache, vis)
 
 	lb.y = y + lineH
@@ -451,6 +580,33 @@ func (lb *lineBuilder) hangSpaces() []frag {
 	return line
 }
 
+// dropLineStartKerning removes the kerning of fragments with the
+// character before them where that character does not end the previous
+// fragment on the line: a fragment's kerning with the character before it
+// is drawn only when that character ends the previous fragment on the
+// line, not at the start of a line.
+func (lb *lineBuilder) dropLineStartKerning(line []frag) {
+	for i := range line {
+		f := &line[i]
+		if f.kprev == 0 {
+			continue
+		}
+		if i > 0 && continuesRun(&line[i-1], f) {
+			continue
+		}
+		k := pairKern(f.box.St, f.face, f.kprev, firstRune(f.text))
+		f.w -= k
+		lb.lineW -= k
+		f.kprev = 0
+	}
+}
+
+// continuesRun reports whether the text fragment f continues the run of
+// the fragment p before it: same box, face and level.
+func continuesRun(p, f *frag) bool {
+	return (p.kind == fText || p.kind == fSpace) && p.box == f.box && p.face == f.face && p.level == f.level
+}
+
 // lineMetrics is the ascent and descent of text in a style.
 type lineMetrics struct{ a, d float64 }
 
@@ -464,6 +620,8 @@ type lineSet struct {
 	asc, desc float64 // of the line box
 	y, base   float64 // top and baseline of the line box
 	extra     float64 // justification added to each space
+
+	link linkRun
 }
 
 // metricsCache holds the metrics of the styles of a line's text.
@@ -577,6 +735,101 @@ func (lb *lineBuilder) visualOrder(line []frag, vis []int) []int {
 	return vis
 }
 
+// openBox is an inline box with fragments on the current line.
+type openBox struct {
+	b      *Box
+	x0, x1 float64
+	opened bool // opened on this line (draw the start border)
+}
+
+// inlineBoxes emits the backgrounds and borders of inline boxes, plus
+// anchors. The box covers the horizontal extent of its fragments on this
+// line, which is also right when bidi reordering moved them around.
+func (ls *lineSet) inlineBoxes() {
+	c, lb, line := ls.c, ls.lb, ls.line
+	stack := make([]openBox, 0, len(lb.open))
+	for _, b := range lb.open {
+		stack = append(stack, openBox{b, math.Inf(1), math.Inf(-1), false})
+	}
+	for i := range line {
+		f := &line[i]
+		for j := range stack {
+			stack[j].x0 = min(stack[j].x0, f.x)
+			stack[j].x1 = max(stack[j].x1, f.x+f.w)
+		}
+		switch f.kind {
+		case fOpen:
+			stack = append(stack, openBox{f.box, f.x, f.x + f.w, true})
+			if f.box.Anchor != "" {
+				c.items = append(c.items, Item{Kind: IAnchor, Y: ls.y, URL: f.box.Anchor})
+			}
+		case fClose:
+			stack = ls.closeBox(stack, f.box)
+		}
+	}
+	carry := make([]*Box, 0, len(stack))
+	for _, o := range stack {
+		ls.emitBox(o, false)
+		carry = append(carry, o.b)
+	}
+	lb.open = carry
+}
+
+// closeBox emits the innermost open box for b and removes it from stack.
+func (ls *lineSet) closeBox(stack []openBox, b *Box) []openBox {
+	for j, s := range slices.Backward(stack) {
+		if s.b == b {
+			ls.emitBox(s, true)
+			return append(stack[:j], stack[j+1:]...)
+		}
+	}
+	return stack
+}
+
+// emitBox emits the background and borders of an inline box on this line.
+func (ls *lineSet) emitBox(o openBox, closed bool) {
+	c, w := ls.c, ls.lb.w
+	st := o.b.St
+	if !st.decorated() || st.Visibility == visHidden || o.x1 <= o.x0 {
+		return
+	}
+	pt, pb := st.Padding[top].px(w)+st.BorderW[top], st.Padding[bottom].px(w)+st.BorderW[bottom]
+	f := c.face(st)
+	fa, fd := f.Ascent()*st.FontSize/1000, f.Descent()*st.FontSize/1000
+	x0, x1 := boxEdges(st, o, closed, w)
+	it := c.boxItem(st, x0, ls.base-fa-pt, x1-x0, fa+fd+pt+pb)
+	c.items = append(c.items, it)
+}
+
+// boxEdges returns the left and right edges of an inline box's fragments
+// on this line, extended by its start margin where it opens and its end
+// margin where it closes.
+func boxEdges(st *Style, o openBox, closed bool, w float64) (x0, x1 float64) {
+	x0, x1 = o.x0, o.x1
+	startEdge, endEdge := &x0, &x1
+	startSide, endSide := left, right
+	if st.RTL {
+		startEdge, endEdge = &x1, &x0
+		startSide, endSide = right, left
+	}
+	if o.opened {
+		*startEdge += edgeSign(startEdge == &x0) * st.Margin[startSide].px(w)
+	}
+	if closed {
+		*endEdge += edgeSign(endEdge == &x0) * st.Margin[endSide].px(w)
+	}
+	return x0, x1
+}
+
+// edgeSign is the direction a margin moves an edge outwards: 1 for the
+// left edge, -1 for the right.
+func edgeSign(leftEdge bool) float64 {
+	if leftEdge {
+		return 1
+	}
+	return -1
+}
+
 // content emits the text, atoms, decorations and links of the line, in
 // visual order.
 func (ls *lineSet) content(cache metricsCache, vis []int) {
@@ -588,6 +841,7 @@ func (ls *lineSet) content(cache metricsCache, vis []int) {
 			vi = ls.text(vi, vis, cache) - 1
 		}
 	}
+	ls.link.flush(ls.c)
 }
 
 // text emits the run of visually adjacent text fragments starting at
@@ -601,6 +855,7 @@ func (ls *lineSet) text(vi int, vis []int, cache metricsCache) int {
 	if st.Visibility != visHidden && strings.TrimSpace(text) != "" {
 		ls.textItem(f, text, endRun, b, m)
 	}
+	ls.link.add(ls.c, f.box.Link, f.x, endRun, b-m.a, b+m.d)
 	return vj
 }
 
@@ -635,4 +890,58 @@ func (ls *lineSet) textItem(f *frag, text string, endRun, b float64, m lineMetri
 		Text: text, Face: f.face, Size: st.FontSize, Color: col, LetterSp: st.LetterSp, WordSp: st.WordSp + ls.extra,
 		Kern: kerned(st, f.face, f.level),
 	})
+	if st.Deco != 0 {
+		ls.decorations(f, col, endRun, b)
+	}
+}
+
+// decorations emits the underline, overline and line-through of a text
+// run on baseline b.
+func (ls *lineSet) decorations(f *frag, col Color, endRun, b float64) {
+	c, st := ls.c, f.box.St
+	th := max(f.face.UnderlineThickness()*st.FontSize/1000, st.FontSize/18)
+	line := func(ly float64) {
+		c.items = append(c.items, Item{Kind: IRect, X: f.x, Y: ly, W: endRun - f.x, H: th, Color: col})
+	}
+	if st.Deco&decoUnderline != 0 {
+		up := f.face.UnderlinePosition() * st.FontSize / 1000
+		if up <= 0 {
+			up = st.FontSize * 0.1
+		}
+		line(b + up - th/2)
+	}
+	if st.Deco&decoOverline != 0 {
+		line(b - f.face.Ascent()*st.FontSize/1000)
+	}
+	if st.Deco&decoLineThrough != 0 {
+		line(b - st.FontSize*0.27)
+	}
+}
+
+// linkRun is the link area being collected on a line.
+type linkRun struct {
+	href             string
+	x0, x1, top, bot float64
+}
+
+// flush emits the link area collected so far.
+func (l *linkRun) flush(c *ctx) {
+	if l.href != "" && l.x1 > l.x0 {
+		c.items = append(c.items, Item{Kind: ILink, X: l.x0, Y: l.top, W: l.x1 - l.x0, H: l.bot - l.top, URL: l.href})
+	}
+	l.href = ""
+}
+
+// add extends the link area with the span [x0, x1] x [t, b] of a fragment
+// linking to href, starting a new area when it does not continue this one.
+func (l *linkRun) add(c *ctx, href string, x0, x1, t, b float64) {
+	if href != l.href || x0 > l.x1+0.5 {
+		l.flush(c)
+		if href == "" {
+			return
+		}
+		l.href, l.x0, l.top, l.bot = href, x0, t, b
+	}
+	l.x1 = x1
+	l.top, l.bot = min(l.top, t), max(l.bot, b)
 }
