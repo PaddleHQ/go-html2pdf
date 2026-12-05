@@ -125,9 +125,15 @@ func subsetCFF(r io.ReaderAt, dir tableDir, keep []int) (out []byte, err error) 
 		defer release()
 		defer debug.SetPanicOnFault(debug.SetPanicOnFault(true))
 		defer func() {
-			if recover() != nil {
-				out, err = nil, errNoCFF
+			r := recover()
+			if r == nil {
+				return
 			}
+			// Only a memory fault means the file changed; anything else is a bug.
+			if _, fault := r.(interface{ Addr() uintptr }); !fault {
+				panic(r)
+			}
+			out, err = nil, errNoCFF
 		}()
 	}
 	c, err := parseCFF(b)
