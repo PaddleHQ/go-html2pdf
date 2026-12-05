@@ -1,14 +1,510 @@
 package layout
 
+import (
+	"slices"
+
+	"github.com/PaddleHQ/go-html2pdf/internal/css"
+	"github.com/PaddleHQ/go-html2pdf/internal/dom"
+	"github.com/PaddleHQ/go-html2pdf/internal/font"
+)
+
 // Config describes one layout run.
 type Config struct {
 	Width          float64 // available width (viewport) in px
+	PageHeight     float64 // page height in px; 0 disables pagination
 	ViewportHeight float64 // for vh units
+	Fonts          *font.Collection
+	Cascade        *css.Cascade
+	ResolveURL     func(string) string
+	ImageSize      func(url string) (w, h int, ok bool)
+	MinFontSize    float64
+	NoBackground   bool
+}
+
+// Result is a laid-out document.
+type Result struct {
+	Items      []Item
+	Height     float64 // document height in px
+	Overflow   float64 // right-most extent of content in px
+	Background Color   // canvas background (from html/body)
 }
 
 type ctx struct {
 	cfg     Config
+	items   []Item
 	remSize float64
 	styles  map[styleKey]cachedStyle // see (*ctx).style
 	envs    map[envKey]*varEnv       // interned custom property environments
+	strict  bool                     // a standards-mode document; see lenCtx
+	// bodyColor is the body's color once its style is computed: QtWebKit's
+	// -webkit-text, the document text color.
+	bodyColor *Color
+}
+
+// textColor is the color -webkit-text stands for: the body's, else black.
+func (c *ctx) textColor() Color {
+	if c.bodyColor != nil {
+		return *c.bodyColor
+	}
+	return Color{A: 1}
+}
+
+// Layout builds and lays out the box tree of a parsed document.
+func Layout(doc *dom.Node, cfg Config) *Result {
+	c := &ctx{cfg: cfg, remSize: 16, strict: standardsMode(doc)}
+	res := &Result{}
+	root := c.buildRoot(doc)
+	if root == nil {
+		return res
+	}
+	res.Background = canvasBackground(root)
+	mt := c.marginTop(root, cfg.Width)
+	h := c.layoutBlock(root, 0, mt, cfg.Width, -1)
+	res.Height = h + mt + c.marginBottom(root, cfg.Width)
+	c.extent(res)
+	res.Items = c.items
+	return res
+}
+
+// standardsMode reports whether n belongs to a document parsed in
+// standards mode. A detached element is taken to be in quirks mode.
+func standardsMode(n *dom.Node) bool {
+	for n.Parent != nil {
+		n = n.Parent
+	}
+	return n.Type == dom.DocumentNode && !n.Quirks()
+}
+
+// buildRoot builds the box tree of a document, rooted at a block box for
+// its root element, or returns nil.
+func (c *ctx) buildRoot(doc *dom.Node) *Box {
+	html := doc
+	if doc.Type != dom.ElementNode {
+		html = doc.Find(elemHTML)
+	}
+	if html == nil {
+		return nil
+	}
+	// The root font size is needed for rem units before the tree is built.
+	c.remSize = c.computeStyle(c.cfg.Cascade.Compute(html), nil).FontSize
+	root := c.build(html, nil, buildEnv{})
+	if root == nil {
+		return nil
+	}
+	root.Kind = KBlock
+	if root.St.Display != displayBlock {
+		root.St.Display = displayBlock
+		c.fixup(root)
+	}
+	return root
+}
+
+// canvasBackground moves the background color of the root element or,
+// failing that, body, to the canvas and returns it.
+func canvasBackground(root *Box) Color {
+	for _, b := range append([]*Box{root}, root.Kids...) {
+		if b.Node != nil && (b.Node.Tag == elemHTML || b.Node.Tag == elemBody) && b.St.BgColor.A > 0 {
+			bg := b.St.BgColor
+			b.St.BgColor = Color{}
+			return bg
+		}
+	}
+	return Color{}
+}
+
+// extent extends the height and overflow of res to the items' extent.
+func (c *ctx) extent(res *Result) {
+	for i := range c.items {
+		it := &c.items[i]
+		switch it.Kind {
+		case INone, IAnchor, IHeading:
+			continue
+		default: // items with an extent
+		}
+		r, b := it.X+it.W, it.Y+it.H
+		res.Overflow = max(res.Overflow, r)
+		res.Height = max(res.Height, b)
+	}
+}
+
+// ---- box geometry ----
+
+// clampWidth applies max-width and min-width to the content width w of a
+// box with horizontal padding and border hx.
+func clampWidth(st *Style, cw, hx, w float64) float64 {
+	if st.MaxW.set() {
+		m := st.MaxW.px(cw)
+		if st.BorderBox {
+			m -= hx
+		}
+		w = min(w, m)
+	}
+	if m := st.MinW.px(cw); m > 0 {
+		if st.BorderBox {
+			m -= hx
+		}
+		w = max(w, m)
+	}
+	return w
+}
+
+func collapse(a, b float64) float64 {
+	switch {
+	case a >= 0 && b >= 0:
+		return max(a, b)
+	case a < 0 && b < 0:
+		return min(a, b)
+	}
+	return a + b
+}
+
+func (b *Box) blockKids() bool {
+	return b.Kind == KBlock && !b.InlineKids && !b.isTable() && !b.isFlex() && !tableInternal(b.St.Display)
+}
+
+func (b *Box) collapsesTop(cw float64) bool {
+	return b.blockKids() && !b.isBFC() && b.St.Padding[top].px(cw) == 0 && b.St.BorderW[top] == 0
+}
+
+func (b *Box) collapsesBottom(cw float64) bool {
+	st := b.St
+	return b.blockKids() && !b.isBFC() && st.Padding[bottom].px(cw) == 0 && st.BorderW[bottom] == 0 &&
+		st.H.auto() && st.MinH.V == 0
+}
+
+func inFlowBlock(k *Box) bool { return !k.outOfFlow() && !k.inlineLevel() }
+
+// marginTop is the top margin of a box after collapsing with its first
+// in-flow child where the rules allow it.
+func (c *ctx) marginTop(b *Box, cw float64) float64 {
+	m := b.St.Margin[top].px(cw)
+	if k := topKid(b, cw); k != nil && !(c.quirkContainer(b) && c.quirkyTop(k, cw)) {
+		m = collapse(m, c.marginTop(k, cw))
+	}
+	return m
+}
+
+func (c *ctx) marginBottom(b *Box, cw float64) float64 {
+	m := b.St.Margin[bottom].px(cw)
+	if k := bottomKid(b, cw); k != nil && !(c.quirkContainer(b) && c.quirkyBottom(k, cw)) {
+		m = collapse(m, c.marginBottom(k, cw))
+	}
+	return m
+}
+
+// topKid returns the child whose top margin collapses with b's, or nil.
+func topKid(b *Box, cw float64) *Box {
+	if !b.collapsesTop(cw) {
+		return nil
+	}
+	for _, k := range b.Kids {
+		if inFlowBlock(k) {
+			if k.St.Clear == clearNone {
+				return k
+			}
+			return nil
+		}
+	}
+	return nil
+}
+
+// bottomKid returns the child whose bottom margin collapses with b's, or nil.
+func bottomKid(b *Box, cw float64) *Box {
+	if !b.collapsesBottom(cw) {
+		return nil
+	}
+	for _, k := range slices.Backward(b.Kids) {
+		if inFlowBlock(k) {
+			return k
+		}
+	}
+	return nil
+}
+
+// quirkContainer reports whether b drops the quirky margins of its first
+// and last in-flow children, as QtWebKit does for the body and table cells
+// of a quirks-mode document.
+func (c *ctx) quirkContainer(b *Box) bool {
+	return !c.strict && (b.St.Display == displayTableCell || b.Node != nil && b.Node.Tag == elemBody)
+}
+
+// quirkyTop reports whether b's collapsed top margin is quirky: non-zero,
+// and made only of __qem margins (see Style.MarginQuirk).
+func (c *ctx) quirkyTop(b *Box, cw float64) bool {
+	m := b.St.Margin[top].px(cw)
+	if m != 0 && !b.St.MarginQuirk[0] {
+		return false
+	}
+	if k := topKid(b, cw); k != nil && c.marginTop(k, cw) != 0 {
+		return c.quirkyTop(k, cw)
+	}
+	return m != 0
+}
+
+// quirkyBottom is quirkyTop for the bottom margin.
+func (c *ctx) quirkyBottom(b *Box, cw float64) bool {
+	m := b.St.Margin[bottom].px(cw)
+	if m != 0 && !b.St.MarginQuirk[1] {
+		return false
+	}
+	if k := bottomKid(b, cw); k != nil && c.marginBottom(k, cw) != 0 {
+		return c.quirkyBottom(k, cw)
+	}
+	return m != 0
+}
+
+// ---- block layout ----
+
+// layoutBlock lays out a block-level box with the top of its border box at
+// y, inside a containing block spanning [cx, cx+cw). fw >= 0 forces the
+// content width (shrink-to-fit callers, table cells). It returns the height
+// of the border box.
+func (c *ctx) layoutBlock(b *Box, cx, y, cw, fw float64) float64 {
+	l := blockLayout{c: c, b: b, st: b.St, cw: cw, fw: fw, y: y}
+	l.edges()
+	l.width()
+	l.place(cx)
+	l.content()
+	l.height()
+	l.decorate()
+	return l.h
+}
+
+// blockLayout is the state of layoutBlock for one box.
+type blockLayout struct {
+	c  *ctx
+	b  *Box
+	st *Style
+	cw float64 // containing block width
+	fw float64 // forced content width, or < 0
+	y  float64 // top of the border box
+
+	pl, pr, pt, pb float64 // padding
+	bl, br, bt, bb float64 // border widths
+	ml, mr         float64 // horizontal margins
+	hx             float64 // horizontal padding and border
+	replaced, cell bool
+
+	w                  float64 // content width
+	x                  float64 // left edge of the border box
+	start              int     // index of the box's first item
+	contentX, contentY float64 // top left of the content box
+
+	ch, h float64 // content height; border box height
+}
+
+// edges resolves the padding, borders and horizontal margins.
+func (l *blockLayout) edges() {
+	st, cw := l.st, l.cw
+	l.pl, l.pr = st.Padding[left].px(cw), st.Padding[right].px(cw)
+	l.pt, l.pb = st.Padding[top].px(cw), st.Padding[bottom].px(cw)
+	l.bl, l.br, l.bt, l.bb = st.BorderW[left], st.BorderW[right], st.BorderW[top], st.BorderW[bottom]
+	l.ml, l.mr = st.Margin[left].px(cw), st.Margin[right].px(cw)
+	l.hx = l.pl + l.pr + l.bl + l.br
+	l.replaced = l.b.Kind == KImage || l.b.Kind == KCheck
+	l.cell = st.Display == displayTableCell
+}
+
+// width resolves the content width.
+func (l *blockLayout) width() {
+	l.specifiedWidth()
+	if !l.replaced && l.fw < 0 {
+		l.w = clampWidth(l.st, l.cw, l.hx, l.w)
+	}
+	l.w = max(l.w, 0)
+}
+
+// specifiedWidth sets the content width before min and max widths apply.
+func (l *blockLayout) specifiedWidth() {
+	st, cw := l.st, l.cw
+	switch {
+	case l.fw >= 0:
+		l.w = l.fw
+	case st.W.set():
+		l.w = st.W.px(cw)
+		if st.BorderBox {
+			l.w -= l.hx
+		}
+	default:
+		l.w = cw - l.ml - l.mr - l.hx
+	}
+}
+
+// place positions the box horizontally and reserves its background and
+// clip items.
+func (l *blockLayout) place(cx float64) {
+	c, b, st := l.c, l.b, l.st
+	l.autoMargins()
+	l.x = cx + l.ml
+	b.bx, b.bw = l.x, l.w+l.hx
+	l.start = len(c.items)
+	b.bgIdx = -1
+	if st.decorated() || l.cell || b.flexItem || st.Display == displayTableRow {
+		b.bgIdx = l.start
+		c.items = append(c.items, Item{})
+	}
+	l.contentX, l.contentY = l.x+l.bl+l.pl, l.y+l.bt+l.pt
+}
+
+// autoMargins gives the free space to auto left margins.
+func (l *blockLayout) autoMargins() {
+	b, st := l.b, l.st
+	free := l.cw - l.w - l.hx - l.ml - l.mr
+	if free <= 0 || l.fw >= 0 {
+		return
+	}
+	la, ra := l.autoSides()
+	switch {
+	case la && ra, b.Center && b.isTable():
+		l.ml += free / 2
+	case la, !ra && st.RTL:
+		l.ml += free
+	}
+}
+
+// autoSides reports which horizontal margins act as auto: those declared
+// so, and for a box of definite width the ones its parent's -webkit-left,
+// -webkit-right or -webkit-center text-align implies.
+func (l *blockLayout) autoSides() (la, ra bool) {
+	st := l.st
+	la, ra = st.Margin[left].auto(), st.Margin[right].auto()
+	if !st.W.set() {
+		return la, ra
+	}
+	switch l.b.parentAlign {
+	case alignCenter:
+		return true, true
+	case alignLeft:
+		return false, true
+	case alignRight:
+		return true, false
+	case alignStart, alignEnd, alignJustify:
+	}
+	return la, ra
+}
+
+// content lays out the content and sets its height.
+func (l *blockLayout) content() {
+	c, b := l.c, l.b
+	l.ch = c.layoutKids(b, l.contentX, l.contentY, l.w)
+}
+
+// height applies the height properties and sets the border box height.
+func (l *blockLayout) height() {
+	if !l.replaced {
+		l.constrainHeight()
+	}
+	l.h = l.ch + l.pt + l.pb + l.bt + l.bb
+}
+
+// constrainHeight applies height, max-height and min-height to the
+// content height.
+func (l *blockLayout) constrainHeight() {
+	st := l.st
+	vx := 0.0
+	if st.BorderBox {
+		vx = l.pt + l.pb + l.bt + l.bb
+	}
+	if st.H.U == UPx {
+		hh := max(st.H.V-vx, 0)
+		l.ch = hh
+	}
+	if st.MaxH.U == UPx && !l.cell {
+		l.ch = min(l.ch, max(st.MaxH.V-vx, 0))
+	}
+	if st.MinH.U == UPx {
+		l.ch = max(l.ch, st.MinH.V-vx)
+	}
+}
+
+// decorate emits the box's background, form field, list marker, anchor
+// and heading.
+func (l *blockLayout) decorate() {
+	c, b, st := l.c, l.b, l.st
+	if b.bgIdx >= 0 {
+		c.items[b.bgIdx] = c.boxItem(st, l.x, l.y, l.w+l.hx, l.h)
+	}
+}
+
+func (c *ctx) boxItem(st *Style, x, y, w, h float64) Item {
+	it := Item{Kind: IRect, X: x, Y: y, W: w, H: h}
+	if st.Visibility == visHidden {
+		return Item{}
+	}
+	if !c.cfg.NoBackground {
+		it.Color = st.BgColor
+		it.Color.A *= st.Alpha
+	}
+	return it
+}
+
+// layoutKids lays out block-level children and returns the content height.
+func (c *ctx) layoutKids(b *Box, x, y, w float64) float64 {
+	l := kidsLayout{x: x, w: w, cursor: y, first: true, hoistTop: b.collapsesTop(w), quirks: c.quirkContainer(b)}
+	for _, k := range b.Kids {
+		if k.Kind == KText || k.Kind == KBreak {
+			continue
+		}
+		c.flowKid(&l, k)
+	}
+	if b.collapsesBottom(w) || l.quirks && l.last != nil && c.quirkyBottom(l.last, w) {
+		return l.cursor - y
+	}
+	return l.cursor + l.pend - y
+}
+
+// kidsLayout is the state of layoutKids.
+type kidsLayout struct {
+	x, w     float64 // content box left edge and width
+	cursor   float64 // bottom of the last in-flow child's border box
+	pend     float64 // its bottom margin, still to collapse
+	first    bool    // no in-flow child laid out yet
+	hoistTop bool    // the first child's top margin collapses through the parent
+	quirks   bool    // the parent drops quirky edge margins (see quirkContainer)
+	last     *Box    // the last in-flow child laid out
+}
+
+// flowKid lays out the in-flow block-level child k.
+func (c *ctx) flowKid(l *kidsLayout, k *Box) {
+	cy := c.kidTop(l, k)
+	kx, kw := l.x, l.w
+	cy, h := c.layoutKid(k, kx, cy, kw)
+	if h == 0 && selfCollapsing(k, l.w) && (!l.first || !l.hoistTop) {
+		// Its margins collapse together with the ones around it, and it
+		// does not count as the last child for a quirky bottom margin.
+		l.pend = collapse(cy-l.cursor, c.marginBottom(k, l.w))
+		return
+	}
+	l.cursor = cy + h
+	l.pend = c.marginBottom(k, l.w)
+	l.first = false
+	l.last = k
+}
+
+// selfCollapsing reports whether the in-flow child k, laid out with no
+// height, lets its top and bottom margins collapse through it.
+func selfCollapsing(k *Box, cw float64) bool {
+	st := k.St
+	return k.Kind == KBlock && !k.isTable() && !k.isFlex() && st.H.auto() && st.MinH.V == 0 &&
+		st.Padding[top].px(cw) == 0 && st.Padding[bottom].px(cw) == 0 && st.BorderW[top] == 0 && st.BorderW[bottom] == 0
+}
+
+// kidTop returns the top of the border box of the in-flow child k: after
+// the collapsed margins, clearance and any forced page break.
+func (c *ctx) kidTop(l *kidsLayout, k *Box) float64 {
+	st := k.St
+	mt := c.marginTop(k, l.w)
+	if l.first && (l.hoistTop && st.Clear == clearNone || l.quirks && c.quirkyTop(k, l.w)) {
+		mt = 0
+	}
+	cy := l.cursor + collapse(l.pend, mt)
+	return cy
+}
+
+// layoutKid lays out the in-flow child k at cy, moving it to the next page
+// when it must not break or would leave too few lines behind; it returns
+// its top and height.
+func (c *ctx) layoutKid(k *Box, kx, cy, kw float64) (ky, h float64) {
+	h = c.layoutBlock(k, kx, cy, kw, -1)
+	return cy, h
 }

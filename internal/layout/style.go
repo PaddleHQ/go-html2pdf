@@ -66,6 +66,10 @@ type Style struct {
 	TextRendering                TextRendering // see Style.Kerning
 	FontKerning                  FontKerning
 
+	// MarginQuirk marks a top or bottom margin given in __qem, which quirks
+	// mode drops at the edges of a body or table cell (see quirkyTop).
+	MarginQuirk [2]bool
+
 	Margin, Padding [4]Length // top, right, bottom, left
 	BorderW         [4]float64
 	BorderS         [4]BorderStyle
@@ -141,6 +145,19 @@ func (s *Style) Kerning() bool {
 	return s.TextRendering == renderingOptimizeLegibility || s.TextRendering == renderingGeometricPrecision
 }
 
+func (s *Style) hasBorder() bool {
+	for i := range 4 {
+		if s.BorderW[i] > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Style) decorated() bool {
+	return s.BgColor.A > 0 || s.BgImage != "" || s.hasBorder()
+}
+
 func rootStyle() *Style {
 	return &Style{
 		Display: displayBlock, Color: Color{A: 1}, Family: []string{"serif"}, FontSize: 16, Weight: 400, Alpha: 1, Opacity: 1,
@@ -179,7 +196,7 @@ func (c *ctx) computeStyleKeyed(decl *css.Computed, p *Style, pv *varEnv) (s *St
 	}
 	sc := styleComputer{
 		c: c, decl: decl, p: p, s: s, env: env,
-		lc: lenCtx{em: p.FontSize, rem: c.remSize, vw: c.cfg.Width, vh: c.cfg.ViewportHeight},
+		lc: lenCtx{em: p.FontSize, rem: c.remSize, vw: c.cfg.Width, vh: c.cfg.ViewportHeight, strict: c.strict},
 	}
 	sc.wideKeywords()
 	sc.fontSize()
@@ -431,6 +448,9 @@ func (sc *styleComputer) fontSize() {
 			s.FontSize = f
 		}
 	}
+	if s.FontSize < sc.c.cfg.MinFontSize {
+		s.FontSize = sc.c.cfg.MinFontSize
+	}
 	sc.lc.em = s.FontSize
 }
 
@@ -498,6 +518,8 @@ func (sc *styleComputer) colors() {
 	if v, ok := sc.val("color"); ok {
 		if col, ok := css.ParseColor(v); ok {
 			s.Color = col
+		} else if v == "-webkit-text" {
+			s.Color = sc.c.textColor()
 		}
 	}
 	if v, ok := sc.val("background-color"); ok {
@@ -632,10 +654,19 @@ func (sc *styleComputer) verticalAlign() {
 	}
 }
 
+// quirkyMargin reports whether the margin of side is given in __qem.
+func (sc *styleComputer) quirkyMargin(side string) bool {
+	v, ok := sc.val("margin-" + side)
+	return ok && strings.HasSuffix(v, "__qem")
+}
+
 // side computes the margin, padding and border of side i.
 func (sc *styleComputer) side(i int, side string) {
 	s := sc.s
 	sc.length("margin-"+side, &s.Margin[i], true, false)
+	if i == top || i == bottom {
+		s.MarginQuirk[i/2] = sc.quirkyMargin(side)
+	}
 	sc.length("padding-"+side, &s.Padding[i], false, false)
 	if s.Padding[i].V < 0 && (s.Padding[i].U == UPx || s.Padding[i].U == UPct) {
 		s.Padding[i].V = 0
