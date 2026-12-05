@@ -130,6 +130,15 @@ func consumeOther(s string, i int) (t token, next int) {
 	return token{kind: tkDelim, value: s[i : i+1]}, i + 1
 }
 
+// ScanString decodes the CSS string whose opening quote is at s[i],
+// escapes included, and returns its value and the index just past it: past
+// the closing quote, at the newline that ends a bad string, or at the end
+// of s.
+func ScanString(s string, i int) (value string, next int) {
+	t, next := consumeString(s, i)
+	return t.value, next
+}
+
 // consumeString consumes the string starting with the quote at s[i]. A
 // newline ends it as a bad string, without being consumed.
 func consumeString(s string, i int) (t token, next int) {
