@@ -99,7 +99,9 @@ func (c *ctx) placeFloat(b *Box, cx, y, cw float64) {
 	}
 	s := c.snap()
 	h := c.layoutBlock(b, x, y+mt, cw, fw)
-	if c.straddles(y, h+mt+mb) {
+	// Like an in-flow block, a float moves to the next page only when it
+	// cannot split there; otherwise its content breaks, as in wkhtmltopdf.
+	if unbreakable(b) && c.straddles(y, h+mt+mb) {
 		c.restore(s)
 		y = c.nextPage(y)
 		h = c.layoutBlock(b, x, y+mt, cw, fw)
