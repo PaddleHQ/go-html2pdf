@@ -99,7 +99,7 @@ func TestAllowFollowsNoLinkOut(t *testing.T) {
 }
 
 // The objects of a conversion share one transport per set of transport
-// options, and close releases its idle connections.
+// options, and close releases the idle connections of those it cloned.
 func TestTransportsAreShared(t *testing.T) {
 	var conns atomic.Int32
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -114,11 +114,11 @@ func TestTransportsAreShared(t *testing.T) {
 	defer srv.Close()
 
 	var tr transports
-	a, err := newLoader(t.Context(), &globalOptions{}, &pageOptions{}, &tr)
+	a, err := newLoader(t.Context(), &globalOptions{}, &pageOptions{Proxy: "none"}, &tr)
 	require.NoError(t, err)
-	b, err := newLoader(t.Context(), &globalOptions{}, &pageOptions{CustomHeaders: []nameValue{{"X", "y"}}}, &tr)
+	b, err := newLoader(t.Context(), &globalOptions{}, &pageOptions{Proxy: "none", CustomHeaders: []nameValue{{"X", "y"}}}, &tr)
 	require.NoError(t, err)
-	c, err := newLoader(t.Context(), &globalOptions{}, &pageOptions{Proxy: "none"}, &tr)
+	c, err := newLoader(t.Context(), &globalOptions{}, &pageOptions{}, &tr)
 	require.NoError(t, err)
 	assert.Same(t, a.client.Transport, b.client.Transport, "same transport options")
 	assert.NotSame(t, a.client.Transport, c.client.Transport, "different proxy")
@@ -131,6 +131,26 @@ func TestTransportsAreShared(t *testing.T) {
 	a.cache = map[string]*cacheEntry{}
 	require.NoError(t, a.fetch(srv.URL+"/a", true).err)
 	assert.Equal(t, int32(2), conns.Load(), "connections after close")
+}
+
+// Without options that need a clone, conversions share a transport, so a
+// service keeps its connections from one conversion to the next.
+func TestTransportsSharedAcrossConversions(t *testing.T) {
+	for _, g := range []*globalOptions{{}, {BlockPrivateNetworks: true}} {
+		var one, two transports
+		a, err := newLoader(t.Context(), g, &pageOptions{}, &one)
+		require.NoError(t, err)
+		one.close()
+		b, err := newLoader(t.Context(), g, &pageOptions{}, &two)
+		require.NoError(t, err)
+		assert.Same(t, a.client.Transport, b.client.Transport, "BlockPrivateNetworks %v", g.BlockPrivateNetworks)
+	}
+	plain, err := newLoader(t.Context(), &globalOptions{}, &pageOptions{}, nil)
+	require.NoError(t, err)
+	assert.Same(t, http.DefaultTransport, plain.client.Transport, "http.DefaultTransport as is")
+	guarded, err := newLoader(t.Context(), &globalOptions{BlockPrivateNetworks: true}, &pageOptions{}, nil)
+	require.NoError(t, err)
+	assert.IsType(t, &guardedTransport{}, guarded.client.Transport, "still guarded")
 }
 
 // HTTPUsername and HTTPPassword send HTTP basic authentication.
