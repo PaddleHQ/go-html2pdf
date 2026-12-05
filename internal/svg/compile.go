@@ -128,6 +128,8 @@ type shared struct {
 	work    int // see defaultMaxWork
 	maxWork int
 	images  map[imageKey]*imageSrc
+
+	entityBytes int // bytes added by entity expansion; see maxEntityGrowth
 }
 
 type compiler struct {
