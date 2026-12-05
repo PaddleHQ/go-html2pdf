@@ -3,6 +3,7 @@ package pdf
 import (
 	"bufio"
 	"bytes"
+	"compress/zlib"
 	"crypto/sha256"
 	"fmt"
 	"io"
@@ -102,6 +103,20 @@ func parsePDF(t *testing.T, data []byte) *parsedPDF {
 	return p
 }
 
+// data returns the decoded stream of an object.
+func (p *parsedPDF) data(t *testing.T, n int) []byte {
+	t.Helper()
+	o := p.objs[n]
+	if !strings.Contains(o.dict, "/FlateDecode") {
+		return o.stream
+	}
+	zr, err := zlib.NewReader(bytes.NewReader(o.stream))
+	require.NoError(t, err, "object %d", n)
+	out, err := io.ReadAll(zr)
+	require.NoError(t, err, "object %d", n)
+	return out
+}
+
 // find returns the numbers of all objects whose dictionary contains every
 // given substring, in ascending order.
 func (p *parsedPDF) find(subs ...string) []int {
@@ -182,7 +197,7 @@ func TestStrings(t *testing.T) {
 func TestMinimalAndDeterministic(t *testing.T) {
 	build := func() []byte {
 		d := New()
-		d.AddPage(200, 100)
+		d.AddPage(200, 100).FillRect(10, 10, 20, 20)
 		return render(t, d)
 	}
 	a, b := build(), build()
@@ -243,4 +258,43 @@ func TestStickyErrorSkipsWork(t *testing.T) {
 	assert.Zero(t, out.Len(), "output written after an error")
 	assert.Zero(t, w.n, "offset advanced after an error")
 	assert.Equal(t, xrefEntry{}, w.xref[1], "object recorded after an error")
+}
+
+func TestGraphicsStateTracking(t *testing.T) {
+	d := New()
+	d.SetCompression(false)
+	p := d.AddPage(100, 100)
+	p.SetFillColor(0, 0, 0) // already the default: nothing emitted
+	p.SetLineWidth(1)
+	p.SetOpacity(1, 1)
+	p.SetFillColor(1, 0, 0)
+	p.SetFillColor(1, 0, 0) // redundant
+	p.Save()
+	p.SetFillColor(0, 1, 0)
+	p.SetLineWidth(3)
+	p.Restore()
+	p.SetFillColor(0, 1, 0) // must be re-emitted after Restore
+	p.SetFillColor(1, 0, 0)
+	p.SetLineWidth(3)
+	p.SetFillColor(2, -1, math.NaN())
+	p.SetDash([]float64{0, 0}, 0)
+	p.SetDash([]float64{-1, 2}, 0)
+	pp := parsePDF(t, render(t, d))
+	page := pp.one(t, "/Type /Page ")
+	got := string(pp.data(t, refOf(t, page.dict, "/Contents")))
+	want := `1 0 0 -1 0 100 cm
+1 0 0 rg
+q
+0 1 0 rg
+3 w
+Q
+0 1 0 rg
+1 0 0 rg
+3 w
+[] 0 d
+[] 0 d
+`
+	assert.Equal(t, want, got, "content")
+	assert.NotContains(t, page.dict, "/Group", "unexpected transparency")
+	assert.NotContains(t, page.dict, "/ExtGState", "unexpected transparency")
 }
