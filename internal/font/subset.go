@@ -110,7 +110,7 @@ func subsetGlyf(r io.ReaderAt, dir tableDir, t *ttFont, keep []int) ([]byte, err
 		{tagLoca, newLoca},
 		{tagGlyf, glyf},
 	}
-	return assembleSFNT(0x00010000, tables), nil
+	return assembleSFNT(sigTrueType, tables), nil
 }
 
 // subsetCFF returns a CID-keyed CFF table with the outlines of the glyphs in

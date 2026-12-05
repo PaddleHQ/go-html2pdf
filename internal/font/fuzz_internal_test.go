@@ -1,6 +1,7 @@
 package font
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -80,6 +81,7 @@ func FuzzAddData(f *testing.F) {
 	}
 	f.Add([]byte("ttcf\x00\x01\x00\x00\x00\x00\x00\x01\x00\x00\x00\x10"))
 	f.Add([]byte("OTTO\x00\x00\x00\x00"))
+	f.Add([]byte("wOFF\x00\x01\x00\x00"))
 	f.Add([]byte{0, 1, 0, 0, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0})
 
 	f.Fuzz(func(_ *testing.T, data []byte) {
@@ -138,4 +140,50 @@ func FuzzCFF(f *testing.F) {
 		_, err = parseCFF(sub)
 		require.NoError(t, err, "subset of a valid font does not parse")
 	})
+}
+
+// FuzzWOFF checks that decoding arbitrary WOFF data neither panics nor
+// exceeds the size limit.
+func FuzzWOFF(f *testing.F) {
+	f.Add(encodeWOFF(f, testFont(4, "F", false, false), true))
+	f.Add(encodeWOFF(f, richFont(0), false))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		if len(data) >= 4 {
+			copy(data, "wOFF")
+		}
+		fuzzDecode(t, data)
+	})
+}
+
+// FuzzWOFF2 is FuzzWOFF for WOFF2.
+func FuzzWOFF2(f *testing.F) {
+	f.Add(encodeWOFF2(f, testFont(4, "F", false, false), false, storedBrotli))
+	f.Add(encodeWOFF2(f, richFont(0), true, storedBrotli))
+	f.Add(encodeWOFF2(f, richFont(5), true, storedBrotli))
+	if w, err := os.ReadFile("testdata/rich.woff2"); err == nil {
+		f.Add(w)
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		if len(data) >= 4 {
+			copy(data, "wOF2")
+		}
+		fuzzDecode(t, data)
+	})
+}
+
+// fuzzDecode unwraps data and loads whatever sfnt comes out.
+func fuzzDecode(t *testing.T, data []byte) {
+	const limit = 1 << 20
+	out, err := unwrapFontLimit(data, limit)
+	if err != nil {
+		return
+	}
+	require.LessOrEqual(t, len(out), limit, "decoded %d bytes from %d", len(out), len(data))
+	// The result is something the sfnt parser copes with.
+	if faces, err := scanReader(bytes.NewReader(out)); err == nil {
+		for _, f := range faces {
+			f.src.data = out
+			f.load()
+		}
+	}
 }

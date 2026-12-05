@@ -31,8 +31,8 @@ func u32(b []byte, i int) uint32 {
 	return binary.BigEndian.Uint32(b[i:])
 }
 
-// reader is a big-endian cursor over a table. The first read past the end
-// sets a sticky error and every read after it yields zero.
+// reader is a big-endian cursor over a table or a WOFF2 stream. The first
+// read past the end sets a sticky error and every read after it yields zero.
 type reader struct {
 	b   []byte
 	pos int
@@ -43,14 +43,35 @@ func newReader(b []byte) *reader { return &reader{b: b} }
 
 func (r *reader) advance(n int) bool {
 	if r.bad || n < 0 || n > len(r.b)-r.pos {
-		r.bad = true
+		r.fail()
 		return false
 	}
 	r.pos += n
 	return true
 }
 
+// fail sets the sticky error and leaves nothing to read.
+func (r *reader) fail() {
+	r.bad = true
+	r.pos = len(r.b)
+}
+
 func (r *reader) skip(n int) { r.advance(n) }
+
+// bytes returns the next n bytes, or nil past the end.
+func (r *reader) bytes(n int) []byte {
+	if !r.advance(n) {
+		return nil
+	}
+	return r.b[r.pos-n : r.pos]
+}
+
+func (r *reader) u8() uint8 {
+	if !r.advance(1) {
+		return 0
+	}
+	return r.b[r.pos-1]
+}
 
 func (r *reader) u16() uint16 {
 	if !r.advance(2) {
@@ -181,6 +202,16 @@ type tableDir map[string]tableRec
 
 const maxTableSize = 512 << 20
 
+// File signatures: the first four bytes of a font file.
+const (
+	sigTrueType   = 0x00010000
+	sigAppleTrue  = 0x74727565 // 'true'
+	sigOpenType   = 0x4F54544F // 'OTTO'
+	sigCollection = 0x74746366 // 'ttcf'
+	sigWOFF       = 0x774F4646 // 'wOFF'
+	sigWOFF2      = 0x774F4632 // 'wOF2'
+)
+
 // Table tags.
 const (
 	tagCFF  = "CFF "
@@ -188,15 +219,20 @@ const (
 	tagCBDT = "CBDT"
 	tagCmap = "cmap"
 	tagCvt  = "cvt "
+	tagFpgm = "fpgm"
+	tagGDEF = "GDEF"
+	tagGPOS = "GPOS"
 	tagGlyf = "glyf"
 	tagHead = "head"
 	tagHhea = "hhea"
 	tagHmtx = "hmtx"
+	tagKern = "kern"
 	tagLoca = "loca"
 	tagMaxp = "maxp"
 	tagName = "name"
 	tagOS2  = "OS/2"
 	tagPost = "post"
+	tagPrep = "prep"
 	tagSbix = "sbix"
 )
 
@@ -217,10 +253,10 @@ func faceOffsets(r io.ReaderAt) ([]uint32, error) {
 	if _, err := r.ReadAt(h[:], 0); err != nil {
 		return nil, errNotSFNT
 	}
-	switch string(h[:4]) {
-	case "\x00\x01\x00\x00", "true", "OTTO":
+	switch u32(h[:], 0) {
+	case sigTrueType, sigAppleTrue, sigOpenType:
 		return []uint32{0}, nil
-	case "ttcf":
+	case sigCollection:
 		n := int(u32(h[:], 8))
 		if n <= 0 || n > 4096 || !within(r, 12, 4*int64(n)) {
 			return nil, errNotSFNT
@@ -908,7 +944,7 @@ type sfntTable struct {
 }
 
 // assembleSFNT serializes tables into an sfnt with the given flavor
-// (0x00010000, 'true' or 'OTTO'), sorted by tag, 4-byte aligned, with
+// (sigTrueType, sigAppleTrue or sigOpenType), sorted by tag, 4-byte aligned, with
 // correct table checksums and head.checkSumAdjustment.
 func assembleSFNT(flavor uint32, tables []sfntTable) []byte {
 	sort.Slice(tables, func(i, j int) bool { return tables[i].tag < tables[j].tag })
