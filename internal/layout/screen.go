@@ -33,6 +33,38 @@ func hasTable(b *Box) bool {
 	return b.isTable() && b.Node != nil || slices.ContainsFunc(b.Kids, hasTable)
 }
 
+// imageSize is the type of Config.ImageSize.
+type imageSize = func(url string) (w, h int, ok bool)
+
+// shareImageSize wraps an ImageSize callback for the screen and print
+// layouts of one document: the nth lookup of a URL in either reuses the
+// nth result of the other, so an image loads and warns as often as in
+// one layout.
+func shareImageSize(f imageSize) (a, b imageSize) {
+	if f == nil {
+		return nil, nil
+	}
+	type result struct {
+		w, h int
+		ok   bool
+	}
+	results := map[string][]result{}
+	layout := func() imageSize {
+		n := map[string]int{}
+		return func(u string) (int, int, bool) {
+			i := n[u]
+			n[u]++
+			if rs := results[u]; i < len(rs) {
+				return rs[i].w, rs[i].h, rs[i].ok
+			}
+			w, h, ok := f(u)
+			results[u] = append(results[u], result{w, h, ok})
+			return w, h, ok
+		}
+	}
+	return layout(), layout()
+}
+
 // inlineSVG is the type of Config.InlineSVG.
 type inlineSVG = func(n *dom.Node, inherited map[string]string, rootFontSize float64) (key string, w, h float64, ok bool)
 

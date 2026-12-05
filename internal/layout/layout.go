@@ -138,13 +138,16 @@ func (c *ctx) tick() bool {
 // Layout builds and lays out the box tree of a parsed document.
 func Layout(doc *dom.Node, cfg Config) *Result {
 	c := newCtx(doc, cfg)
+	screenCfg := cfg
 	if cfg.PageHeight > 0 {
 		c.cfg.InlineSVG = onceSVG(cfg.InlineSVG)
+		c.cfg.ImageSize, screenCfg.ImageSize = shareImageSize(cfg.ImageSize)
+		screenCfg.InlineSVG = c.cfg.InlineSVG
 	}
 	res := &Result{}
 	root := c.buildRoot(doc)
 	if c.err == nil && root != nil && cfg.PageHeight > 0 && hasTable(root) {
-		c.screen = screenRows(doc, c.cfg)
+		c.screen = screenRows(doc, screenCfg)
 	}
 	root, h, mt := c.layoutRoot(root, &res.Background)
 	if root == nil {
