@@ -77,8 +77,8 @@ encryption or `EnableForms`, an invalid PDF password), and converting the
 document fails with them before doing any work.
 
 `Logger(l)` sends the conversion's messages to a `*slog.Logger`; without it
-they are discarded. Progress is logged at `slog.LevelInfo` with wkhtmltopdf's
-text ("Loading pages (1/3)"), and documents, resources and fonts that fail
+they are discarded. Progress is logged at `slog.LevelInfo` in three steps
+named like wkhtmltopdf's ("Loading pages (1/3)"; wkhtmltopdf counts six), and documents, resources and fonts that fail
 to load while the conversion carries on at `slog.LevelWarn`. Messages are
 constant: the URL concerned is in the `url.full` attribute, without any
 user name or password it carries, and the error in `exception.message`. Errors that stop the conversion are returned, not
@@ -506,8 +506,9 @@ The defaults suit converting your own documents. A service that converts HTML
 or URLs supplied by others should also restrict what a document can make the
 converter fetch. These options have no wkhtmltopdf equivalent.
 `BlockPrivateNetworks`, `MaxResourceSize` and `HTTPTransport` are global
-options, so no object of a document can loosen the policy; `Timeout` and
-`FileSystem` are page options:
+options. `Proxy`, `Timeout` and `FileSystem` are page options, set per
+object, and a page's `Proxy` narrows `BlockPrivateNetworks` for that object
+to the checks described below, so do not let users choose it:
 
 - `BlockPrivateNetworks(true)` refuses connections to loopback, private
   (RFC 1918, RFC 6598, IPv6 ULA), link-local (including the cloud metadata
@@ -768,7 +769,7 @@ single and double quotes group them, a backslash escapes the next character
 inside quotes and out (`'it\'s'` is `it's`), and a quote left open runs to
 the end of the line. An input of `-` is refused in these lines, since stdin
 holds the command lines. The library's log goes to stderr: progress
-lines as wkhtmltopdf prints them, and problems as `Warning: <message>`
+lines named like wkhtmltopdf's but in three steps rather than six, and problems as `Warning: <message>`
 followed by `key=value` attributes such as `url.full=…`. `--log-level`
 (`none`, `error`, `warn` or `info`, the default) chooses the least severe
 message printed, and `--quiet` is `--log-level none`. `--username` and
