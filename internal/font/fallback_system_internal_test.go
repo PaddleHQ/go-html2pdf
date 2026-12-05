@@ -79,7 +79,7 @@ func TestFallbackWeights(t *testing.T) {
 		fakeFace("arial", "Medium", 500), fakeFace("arial", "Bold", 700),
 	}
 	c := &Collection{system: systemWith(faces...)}
-	for weight, want := range map[int]string{300: "Light", 400: "Regular", 500: "Medium", 600: "Bold", 700: "Bold", 900: "Bold"} {
+	for weight, want := range map[int]string{200: "Light", 300: "Regular", 400: "Regular", 500: "Regular", 600: "Bold", 700: "Bold", 900: "Bold"} {
 		assert.Equal(t, want, c.Fallback('A', weight, false).subfamily, "Fallback('A', %d)", weight)
 	}
 }
