@@ -62,7 +62,8 @@ type Style struct {
 	VAlignLen                    float64
 	Deco                         uint8
 	LetterSp, WordSp, TextIndent float64
-	BreakWord                    bool
+	BreakWord                    bool          // overflow-wrap: break-word
+	BreakAll                     bool          // word-break: break-all
 	TextRendering                TextRendering // see Style.Kerning
 	FontKerning                  FontKerning
 
@@ -239,7 +240,7 @@ func initialStyle(p *Style) *Style {
 		Visibility: p.Visibility, Color: p.Color, Family: p.Family, FontSize: p.FontSize,
 		Italic: p.Italic, Weight: p.Weight, LH: p.LH, TextAlign: p.TextAlign, WebkitAlign: p.WebkitAlign,
 		WhiteSpace: p.WhiteSpace, TextTransform: p.TextTransform, Deco: p.Deco, LetterSp: p.LetterSp, WordSp: p.WordSp,
-		TextIndent: p.TextIndent, BreakWord: p.BreakWord, ListType: p.ListType,
+		TextIndent: p.TextIndent, BreakWord: p.BreakWord, BreakAll: p.BreakAll, ListType: p.ListType,
 		TextRendering: p.TextRendering, FontKerning: p.FontKerning,
 		Collapse: p.Collapse, Spacing: p.Spacing, Alpha: p.Alpha,
 		Orphans: p.Orphans, Widows: p.Widows,
@@ -306,7 +307,7 @@ var wideProps = boxWideProps(map[string]wideProp{
 	"text-indent":         {true, func(d, s *Style) { d.TextIndent = s.TextIndent }},
 	"word-wrap":           {true, func(d, s *Style) { d.BreakWord = s.BreakWord }},
 	"overflow-wrap":       {true, func(d, s *Style) { d.BreakWord = s.BreakWord }},
-	"word-break":          {true, func(d, s *Style) { d.BreakWord = s.BreakWord }},
+	"word-break":          {true, func(d, s *Style) { d.BreakWord, d.BreakAll = s.BreakWord, s.BreakAll }},
 	"text-rendering":      {true, func(d, s *Style) { d.TextRendering = s.TextRendering }},
 	"font-kerning":        {true, func(d, s *Style) { d.FontKerning = s.FontKerning }},
 	"vertical-align":      {false, func(d, s *Style) { d.VAlign, d.VAlignLen = s.VAlign, s.VAlignLen }},
@@ -607,10 +608,15 @@ func (sc *styleComputer) text() {
 	sc.px("word-spacing", &s.WordSp)
 	sc.kerning()
 	sc.px("text-indent", &s.TextIndent)
-	for _, name := range []string{"overflow-wrap", "word-wrap", "word-break"} {
+	for _, name := range []string{"overflow-wrap", "word-wrap"} {
 		if v, ok := sc.val(name); ok {
-			s.BreakWord = v == "break-word" || v == "anywhere" || v == "break-all"
+			s.BreakWord = v == "break-word" || v == "anywhere"
 		}
+	}
+	if v, ok := sc.val("word-break"); ok {
+		// WebKit's break-word value breaks like overflow-wrap: break-word.
+		s.BreakAll = v == "break-all"
+		s.BreakWord = s.BreakWord || v == "break-word"
 	}
 	sc.verticalAlign()
 }

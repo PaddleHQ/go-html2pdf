@@ -637,8 +637,10 @@ func (lb *lineBuilder) pushWord(tb *Box, f *font.Face, s string, wrap bool, leve
 		prev = 0
 	}
 	w := measureText(st, f, s, kern2) + kern
-	// Break an over-long word when allowed.
-	if wrap && st.BreakWord && lb.pendW+w > lb.lw && lb.lw > st.FontSize {
+	// Break a word when allowed: with break-all wherever it overflows the
+	// line, as WebKit does; with break-word only one longer than a line.
+	overflows := st.BreakAll && lb.lineW+lb.pendW+w > lb.lw+eps || st.BreakWord && lb.pendW+w > lb.lw
+	if wrap && overflows && lb.lw > st.FontSize {
 		lb.commit()
 		lb.breakWord(tb, f, []rune(s), level, wordKern{kern, prev, kern2})
 		return
@@ -670,6 +672,8 @@ func (lb *lineBuilder) breakWord(tb *Box, f *font.Face, rs []rune, level uint8, 
 			lb.finish(false)
 		}
 	}
+	// finish marked a line start; a space after the word still counts.
+	lb.space = false
 }
 
 // clusterEnd returns the end of the grapheme cluster that starts at rs[n].
@@ -1508,7 +1512,7 @@ func (m *textMeasure) line(ln string, mn, cur *float64) {
 		*mn = max(*mn, w, wh)
 		return
 	}
-	if m.st.BreakWord {
+	if m.st.BreakWord || m.st.BreakAll {
 		*mn = max(*mn, m.st.FontSize)
 		return
 	}
