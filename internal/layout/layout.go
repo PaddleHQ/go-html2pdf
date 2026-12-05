@@ -37,9 +37,16 @@ type Result struct {
 	Err error
 }
 
+type absEntry struct {
+	b    *Box
+	x, y float64 // static position
+}
+
 type ctx struct {
 	cfg     Config
 	items   []Item
+	floats  *[]floatBox
+	abs     []*[]absEntry
 	noBreak int
 	remSize float64
 	styles  map[styleKey]cachedStyle // see (*ctx).style
@@ -82,6 +89,8 @@ func Layout(doc *dom.Node, cfg Config) *Result {
 		return res
 	}
 	res.Background = canvasBackground(root)
+	fl := []floatBox{}
+	c.floats = &fl
 	mt := c.marginTop(root, cfg.Width)
 	if c.paginating() {
 		mt = c.truncateMargin(0, mt)
@@ -161,7 +170,43 @@ func (c *ctx) extent(res *Result) {
 	}
 }
 
+func (c *ctx) shift(from, to int, dx, dy float64) {
+	if dx == 0 && dy == 0 {
+		return
+	}
+	for i := from; i < to && i < len(c.items); i++ {
+		c.items[i].X += dx
+		c.items[i].Y += dy
+	}
+}
+
 // ---- box geometry ----
+
+// hExtra is the horizontal padding plus border of a box.
+func (c *ctx) hExtra(b *Box, cw float64) float64 {
+	st := b.St
+	return st.Padding[left].px(cw) + st.Padding[right].px(cw) + st.BorderW[left] + st.BorderW[right]
+}
+
+// usedWidth is the content width of a box that does not simply fill its
+// containing block (floats, inline-blocks, absolutely positioned boxes):
+// its own width if definite, otherwise shrink-to-fit. stretch >= 0 replaces
+// the shrink-to-fit result.
+func (c *ctx) usedWidth(b *Box, cw, stretch float64) float64 {
+	st := b.St
+	hx := c.hExtra(b, cw)
+	var w float64
+	switch {
+	case st.W.set():
+		w = st.W.px(cw)
+		if st.BorderBox {
+			w -= hx
+		}
+	case stretch >= 0:
+		w = stretch
+	}
+	return max(clampWidth(st, cw, hx, w), 0)
+}
 
 // clampWidth applies max-width and min-width to the content width w of a
 // box with horizontal padding and border hx.
@@ -301,9 +346,12 @@ func (c *ctx) layoutBlock(b *Box, cx, y, cw, fw float64) float64 {
 	l.edges()
 	l.width()
 	l.place(cx)
+	l.open()
 	l.content()
+	l.close()
 	l.height()
 	l.decorate()
+	l.finish()
 	return l.h
 }
 
@@ -326,6 +374,9 @@ type blockLayout struct {
 	x                  float64 // left edge of the border box
 	start              int     // index of the box's first item
 	contentX, contentY float64 // top left of the content box
+
+	bfc, positioned bool
+	saved           *[]floatBox // the floats of the enclosing formatting context
 
 	ch, h float64 // content height; border box height
 }
@@ -420,10 +471,37 @@ func (l *blockLayout) autoSides() (la, ra bool) {
 	return la, ra
 }
 
+// open starts the box's block formatting context and positioned layer,
+// if it has them.
+func (l *blockLayout) open() {
+	c, b, st := l.c, l.b, l.st
+	l.bfc = b.isBFC()
+	l.saved = c.floats
+	if l.bfc {
+		c.floats = &[]floatBox{}
+	}
+	l.positioned = st.Position != posStatic || (b.Node != nil && b.Node.Tag == elemHTML)
+	if l.positioned {
+		c.abs = append(c.abs, &[]absEntry{})
+	}
+}
+
 // content lays out the content and sets its height.
 func (l *blockLayout) content() {
 	c, b := l.c, l.b
 	l.ch = c.layoutKids(b, l.contentX, l.contentY, l.w)
+}
+
+// close ends the box's block formatting context: the box grows to contain
+// its floats.
+func (l *blockLayout) close() {
+	if !l.bfc {
+		return
+	}
+	if fb := l.c.floatBottom(); fb > l.contentY+l.ch {
+		l.ch = fb - l.contentY
+	}
+	l.c.floats = l.saved
 }
 
 // height applies the height properties and sets the border box height.
@@ -463,6 +541,35 @@ func (l *blockLayout) decorate() {
 	}
 }
 
+// finish lays out the absolutely positioned boxes the box contains, clips
+// and shifts its content, and ends its layer.
+func (l *blockLayout) finish() {
+	c, st := l.c, l.st
+	if l.positioned {
+		frame := c.abs[len(c.abs)-1]
+		c.abs = c.abs[:len(c.abs)-1]
+		for _, e := range *frame {
+			c.layoutAbs(e, l.x+l.bl, l.y+l.bt, l.w+l.pl+l.pr, l.ch+l.pt+l.pb)
+		}
+	}
+	if st.Position == posRelative {
+		c.relativeShift(st, l.cw, l.start)
+	}
+}
+
+// relativeShift moves the items of a relatively positioned box emitted
+// since start.
+func (c *ctx) relativeShift(st *Style, cw float64, start int) {
+	dx, dy := st.Left.px(cw), st.Top.px(0)
+	if st.Left.auto() && st.Right.set() {
+		dx = -st.Right.px(cw)
+	}
+	if st.Top.auto() && st.Bottom.U == UPx {
+		dy = -st.Bottom.V
+	}
+	c.shift(start, len(c.items), dx, dy)
+}
+
 func (c *ctx) boxItem(st *Style, x, y, w, h float64) Item {
 	it := Item{Kind: IRect, X: x, Y: y, W: w, H: h}
 	if st.Visibility == visHidden {
@@ -479,7 +586,14 @@ func (c *ctx) boxItem(st *Style, x, y, w, h float64) Item {
 func (c *ctx) layoutKids(b *Box, x, y, w float64) float64 {
 	l := kidsLayout{x: x, w: w, cursor: y, first: true, hoistTop: b.collapsesTop(w), quirks: c.quirkContainer(b)}
 	for _, k := range b.Kids {
-		if k.Kind == KText || k.Kind == KBreak {
+		switch {
+		case k.Kind == KText || k.Kind == KBreak:
+			continue
+		case k.St.Position == posAbsolute:
+			c.addAbs(k, x, l.cursor+l.pend)
+			continue
+		case k.St.Float != floatNone:
+			c.placeFloat(k, x, l.cursor+l.pend, w)
 			continue
 		}
 		c.flowKid(&l, k)
@@ -506,6 +620,9 @@ func (c *ctx) flowKid(l *kidsLayout, k *Box) {
 	st := k.St
 	cy := c.kidTop(l, k)
 	kx, kw := l.x, l.w
+	if k.isBFC() && len(*c.floats) > 0 {
+		kx, kw, cy = c.besideFloats(k, l.x, l.w, cy)
+	}
 	cy, h := c.layoutKid(k, kx, cy, kw)
 	if h == 0 && selfCollapsing(k, l.w) && (!l.first || !l.hoistTop) {
 		// Its margins collapse together with the ones around it, and it
@@ -526,12 +643,11 @@ func (c *ctx) flowKid(l *kidsLayout, k *Box) {
 	l.last = k
 }
 
-// selfCollapsing reports whether the in-flow child k, laid out with no
-// height, lets its top and bottom margins collapse through it.
-func selfCollapsing(k *Box, cw float64) bool {
-	st := k.St
-	return k.Kind == KBlock && !k.isTable() && !k.isFlex() && st.H.auto() && st.MinH.V == 0 &&
-		st.Padding[top].px(cw) == 0 && st.Padding[bottom].px(cw) == 0 && st.BorderW[top] == 0 && st.BorderW[bottom] == 0
+// dropsTopMargin reports whether the in-flow child k is laid out without
+// its top margin: the first child's margin collapses through the parent or
+// is quirky at the edge of a quirk container.
+func (c *ctx) dropsTopMargin(l *kidsLayout, k *Box) bool {
+	return l.first && (l.hoistTop && k.St.Clear == clearNone || l.quirks && c.quirkyTop(k, l.w))
 }
 
 // kidTop returns the top of the border box of the in-flow child k: after
@@ -539,12 +655,15 @@ func selfCollapsing(k *Box, cw float64) bool {
 func (c *ctx) kidTop(l *kidsLayout, k *Box) float64 {
 	st := k.St
 	mt := c.marginTop(k, l.w)
-	if l.first && (l.hoistTop && st.Clear == clearNone || l.quirks && c.quirkyTop(k, l.w)) {
+	if c.dropsTopMargin(l, k) {
 		mt = 0
 	}
 	cy := l.cursor + collapse(l.pend, mt)
 	if c.paginating() {
 		cy = c.truncateMargin(l.cursor, cy)
+	}
+	if cl := c.clearY(l.cursor, st.Clear); cl > cy {
+		cy = cl
 	}
 	if st.BreakBefore && c.paginating() && !c.atPageTop(cy) {
 		cy = c.nextPage(cy)
@@ -572,4 +691,12 @@ func (c *ctx) textColor() Color {
 		return *c.bodyColor
 	}
 	return Color{A: 1}
+}
+
+// selfCollapsing reports whether the in-flow child k, laid out with no
+// height, lets its top and bottom margins collapse through it.
+func selfCollapsing(k *Box, cw float64) bool {
+	st := k.St
+	return k.Kind == KBlock && !k.isTable() && !k.isFlex() && st.H.auto() && st.MinH.V == 0 &&
+		st.Padding[top].px(cw) == 0 && st.Padding[bottom].px(cw) == 0 && st.BorderW[top] == 0 && st.BorderW[bottom] == 0
 }
