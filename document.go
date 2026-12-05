@@ -361,6 +361,21 @@ const (
 	maxShrink = 2.0
 )
 
+// resourceError is the failure of a sub-resource. It unwraps like its
+// error, except to an *HTTPError: that status is the resource's, not the
+// document's, which callers such as the command map to exit codes.
+type resourceError struct{ err error }
+
+func (e resourceError) Error() string { return e.err.Error() }
+
+func (e resourceError) Unwrap() error {
+	var he *HTTPError
+	if errors.As(e.err, &he) {
+		return nil
+	}
+	return e.err
+}
+
 // pageScale returns the size of a CSS pixel in points and the width in
 // CSS px of the layout viewport for an object whose content area (the page
 // inside its margins) is cw points wide. overflow is the right-most extent
@@ -613,9 +628,7 @@ func (r *run) imageSize(ld *loader, o *pageOptions) func(string) (int, int, bool
 			short = strings.ToValidUTF8(short[:80], "") + "…"
 		}
 		if or(o.LoadMediaErrorHandling, LoadIgnore) == LoadAbort && r.mediaErr == nil {
-			// %v, not %w: an HTTP status here is a resource's, not the
-			// document's, which callers such as the command map to exit codes.
-			r.mediaErr = fmt.Errorf("html2pdf: failed to load %s: %v", short, err)
+			r.mediaErr = fmt.Errorf("html2pdf: failed to load %s: %w", short, resourceError{err})
 		}
 		r.log.WarnContext(r.ctx, "failed to load resource", failure(short, err)...)
 		return 0, 0, false
