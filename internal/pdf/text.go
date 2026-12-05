@@ -323,11 +323,13 @@ func (f *fontRes) toUnicode(gids []int) []byte {
 		chunk := gids[i:min(i+100, len(gids))]
 		fmt.Fprintf(&b, "%d beginbfchar\n", len(chunk))
 		for _, g := range chunk {
-			line := append(appendHex4(append(line[:0], '<'), uint16(g)), "> <"...)
-			for _, u := range utf16.Encode(extractedText(f.used[uint16(g)])) {
+			line = append(appendHex4(append(line[:0], '<'), uint16(g)), "> <"...)
+			var units [2]uint16
+			for _, u := range utf16.AppendRune(units[:0], extractedRune(f.used[uint16(g)])) {
 				line = appendHex4(line, u)
 			}
-			b.Write(append(line, ">\n"...))
+			line = append(line, ">\n"...)
+			b.Write(line)
 		}
 		b.WriteString("endbfchar\n")
 	}
@@ -335,17 +337,17 @@ func (f *fontRes) toUnicode(gids []int) []byte {
 	return []byte(b.String())
 }
 
-// extractedText returns the text a glyph drawn for r copies as. bidi.Shape
+// extractedRune returns the character a glyph drawn for r copies as. bidi.Shape
 // draws Arabic letters as presentation forms (U+FB50..U+FDFF and
 // U+FE70..U+FEFF); a form of one letter copies as that letter, so that
 // extracted text is searchable. A ligature of several letters (lam-alef)
 // keeps its code point: the glyphs are in visual order, and extractors that
 // reverse RTL runs would reverse the letters of a multi-letter entry too.
-func extractedText(r rune) []rune {
+func extractedRune(r rune) rune {
 	if r >= 0xFB50 && r <= 0xFDFF || r >= 0xFE70 && r <= 0xFEFF {
 		if d := []rune(norm.NFKC.String(string(r))); len(d) == 1 {
-			return d
+			return d[0]
 		}
 	}
-	return []rune{r}
+	return r
 }
