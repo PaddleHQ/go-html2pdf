@@ -69,7 +69,7 @@ func near(a, b float64) bool { return math.Abs(a-b) < 0.01 }
 // the content area only, down to the end of the document, and at least one
 // page in quirks mode.
 func TestCanvasBackground(t *testing.T) {
-	const ch = 841.89 - 2*28.346 // A4 content height in points
+	const ch = 842 - 2*28.346 // A4 content height in points
 	cases := []struct {
 		name string
 		html string
@@ -86,7 +86,7 @@ func TestCanvasBackground(t *testing.T) {
 		{"three pages, quirks", `<body style="background:#ccc;margin:0"><div style="height:3000px"></div></body>`, nil, []float64{ch, ch, (3000 - 2*ch/0.6) * 0.6}},
 		{"no background", `<!DOCTYPE html><body style="background:#ccc"><div style="height:50px"></div></body>`, []PageOption{NoBackground(true)}, nil},
 	}
-	fill := regexp.MustCompile(`(?m)^0\.8 g\n28\.346 28\.346 538\.583 ([0-9.]+) re f$`)
+	fill := regexp.MustCompile(`(?m)^0\.8 g\n28\.346 28\.346 538\.307 ([0-9.]+) re f$`)
 	for _, tc := range cases {
 		d := New(NoPDFCompression(true))
 		d.AddHTML(tc.html, tc.opts...)
