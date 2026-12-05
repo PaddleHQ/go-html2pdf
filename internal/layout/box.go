@@ -66,7 +66,8 @@ type Box struct {
 	bgIdx  int     // index of the background item of the last layout, or -1
 	mm     *[2]float64
 	grid   *grid
-	ord    int // position of the element in tree order (see layers.go)
+	spans  [2]int // a table cell's rowspan and colspan as its grid clamps them; zero until laid out
+	ord    int    // position of the element in tree order (see layers.go)
 	// tagged PDF (see tags.go): the Tag owning the box's content, and the
 	// Lbl of a list item's marker
 	tag, lbl int32

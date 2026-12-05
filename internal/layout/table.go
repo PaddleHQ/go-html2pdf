@@ -210,6 +210,7 @@ func (g *grid) placeCell(cell *tCell, ri, col int) {
 	if col+cell.cs > max(maxSpanCols, col+1) {
 		cell.cs = max(maxSpanCols-col, 1)
 	}
+	cell.b.spans = [2]int{cell.rs, cell.cs}
 }
 
 // borderOverlap returns how far adjacent cells overlap horizontally and
