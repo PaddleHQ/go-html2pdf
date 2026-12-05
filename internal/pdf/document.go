@@ -61,6 +61,8 @@ type Document struct {
 	fieldNames map[string]bool
 	meta       metaState
 
+	encryption *encryption // see SetEncryption
+
 	written bool
 }
 
@@ -100,6 +102,8 @@ type pdfWriter struct {
 	sum      hash.Hash
 	compress bool
 	err      error
+
+	enc *encryptor // non-nil when the document is encrypted
 }
 
 // Write implements io.Writer for printf. The first error is kept in w.err,
@@ -156,6 +160,7 @@ const maxPooledBuf = 4 << 20
 
 // stream writes a stream object. dict holds extra dictionary entries (without
 // the enclosing brackets); flate requests compression when it is enabled.
+// The data is encrypted, after compression, when the document is.
 func (w *pdfWriter) stream(id int, dict string, data []byte, flate bool) {
 	if w.err != nil {
 		return // the output is already unusable: skip compression
@@ -166,6 +171,9 @@ func (w *pdfWriter) stream(id int, dict string, data []byte, flate bool) {
 		defer putBuf(buf)
 		data = buf.Bytes()
 		dict += " /Filter /FlateDecode"
+	}
+	if w.enc != nil {
+		data = w.enc.encrypt(id, data)
 	}
 	w.xref[id] = xrefEntry{off: w.n}
 	w.printf("%d 0 obj\n<< %s /Length %d >>\nstream\n", id, strings.TrimSpace(dict), len(data))
@@ -217,15 +225,16 @@ func (d *Document) WriteTo(out io.Writer) (int64, error) {
 	if d.written {
 		return 0, errWrittenTwice
 	}
-	d.written = true
 	if err := d.PDFAProblem(); err != nil {
 		return 0, err // self-contained: "pdf: PDF/A …"
 	}
+	d.written = true
 
 	sum := md5.New() //nolint:gosec // trailer /ID digest, ISO 32000-1 14.4; changing it would change the output
 	w := &pdfWriter{w: bufio.NewWriterSize(out, 64<<10), sum: sum, compress: d.compress}
 	w.xref = make([]xrefEntry, pagesObj+1)
-	w.printf("%%PDF-%s\n%%\xE2\xE3\xCF\xD3\n", d.version())
+	w.setup(d)
+	w.printf("%%PDF-%s\n%%\xE2\xE3\xCF\xD3\n", d.headerVersion())
 
 	catalogID, pagesID := catalogObj, pagesObj
 	for _, p := range d.pages {
@@ -238,10 +247,10 @@ func (d *Document) WriteTo(out io.Writer) (int64, error) {
 		return w.n, err
 	}
 	d.writePageTree(w, pagesID)
-	w.object(catalogID, d.catalog(w, catalogID, pagesID))
+	w.objectWith(catalogID, func(o *objBuf) string { return d.catalog(o, pagesID) })
 
 	infoID := w.alloc()
-	w.object(infoID, d.infoDict(w, infoID))
+	w.objectWith(infoID, d.infoDict)
 
 	w.finish(catalogID, infoID)
 	w.fail(w.w.Flush())
@@ -284,21 +293,23 @@ func (d *Document) writePageTree(w *pdfWriter, pagesID int) {
 }
 
 // catalog writes the objects the catalog refers to (outlines, structure
-// tree, metadata) and returns the catalog dictionary, object catalogID.
-func (d *Document) catalog(w *pdfWriter, catalogID, pagesID int) string {
+// tree, metadata) and returns the catalog dictionary, built through o.
+func (d *Document) catalog(o *objBuf, pagesID int) string {
+	w := o.w
 	catalog := "<< /Type /Catalog /Pages " + ref(pagesID)
 	if len(d.outlines) > 0 {
 		catalog += " /Outlines " + ref(d.writeOutlines(w)) + " /PageMode /UseOutlines"
 	}
 	if len(d.fields) > 0 {
-		catalog += d.acroForm(w, catalogID)
+		catalog += d.acroForm(o)
 	}
-	catalog += d.writeMetadata(w, catalogID)
+	catalog += d.writeMetadata(o)
+	catalog += w.catalogExtensions()
 	return catalog + " >>"
 }
 
 // acroForm returns the /AcroForm catalog entry, preceded by a space.
-func (d *Document) acroForm(w *pdfWriter, catalogID int) string {
+func (d *Document) acroForm(o *objBuf) string {
 	var fields strings.Builder
 	for _, f := range d.fields {
 		fields.WriteString(ref(f.id))
@@ -306,15 +317,15 @@ func (d *Document) acroForm(w *pdfWriter, catalogID int) string {
 	}
 	helv := d.fonts.get(font.Standard("Helvetica"))
 	return fmt.Sprintf(" /AcroForm << /Fields [%s] /NeedAppearances true /DR << /Font << /Helv %s >> >> /DA %s >>",
-		strings.TrimSpace(fields.String()), ref(helv.id), w.str(catalogID, []byte("/Helv 0 Tf 0 g")))
+		strings.TrimSpace(fields.String()), ref(helv.id), o.str([]byte("/Helv 0 Tf 0 g")))
 }
 
-func (d *Document) infoDict(w *pdfWriter, id int) string {
+func (d *Document) infoDict(o *objBuf) string {
 	var b strings.Builder
 	b.WriteString("<<")
 	add := func(key, val string) {
 		if val != "" {
-			b.WriteString(" /" + key + " " + w.text(id, val))
+			b.WriteString(" /" + key + " " + o.text(val))
 		}
 	}
 	add("Title", metaText(d.Info.Title))
@@ -324,10 +335,10 @@ func (d *Document) infoDict(w *pdfWriter, id int) string {
 	add("Creator", metaText(d.Info.Creator))
 	add("Producer", metaText(d.Info.Producer))
 	if !d.Info.Created.IsZero() {
-		b.WriteString(" /CreationDate " + w.str(id, []byte(pdfDate(d.Info.Created))))
+		b.WriteString(" /CreationDate " + o.str([]byte(pdfDate(d.Info.Created))))
 	}
 	if m := d.modified(); !m.IsZero() {
-		b.WriteString(" /ModDate " + w.str(id, []byte(pdfDate(m))))
+		b.WriteString(" /ModDate " + o.str([]byte(pdfDate(m))))
 	}
 	b.WriteString(" >>")
 	return b.String()

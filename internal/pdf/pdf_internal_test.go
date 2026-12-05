@@ -1243,12 +1243,6 @@ func abs(v int) int {
 // checks the page count, metadata, outline and extracted text, which
 // exercises the ToUnicode maps with an independent implementation.
 func TestPDFKit(t *testing.T) {
-	osascript, err := exec.LookPath("osascript")
-	if err != nil {
-		t.Skip("osascript not available")
-	}
-	path := filepath.Join(t.TempDir(), "showcase.pdf")
-	require.NoError(t, os.WriteFile(path, render(t, showcase(t, true)), 0o644))
 	const script = `ObjC.import('PDFKit');
 function run(argv) {
   var doc = $.PDFDocument.alloc.initWithURL($.NSURL.fileURLWithPath(argv[0]));
@@ -1270,12 +1264,7 @@ function run(argv) {
   if (!doc.outlineRoot.isNil()) walk(doc.outlineRoot, 0);
   return out;
 }`
-	raw, err := exec.CommandContext(t.Context(), osascript, "-l", "JavaScript", "-e", script, path).CombinedOutput()
-	out := string(raw)
-	if err != nil || !strings.HasPrefix(out, "pages=") {
-		require.NotContains(t, out, "FAILED TO OPEN", "PDFKit could not open the document")
-		t.Skipf("PDFKit scripting unavailable: %v\n%s", err, out)
-	}
+	out := runPDFKit(t, script, render(t, showcase(t, true)))
 	wants := []string{
 		"pages=3\n", "title=Showcase\n", "author=Zoë — tester\n", "annots=7\n", "annots=0\n", "annots=1\n",
 		"Standard Helvetica: quotes “x” – café £5 (parens) \\ • 100€",

@@ -110,10 +110,6 @@ func TestCFFPoppler(t *testing.T) {
 // extracts the text. With HTML2PDF_CFF_OUT set, the PDF is also written
 // there for visual inspection (e.g. qlmanage -t -s 1000).
 func TestCFFPDFKit(t *testing.T) {
-	osascript, err := exec.LookPath("osascript")
-	if err != nil {
-		t.Skip("osascript not available")
-	}
 	d := New()
 	pg := d.AddPage(595, 842)
 	y := 60.0
@@ -145,23 +141,17 @@ func TestCFFPDFKit(t *testing.T) {
 	}
 	pdfBytes := render(t, d)
 	parsePDF(t, pdfBytes)
-	path := filepath.Join(t.TempDir(), "cff.pdf")
 	if out := os.Getenv("HTML2PDF_CFF_OUT"); out != "" {
-		path = out
+		require.NoError(t, os.WriteFile(out, pdfBytes, 0o644))
 	}
-	require.NoError(t, os.WriteFile(path, pdfBytes, 0o644))
 	const script = `ObjC.import('PDFKit');
 function run(argv) {
   var doc = $.PDFDocument.alloc.initWithURL($.NSURL.fileURLWithPath(argv[0]));
   if (doc.isNil()) return "FAILED TO OPEN";
   return "pages=" + doc.pageCount + "\n" + ObjC.unwrap(doc.pageAtIndex(0).string);
 }`
-	raw, err := exec.CommandContext(t.Context(), osascript, "-l", "JavaScript", "-e", script, path).CombinedOutput()
-	out := string(raw)
-	if err != nil || !strings.HasPrefix(out, "pages=") {
-		require.NotContains(t, out, "FAILED TO OPEN", "PDFKit could not open the document")
-		t.Skipf("PDFKit scripting unavailable: %v\n%s", err, out)
-	}
+	out := runPDFKit(t, script, pdfBytes)
+	require.True(t, strings.HasPrefix(out, "pages="), "PDFKit output: %s", out)
 	for _, want := range wants {
 		assert.Contains(t, out, want, "PDFKit text")
 	}

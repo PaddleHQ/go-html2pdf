@@ -259,10 +259,12 @@ func (f *fontRes) write(w *pdfWriter) error {
 		baseFont, flags, nums(bb[0], bb[1], bb[2], bb[3]), num(face.ItalicAngle()),
 		num(face.Ascent()), num(-face.Descent()), num(face.CapHeight()), num(face.StemV()), fontFile, ref(fileID)))
 
-	w.object(cidID, fmt.Sprintf("<< /Type /Font /Subtype %s /BaseFont %s"+
-		" /CIDSystemInfo << /Registry %s /Ordering %s /Supplement 0 >> /FontDescriptor %s /DW 1000 /W [%s]%s >>",
-		subtype, baseFont, w.str(cidID, []byte("Adobe")), w.str(cidID, []byte("Identity")), ref(descID),
-		glyphWidths(face, gids), cidToGID))
+	w.objectWith(cidID, func(o *objBuf) string {
+		return fmt.Sprintf("<< /Type /Font /Subtype %s /BaseFont %s"+
+			" /CIDSystemInfo << /Registry %s /Ordering %s /Supplement 0 >> /FontDescriptor %s /DW 1000 /W [%s]%s >>",
+			subtype, baseFont, o.str([]byte("Adobe")), o.str([]byte("Identity")), ref(descID),
+			glyphWidths(face, gids), cidToGID)
+	})
 
 	w.stream(uniID, "", f.toUnicode(gids), true)
 	w.object(f.id, fmt.Sprintf("<< /Type /Font /Subtype /Type0 /BaseFont %s /Encoding /Identity-H /DescendantFonts [%s] /ToUnicode %s >>",
