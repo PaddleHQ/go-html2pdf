@@ -487,7 +487,7 @@ func (t *tableLayout) row(ri int, r *tRow, cur float64) float64 {
 	}
 	s := c.snap()
 	h := t.placeRow(ri, cur)
-	if c.straddles(cur, h) && ri > 0 {
+	if c.straddles(cur, h) {
 		c.restore(s)
 		cur = t.newPage(r, cur)
 		h = t.placeRow(ri, cur)

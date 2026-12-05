@@ -589,3 +589,13 @@ func TestCellHeightIsTheBorderBoxInQuirksMode(t *testing.T) {
 	require.Len(t, rd, 1)
 	assert.InDelta(t, 44, rd[0].H, 0.01, "standards")
 }
+
+// QtWebKit moves a table row that would straddle a page to the next page,
+// the first row too, when it fits on one.
+func TestFirstTableRowMovesToTheNextPage(t *testing.T) {
+	r := run(t, reset+`<div style="height:80px"></div><table style="border-spacing:0"><tr><td style="padding:0">
+		<div style="height:40px;background:red"></div></td></tr></table>`, 400, 100)
+	rd := rects(r, red)
+	require.Len(t, rd, 1)
+	assert.InDelta(t, 100, rd[0].Y, 0.01, "the row starts the next page")
+}
