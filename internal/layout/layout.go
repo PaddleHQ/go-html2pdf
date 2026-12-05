@@ -73,6 +73,9 @@ type ctx struct {
 	// bodyColor is the body's color once its style is computed: QtWebKit's
 	// -webkit-text, the document text color.
 	bodyColor *Color
+	// mmSlack is how much wider the exact widths of the text measured on
+	// the current line of an intrinsic width are (see endMinMaxLine).
+	mmSlack float64
 	// baseline of the last line box laid out (for inline-block alignment)
 	lastBaseline float64
 
