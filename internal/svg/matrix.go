@@ -9,8 +9,11 @@ import (
 )
 
 // finite reports whether every entry of m is a finite number.
-func finite(m pdf.Matrix) bool {
-	for _, v := range m {
+func finite(m pdf.Matrix) bool { return allFinite(m[:]...) }
+
+// allFinite reports whether every value is a finite number.
+func allFinite(vals ...float64) bool {
+	for _, v := range vals {
 		if math.IsNaN(v) || math.IsInf(v, 0) {
 			return false
 		}
