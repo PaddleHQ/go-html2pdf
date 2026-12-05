@@ -293,6 +293,14 @@ func TestQuirksMode(t *testing.T) {
 		{`<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">`, false},
 		{`<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 3.2 Final//EN">`, true},
 		{`<!DOCTYPE html SYSTEM 'about:legacy-compat'>`, false},
+		{`<!DOCTYPE html foo>`, true},
+		{`<![CDATA[x]]><!DOCTYPE html>`, false},
+		{`<!DOCTYPE html PUBLIC >`, true},
+		{`<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01//EN`, true},
+		{`<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01//EN" junk>`, true},
+		{`<!DOCTYPE html SYSTEM>`, true},
+		{`<!DOCTYPE html SYSTEM "about:legacy-compat" junk>`, false},
+		{`<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01//EN" "http://www.w3.org/TR/html4/strict.dtd>`, true},
 	}
 	for _, tt := range tests {
 		assert.Equal(t, tt.quirks, Parse(tt.src).Quirks(), "%s", tt.src)

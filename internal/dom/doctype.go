@@ -42,8 +42,10 @@ func doctypeQuirks(d string) bool {
 	if name != "html" {
 		return true
 	}
-	pub, sys, hasSys := doctypeIDs(rest)
+	pub, sys, hasSys, ok := doctypeIDs(rest)
 	switch {
+	case !ok:
+		return true
 	case pub == "-//w3o//dtd w3 html strict 3.0//en//", pub == "-/w3c/dtd html 4.0 transitional/en", pub == "html",
 		sys == "http://www.ibm.com/data/dtd/v11/ibmxhtml1-transitional.dtd":
 		return true
@@ -60,24 +62,35 @@ func doctypeQuirks(d string) bool {
 }
 
 // doctypeIDs returns the public and system identifiers after a doctype's
-// name.
-func doctypeIDs(s string) (pub, sys string, hasSys bool) {
+// name; ok is false where the HTML tokenizer forces quirks mode: junk after
+// the name or the public identifier, or an identifier missing or cut off.
+func doctypeIDs(s string) (pub, sys string, hasSys, ok bool) {
 	s = trimSpace(s)
 	switch {
+	case s == "":
+		return "", "", false, true
 	case strings.HasPrefix(s, "public"):
-		var ok bool
-		if pub, s, ok = quotedID(s[len("public"):]); ok {
-			sys, _, hasSys = quotedID(s)
+		if pub, s, ok = quotedID(s[len("public"):]); !ok {
+			return "", "", false, false
 		}
+		if s = trimSpace(s); s == "" {
+			return pub, "", false, true
+		}
+		if s[0] != '"' && s[0] != '\'' {
+			return "", "", false, false
+		}
+		sys, _, ok = quotedID(s)
+		return pub, sys, true, ok
 	case strings.HasPrefix(s, "system"):
-		sys, _, hasSys = quotedID(s[len("system"):])
+		sys, _, ok = quotedID(s[len("system"):])
+		return "", sys, true, ok
 	}
-	return pub, sys, hasSys
+	return "", "", false, false
 }
 
 // quotedID reads the quoted identifier at the start of s, after white
-// space, returning it and the rest of s. An unterminated one runs to the
-// end of s.
+// space, returning it and the rest of s; ok is false if there is none or
+// it is not terminated.
 func quotedID(s string) (id, rest string, ok bool) {
 	s = trimSpace(s)
 	if s == "" || s[0] != '"' && s[0] != '\'' {
@@ -85,7 +98,7 @@ func quotedID(s string) (id, rest string, ok bool) {
 	}
 	end := strings.IndexByte(s[1:], s[0])
 	if end < 0 {
-		return s[1:], "", true
+		return "", "", false
 	}
 	return s[1 : 1+end], s[2+end:], true
 }
