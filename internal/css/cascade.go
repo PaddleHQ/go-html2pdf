@@ -407,6 +407,9 @@ func (c *Cascade) Page(pseudos ...string) map[string]string {
 			continue
 		}
 		for _, d := range e.rule.Decls {
+			if d.Pending != "" {
+				continue // var() has no element to resolve against in @page
+			}
 			r := [2]int{precedence(e.origin, d.Important), spec}
 			if old, ok := rank[d.Name]; !ok || cmp.Or(cmp.Compare(r[0], old[0]), cmp.Compare(r[1], old[1])) >= 0 {
 				out[d.Name], rank[d.Name] = d.Value, r
