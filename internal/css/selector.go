@@ -334,6 +334,9 @@ func (p *selParser) attr() (a attrSel, ok bool) {
 	s := p.s
 	p.i++ // '['
 	p.skipSpace()
+	if !p.identStart() {
+		return a, false // "[2]" or "[-]"
+	}
 	a.name = ascii.ToLower(p.name())
 	if a.name == "" {
 		return a, false
