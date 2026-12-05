@@ -210,15 +210,17 @@ func (c *ctx) faceFor(sel *font.Selection, r rune) *font.Face {
 // including half-leading, and the resulting line height.
 func (c *ctx) metrics(st *Style) (asc, desc, lh float64) {
 	f := c.face(st)
-	a := f.Ascent() * st.FontSize / 1000
-	d := f.Descent() * st.FontSize / 1000
+	// QtWebKit takes Qt's FreeType metrics, which round ascent and descent
+	// up to whole pixels.
+	a := pixelCeil(f.Ascent() * st.FontSize / 1000)
+	d := pixelCeil(f.Descent() * st.FontSize / 1000)
 	switch st.LH.Kind {
 	case lhNumber:
 		lh = st.LH.V * st.FontSize
 	case lhPx:
 		lh = st.LH.V
 	case lhNormal:
-		lh = a + d + f.LineGap()*st.FontSize/1000
+		lh = a + d + pixelRound(f.LineGap()*st.FontSize/1000)
 	}
 	half := (lh - a - d) / 2
 	return a + half, d + half, lh
