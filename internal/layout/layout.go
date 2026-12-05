@@ -57,7 +57,8 @@ type Result struct {
 	Err error
 	// Tags is the logical structure, in document order, with Config.Tagged.
 	Tags []Tag
-	// Prior is set by a paginated layout, for Config.Prior.
+	// Prior is set by a paginated layout without Config.Prior, for
+	// Config.Prior.
 	Prior *Prior
 }
 
@@ -160,7 +161,7 @@ func Layout(doc *dom.Node, cfg Config) *Result {
 		c.cfg.InlineSVG = onceSVG(cfg.InlineSVG)
 		c.cfg.ImageSize, screenCfg.ImageSize = shareImageSize(cfg.ImageSize)
 		screenCfg.InlineSVG = c.cfg.InlineSVG
-		c.prior, c.priorOut = cfg.Prior, newPrior()
+		c.prior, c.priorOut = cfg.Prior, newPriorFor(cfg.Prior)
 	}
 	res := &Result{}
 	root := c.buildRoot(doc)

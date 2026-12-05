@@ -1220,6 +1220,7 @@ func (r *run) layoutObject(st *objState) error {
 			return st.res.Err
 		}
 	}
+	st.res.Prior = nil // only a smart-shrink relayout uses it
 	return r.slice(st)
 }
 
