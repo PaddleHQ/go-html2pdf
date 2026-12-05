@@ -107,6 +107,9 @@ func Item(it layout.Item) string {
 	num(&b, "w", it.W)
 	num(&b, "h", it.H)
 	writeKind(&b, &it)
+	if it.Deco != nil {
+		writeDeco(&b, it.Deco)
+	}
 	return b.String()
 }
 
@@ -160,6 +163,28 @@ func writeText(b *strings.Builder, it *layout.Item) {
 	b.WriteString(" " + strconv.Quote(it.Text))
 }
 
+// writeDeco appends the borders, radii, alpha and background image of d.
+func writeDeco(b *strings.Builder, d *layout.Deco) {
+	var parts []string
+	for i, side := range [4]string{"t", "r", "b", "l"} {
+		if d.BW[i] > 0 {
+			parts = append(parts, fmt.Sprintf("%s:%s %s %s", side, Num(d.BW[i]), d.BS[i], Hex(d.BC[i])))
+		}
+	}
+	if len(parts) > 0 {
+		b.WriteString(" border[" + strings.Join(parts, " ") + "]")
+	}
+	if d.Radius != [4][2]float64{} {
+		fmt.Fprintf(b, " radius[%s %s %s %s]", corner(d.Radius[0]), corner(d.Radius[1]), corner(d.Radius[2]), corner(d.Radius[3]))
+	}
+	if d.Alpha != 0 && d.Alpha != 1 {
+		b.WriteString(" alpha=" + Num(d.Alpha))
+	}
+	if d.Img != "" {
+		fmt.Fprintf(b, " bgimage=%q repeat=%s pos=%q size=%q", short(d.Img), d.Repeat, d.Pos, d.Size)
+	}
+}
+
 func short(u string) string {
 	if len(u) > 40 {
 		return u[:32] + "...(" + strconv.Itoa(len(u)) + " bytes)"
@@ -199,4 +224,13 @@ func Dump(header string, pages []Page) string {
 		}
 	}
 	return b.String()
+}
+
+// corner formats a corner's radii as one number when they are equal, so
+// circular corners keep their shorter form.
+func corner(r [2]float64) string {
+	if r[0] == r[1] {
+		return Num(r[0])
+	}
+	return Num(r[0]) + "/" + Num(r[1])
 }
