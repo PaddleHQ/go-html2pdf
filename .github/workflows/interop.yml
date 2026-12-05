@@ -1,0 +1,61 @@
+name: Interop tests
+
+on:
+  merge_group:
+  pull_request:
+    paths:
+      - internal/pdf/**
+      - .github/workflows/interop.yml
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  qpdf:
+    name: Check encrypted PDF output with qpdf
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@ccd8616d44fd3846e67624a50d5aad6d37bf2d25 # v2.22.1
+        with:
+          egress-policy: block
+          # Go and its modules as in test.yml, plus the Ubuntu and Microsoft apt
+          # repositories the runner image lists, for installing qpdf.
+          allowed-endpoints: >
+            api.github.com:443
+            archive.ubuntu.com:80
+            azure.archive.ubuntu.com:80
+            dl.google.com:443
+            esm.ubuntu.com:443
+            github.com:443
+            go.dev:443
+            packages.microsoft.com:443
+            ppa.launchpadcontent.net:443
+            proxy.golang.org:443
+            release-assets.githubusercontent.com:443
+            security.ubuntu.com:80
+            storage.googleapis.com:443
+            sum.golang.org:443
+
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: ./.github/actions/setup-go
+
+      - name: Install qpdf
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends qpdf
+
+      - name: Run interop tests
+        env:
+          HTML2PDF_REQUIRE_INTEROP: "1"
+        run: go test -run Interop ./internal/pdf/

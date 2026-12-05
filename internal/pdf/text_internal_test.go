@@ -43,30 +43,20 @@ func TestShapedArabicExtraction(t *testing.T) {
 	}
 	d := New()
 	d.AddPage(300, 100).DrawText(f, 24, 20, 50, string(visual), 0, 0)
-	path := filepath.Join(t.TempDir(), "arabic.pdf")
-	require.NoError(t, os.WriteFile(path, render(t, d), 0o644))
-	ran := false
+	data := render(t, d)
 	if pdftotext, err := exec.LookPath("pdftotext"); err == nil {
+		path := filepath.Join(t.TempDir(), "arabic.pdf")
+		require.NoError(t, os.WriteFile(path, data, 0o644))
 		out, err := exec.CommandContext(t.Context(), pdftotext, path, "-").Output()
 		require.NoError(t, err)
 		assert.Equal(t, text, extracted(out), "pdftotext")
-		ran = true
 	}
-	if osascript, err := exec.LookPath("osascript"); err == nil {
-		const script = `ObjC.import('PDFKit');
+	const script = `ObjC.import('PDFKit');
 function run(argv) {
   var doc = $.PDFDocument.alloc.initWithURL($.NSURL.fileURLWithPath(argv[0]));
   return doc.isNil() ? "FAILED TO OPEN" : ObjC.unwrap(doc.pageAtIndex(0).string);
 }`
-		out, err := exec.CommandContext(t.Context(), osascript, "-l", "JavaScript", "-e", script, path).Output()
-		if err == nil {
-			assert.Equal(t, text, extracted(out), "PDFKit")
-			ran = true
-		}
-	}
-	if !ran {
-		t.Skip("neither pdftotext nor PDFKit available")
-	}
+	assert.Equal(t, text, extracted([]byte(runPDFKit(t, script, data))), "PDFKit")
 }
 
 // extracted normalizes extracted text for comparison, dropping the
