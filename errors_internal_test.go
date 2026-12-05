@@ -11,6 +11,15 @@ import (
 // The error values below wrap unexported sentinels; their text is what
 // callers see and must stay as it is.
 func TestErrorText(t *testing.T) {
+	bytesErr := func(d *Document) error {
+		_, err := d.Bytes()
+		return err
+	}
+	docWith := func(opts ...Option) *Document {
+		d := New(opts...)
+		d.AddHTML("<p>x</p>")
+		return d
+	}
 	errOf := func(_ any, err error) error { return err }
 	errOf3 := func(_, _ any, err error) error { return err }
 	for _, c := range []struct {
@@ -21,10 +30,12 @@ func TestErrorText(t *testing.T) {
 	}{
 		{"length", errOf(parseUnitReal(" -1 ")), errInvalidLength, `invalid length "-1"`},
 		{"unit", errOf(parseUnitReal("3furlong")), errUnknownUnit, `unknown unit in "3furlong"`},
+		{"no objects", bytesErr(New()), errNoObjects, "html2pdf: document has no objects"},
 		{
 			"page size", errOf3(pageGeometry(&globalOptions{PageSize: "A11"})), errUnknownPageSize,
 			`html2pdf: invalid option PageSize: unknown page size "A11"`,
 		},
+		{"margins", bytesErr(docWith(Margins("150mm", "0", "150mm", "0"))), errNoContentArea, "html2pdf: invalid option: margins leave no room for content"},
 		{
 			"orientation", errOf3(pageGeometry(&globalOptions{Orientation: "sideways"})), errUnknownOrientation,
 			`html2pdf: invalid option Orientation: unknown orientation "sideways"`,
@@ -44,7 +55,7 @@ func TestErrorText(t *testing.T) {
 	} {
 		assert.EqualError(t, c.err, c.text, c.name)
 		assert.ErrorIs(t, c.err, c.sentinel, c.name)
-		if c.name != "length" && c.name != "unit" {
+		if strings.Contains(c.text, "invalid option") {
 			assert.ErrorIs(t, c.err, ErrInvalidOption, c.name)
 		}
 	}
@@ -57,12 +68,14 @@ func TestInvalidOptionsAreReportedEagerly(t *testing.T) {
 		Margins("", "1in", "0", "2"), DPI(0), DPI(300))
 	assert.NoError(t, d.Err())
 
-	d = New(MarginTop("x"), Margins("1", "2", "3", "4furlong"), DPI(-1))
+	d = New(MarginTop("x"), Margins("1", "2", "3", "4furlong"), DPI(-1), Copies(-1), ImageDPI(-5), ImageQuality(101))
 	err := d.Err()
 	for _, want := range []error{ErrInvalidOption, errInvalidLength, errUnknownUnit, errOutOfRange} {
 		assert.ErrorIs(t, err, want)
 	}
-	assert.ErrorContains(t, err, "MarginLeft")
+	for _, name := range []string{"MarginLeft", "Copies", "ImageDPI", "ImageQuality"} {
+		assert.ErrorContains(t, err, name)
+	}
 	d.AddHTML("<p>x</p>")
 	_, rerr := d.render(t.Context())
 	assert.Equal(t, err, rerr, "the conversion fails with Err before any work")

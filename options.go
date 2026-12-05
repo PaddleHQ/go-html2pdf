@@ -47,17 +47,29 @@ func (f PageOption) applyDocument(d *Document) {
 }
 
 type globalOptions struct {
-	DPI          int
-	MarginBottom string
-	MarginLeft   string
-	MarginRight  string
-	MarginTop    string
-	Orientation  string
-	PageHeight   string
-	PageSize     string
-	PageWidth    string
+	NoCollate        bool
+	Copies           int
+	DPI              int
+	Grayscale        bool
+	ImageDPI         int
+	ImageQuality     int
+	LowQuality       bool
+	MarginBottom     string
+	MarginLeft       string
+	MarginRight      string
+	MarginTop        string
+	Orientation      string
+	PageHeight       string
+	PageSize         string
+	PageWidth        string
+	NoPDFCompression bool
 
 	Logger *slog.Logger
+
+	// PanicHook is a test seam: when set it runs at the start of every
+	// conversion, before each page is painted and after each write of the
+	// PDF, to inject panics.
+	PanicHook func(stage string)
 
 	Err error // the invalid options given, joined
 }
@@ -72,7 +84,10 @@ type pageOptions struct {
 	CustomHeaders           []nameValue
 	CustomHeaderPropagation bool
 	Encoding                string
+	DisableExternalLinks    bool
+	EnableForms             bool
 	NoImages                bool
+	DisableInternalLinks    bool
 	KeepRelativeLinks       bool
 	LoadErrorHandling       ErrorHandling
 	LoadMediaErrorHandling  ErrorHandling
@@ -148,6 +163,16 @@ func Logger(l *slog.Logger) GlobalOption {
 	return func(g *globalOptions) { g.Logger = l }
 }
 
+// NoCollate (--no-collate) does not collate when printing multiple copies.
+func NoCollate(v bool) GlobalOption { return func(g *globalOptions) { g.NoCollate = v } }
+
+// Copies (--copies) sets the number of copies (default 1). Zero restores the
+// default.
+func Copies(n int) GlobalOption {
+	err := checkNotNegative(float64(n))
+	return func(g *globalOptions) { g.Copies = n; g.fail("Copies", err) }
+}
+
 // DPI (--dpi) sets the layout resolution (default 96). As in wkhtmltopdf it
 // does not change the size of the output: CSS pixels are mapped to the page
 // as described for DisableSmartShrinking. Zero restores the default.
@@ -167,6 +192,29 @@ func checkMargin(s string) error {
 	}
 	return checkNotNegative(v) // a negative margin puts content off the page, and @page refuses it too
 }
+
+// Grayscale (--grayscale) generates a grayscale PDF.
+func Grayscale(v bool) GlobalOption { return func(g *globalOptions) { g.Grayscale = v } }
+
+// ImageDPI (--image-dpi) scales embedded images down to this resolution
+// (default 600). Zero restores the default.
+func ImageDPI(dpi int) GlobalOption {
+	err := checkNotNegative(float64(dpi))
+	return func(g *globalOptions) { g.ImageDPI = dpi; g.fail("ImageDPI", err) }
+}
+
+// ImageQuality (--image-quality) sets the JPEG quality, 1 to 100, of
+// recompressed images (default 94). Zero restores the default.
+func ImageQuality(q int) GlobalOption {
+	err := checkNotNegative(float64(q))
+	if q > 100 {
+		err = fmt.Errorf("%w: %d (at most 100)", errOutOfRange, q)
+	}
+	return func(g *globalOptions) { g.ImageQuality = q; g.fail("ImageQuality", err) }
+}
+
+// LowQuality (--lowquality) generates a smaller, lower quality PDF.
+func LowQuality(v bool) GlobalOption { return func(g *globalOptions) { g.LowQuality = v } }
 
 // MarginTop (--margin-top) is a unitreal length such as "10mm" (default 10mm).
 // A negative margin is an invalid option, for every side.
@@ -232,6 +280,9 @@ func PageHeight(s string) GlobalOption {
 	return func(g *globalOptions) { g.PageHeight = s; g.fail("PageHeight", err) }
 }
 
+// NoPDFCompression (--no-pdf-compression) does not compress PDF objects.
+func NoPDFCompression(v bool) GlobalOption { return func(g *globalOptions) { g.NoPDFCompression = v } }
+
 // ---------------------------------------------------------------------------
 // Page options
 
@@ -275,6 +326,20 @@ func Encoding(enc string) PageOption {
 	err := checkEncoding(enc)
 	return func(p *pageOptions) { p.Encoding = enc; p.fail("Encoding", err) }
 }
+
+// DisableExternalLinks (--disable-external-links) does not make links to
+// remote pages.
+func DisableExternalLinks(v bool) PageOption {
+	return func(p *pageOptions) { p.DisableExternalLinks = v }
+}
+
+// DisableInternalLinks (--disable-internal-links) does not make local links.
+func DisableInternalLinks(v bool) PageOption {
+	return func(p *pageOptions) { p.DisableInternalLinks = v }
+}
+
+// EnableForms (--enable-forms) turns HTML form fields into PDF form fields.
+func EnableForms(v bool) PageOption { return func(p *pageOptions) { p.EnableForms = v } }
 
 // NoImages (--no-images) does not load or print images.
 func NoImages(v bool) PageOption { return func(p *pageOptions) { p.NoImages = v } }
