@@ -18,8 +18,14 @@ type Config struct {
 	Cascade        *css.Cascade
 	ResolveURL     func(string) string
 	ImageSize      func(url string) (w, h int, ok bool)
-	MinFontSize    float64
-	NoBackground   bool
+	// InlineSVG registers an inline <svg> element and returns the key its
+	// image item will carry as URL, with its intrinsic size. inherited holds
+	// the parent's computed values and custom properties, and rootFontSize
+	// the root element's font size that rem refers to (see svg.Options).
+	InlineSVG    func(n *dom.Node, inherited map[string]string, rootFontSize float64) (key string, w, h float64, ok bool)
+	MinFontSize  float64
+	NoImages     bool
+	NoBackground bool
 	// MissingGlyph, if set, is called when no available font has a glyph
 	// for r (once per rune and style in a layout).
 	MissingGlyph func(r rune)
@@ -364,12 +370,21 @@ func (c *ctx) hExtra(b *Box, cw float64) float64 {
 	return st.Padding[left].px(cw) + st.Padding[right].px(cw) + st.BorderW[left] + st.BorderW[right]
 }
 
+func (c *ctx) vExtra(b *Box, cw float64) float64 {
+	st := b.St
+	return st.Padding[top].px(cw) + st.Padding[bottom].px(cw) + st.BorderW[top] + st.BorderW[bottom]
+}
+
 // usedWidth is the content width of a box that does not simply fill its
 // containing block (floats, inline-blocks, absolutely positioned boxes):
 // its own width if definite, otherwise shrink-to-fit. stretch >= 0 replaces
 // the shrink-to-fit result.
 func (c *ctx) usedWidth(b *Box, cw, stretch float64) float64 {
 	st := b.St
+	if b.Kind == KImage || b.Kind == KCheck {
+		w, _ := c.replacedSize(b, cw)
+		return w
+	}
 	hx := c.hExtra(b, cw)
 	var w float64
 	switch {
@@ -404,6 +419,72 @@ func clampWidth(st *Style, cw, hx, w float64) float64 {
 		w = max(w, m)
 	}
 	return w
+}
+
+func (c *ctx) replacedSize(b *Box, cw float64) (w, h float64) {
+	st := b.St
+	r := replacedBox{st: st, cw: cw, ratio: b.IH / b.IW, ws: st.W.set(), hs: st.H.U == UPx}
+	if st.BorderBox {
+		r.extraW, r.extraH = c.hExtra(b, cw), c.vExtra(b, cw)
+	}
+	w, h = r.specified(b.IW, b.IH)
+	w, h = r.limit(w, h)
+	return max(w, 0), max(h, 0)
+}
+
+// replacedBox holds what the size of a replaced box depends on.
+type replacedBox struct {
+	st             *Style
+	cw             float64
+	extraW, extraH float64 // padding and border, with box-sizing: border-box
+	ratio          float64 // intrinsic height / width
+	ws, hs         bool    // width set, height set in px
+}
+
+// specified returns the size from the width and height properties and the
+// intrinsic size iw x ih.
+func (r *replacedBox) specified(iw, ih float64) (w, h float64) {
+	st, cw := r.st, r.cw
+	switch {
+	case r.ws && r.hs:
+		w, h = st.W.px(cw)-r.extraW, st.H.V-r.extraH
+	case r.ws:
+		w = st.W.px(cw) - r.extraW
+		h = w * r.ratio
+	case r.hs:
+		h = st.H.V - r.extraH
+		w = h / r.ratio
+	default:
+		w, h = iw, ih
+	}
+	return w, h
+}
+
+// limit applies max-width, min-width and max-height to the size w x h,
+// keeping the aspect ratio of a dimension that is not set.
+func (r *replacedBox) limit(w, h float64) (lw, lh float64) {
+	st, cw := r.st, r.cw
+	if st.MaxW.set() {
+		if m := st.MaxW.px(cw) - r.extraW; w > m {
+			w = m
+			if !r.hs {
+				h = w * r.ratio
+			}
+		}
+	}
+	if m := st.MinW.px(cw) - r.extraW; w < m {
+		w = m
+		if !r.hs {
+			h = w * r.ratio
+		}
+	}
+	if st.MaxH.U == UPx && h > st.MaxH.V-r.extraH {
+		h = st.MaxH.V - r.extraH
+		if !r.ws {
+			w = h / r.ratio
+		}
+	}
+	return w, h
 }
 
 func collapse(a, b float64) float64 {
@@ -549,7 +630,7 @@ type blockLayout struct {
 	hx             float64 // horizontal padding and border
 	replaced, cell bool
 
-	w                  float64 // content width
+	w, rh              float64 // content width; replaced content height
 	x                  float64 // left edge of the border box
 	start              int     // index of the box's first item
 	contentX, contentY float64 // top left of the content box
@@ -575,6 +656,12 @@ func (l *blockLayout) edges() {
 // width resolves the content width.
 func (l *blockLayout) width() {
 	l.specifiedWidth()
+	if l.replaced && l.fw >= 0 {
+		var rw float64
+		if rw, l.rh = l.c.replacedSize(l.b, l.cw); rw > 0 && l.st.H.auto() {
+			l.rh *= l.fw / rw // keep the aspect ratio when a flex container resizes it
+		}
+	}
 	if !l.replaced && l.fw < 0 {
 		l.w = clampWidth(l.st, l.cw, l.hx, l.w)
 	}
@@ -583,10 +670,12 @@ func (l *blockLayout) width() {
 
 // specifiedWidth sets the content width before min and max widths apply.
 func (l *blockLayout) specifiedWidth() {
-	st, cw := l.st, l.cw
+	c, b, st, cw := l.c, l.b, l.st, l.cw
 	switch {
 	case l.fw >= 0:
 		l.w = l.fw
+	case l.replaced:
+		l.w, l.rh = c.replacedSize(b, cw)
 	case st.W.set():
 		l.w = st.W.px(cw)
 		if st.BorderBox {
@@ -667,12 +756,44 @@ func (l *blockLayout) open() {
 
 // content lays out the content and sets its height.
 func (l *blockLayout) content() {
-	c, b := l.c, l.b
+	c, b, st := l.c, l.b, l.st
 	switch {
+	case b.Kind == KImage:
+		l.ch = l.rh
+		c.items = append(c.items, Item{
+			Kind: IImage, X: l.contentX, Y: l.contentY, W: l.w, H: l.rh, URL: b.Src,
+			Color: Color{A: st.Alpha},
+		})
 	case b.InlineKids:
 		l.ch = c.layoutInline(b, l.contentX, l.contentY, l.w)
 	default:
 		l.ch = c.layoutKids(b, l.contentX, l.contentY, l.w)
+	}
+	if b.brokenAlt {
+		h := l.ch
+		if st.H.U == UPx {
+			h = st.H.V
+		}
+		c.items = append(c.items, outlineRects(l.contentX, l.contentY, l.w, h, st)...)
+	}
+}
+
+// brokenGray is the outline color of an image that failed to load:
+// QtWebKit's Color::lightGray.
+var brokenGray = Color{R: 0xc0 / 255.0, G: 0xc0 / 255.0, B: 0xc0 / 255.0, A: 1}
+
+// outlineRects returns the four 1px sides of a w x h outline at x, y.
+func outlineRects(x, y, w, h float64, st *Style) []Item {
+	if w <= 2 || h <= 2 || st.Visibility == visHidden {
+		return nil
+	}
+	col := brokenGray
+	col.A *= st.Alpha
+	return []Item{
+		{Kind: IRect, X: x, Y: y, W: w, H: 1, Color: col},
+		{Kind: IRect, X: x, Y: y + h - 1, W: w, H: 1, Color: col},
+		{Kind: IRect, X: x, Y: y + 1, W: 1, H: h - 2, Color: col},
+		{Kind: IRect, X: x + w - 1, Y: y + 1, W: 1, H: h - 2, Color: col},
 	}
 }
 
