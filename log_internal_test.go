@@ -194,3 +194,19 @@ func TestImageInTableWarnsOnce(t *testing.T) {
 		assert.Equal(t, want, n, doc)
 	}
 }
+
+// The screen layout of a table registers inline SVG too, but each element
+// is parsed, charged and warned about once.
+func TestInlineSVGInTableWarnsOnce(t *testing.T) {
+	var h recorder
+	d := New(Logger(slog.New(&h)))
+	d.AddHTML(`<table><tr><td><svg width="10" height="10"><image href="data:image/png;base64,!!!" width="5" height="5"/></svg></td></tr></table>`)
+	render(t, d)
+	n := 0
+	for _, rec := range h.records {
+		if rec.Message == "failed to load SVG image" {
+			n++
+		}
+	}
+	assert.Equal(t, 1, n, "warnings")
+}
