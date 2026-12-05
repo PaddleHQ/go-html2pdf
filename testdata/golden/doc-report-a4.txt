@@ -1,4 +1,4 @@
-# page 595.28pt x 841.89pt, margins top=28.35 right=28.35 bottom=28.35 left=28.35, 1 pages
+# page 595pt x 842pt, margins top=28.35 right=28.35 bottom=28.35 left=28.35, 1 pages
 # outline level=1 page=0 "Quarterly report"
 # outline level=2 page=0 "1. Summary"
 # outline level=2 page=0 "2. Financial results"
@@ -6,146 +6,146 @@
 # outline level=2 page=0 "3. Operations"
 # outline level=3 page=0 "Risks"
 # outline level=2 page=0 "4. Plans for next quarter"
-object 0 kind=0 scale=0.6 viewport=897.64px pageheight=1308.66px pages=1 first=0
+object 0 kind=0 scale=0.6 viewport=897.18px pageheight=1308.85px pages=1 first=0
 page 1 (object page 1)
-  rect x=0 y=0 w=897.64 h=51 border[b:3 solid #003366]
-  text x=0 y=0 w=213.16 h=42 base=30.7 size=28 color=#003366 font=Helvetica-Bold "Quarterly report"
-  text x=0 y=57 w=670.96 h=18 base=70.16 size=12 color=#222222 font=Helvetica "Prepared for the board. This report summarises performance, risks and plans for the quarter, with supporting tables and notes."
-  text x=0 y=99 w=102.04 h=27 base=118.74 size=18 color=#003366 font=Helvetica-Bold "1. Summary"
-  text x=0 y=134 w=897.64 h=18 base=147.16 size=12 color=#222222 font=Helvetica ws=0.48 "Revenue grew steadily throughout the quarter, driven by a strong performance in the core product line and the successful launch of two new offerings. Costs were held"
-  text x=0 y=152 w=713.66 h=18 base=165.16 size=12 color=#222222 font=Helvetica "below plan thanks to disciplined hiring and a renegotiation of the main supplier contract, which delivered savings earlier than expected."
-  text x=0 y=180 w=897.64 h=18 base=193.16 size=12 color=#222222 font=Helvetica ws=0.16 "Customer satisfaction remained high, with the net promoter score improving by four points. Churn fell to its lowest level in two years, and the pipeline for the next quarter"
-  text x=0 y=198 w=251.46 h=18 base=211.16 size=12 color=#222222 font=Helvetica "is the strongest we have recorded at this stage."
-  text x=24 y=226 w=218.78 h=18 base=239.16 size=12 color=#222222 font=Helvetica "Revenue up 12% on the previous quarter"
-  ellipse x=12.6 y=233.46 w=4.2 h=4.2 color=#222222 ring=false
-  text x=24 y=244 w=178.76 h=18 base=257.16 size=12 color=#222222 font=Helvetica "Operating costs 3% under budget"
-  ellipse x=12.6 y=251.46 w=4.2 h=4.2 color=#222222 ring=false
-  text x=24 y=262 w=244.12 h=18 base=275.16 size=12 color=#222222 font=Helvetica "Two product launches completed on schedule"
-  ellipse x=12.6 y=269.46 w=4.2 h=4.2 color=#222222 ring=false
-  text x=24 y=280 w=123.41 h=18 base=293.16 size=12 color=#222222 font=Helvetica "Headcount stable at 84"
-  ellipse x=12.6 y=287.46 w=4.2 h=4.2 color=#222222 ring=false
-  text x=0 y=322 w=162.07 h=27 base=341.74 size=18 color=#003366 font=Helvetica-Bold "2. Financial results"
-  rect x=0 y=357 w=402.11 h=28 color=#003366
-  text x=8 y=362 w=24.67 h=18 base=375.16 size=12 color=#ffffff font=Helvetica-Bold "Line"
-  rect x=402.11 y=357 w=149.99 h=28 color=#003366
-  text x=528.09 y=362 w=16.01 h=18 base=375.16 size=12 color=#ffffff font=Helvetica-Bold "Q1"
-  rect x=552.1 y=357 w=149.99 h=28 color=#003366
-  text x=678.08 y=362 w=16.01 h=18 base=375.16 size=12 color=#ffffff font=Helvetica-Bold "Q2"
-  rect x=702.09 y=357 w=195.55 h=28 color=#003366
-  text x=845.63 y=362 w=44 h=18 base=375.16 size=12 color=#ffffff font=Helvetica-Bold "Change"
-  rect x=0 y=385 w=402.11 h=29 border[b:1 solid #cccccc]
-  text x=8 y=390 w=48.02 h=18 base=403.16 size=12 color=#222222 font=Helvetica "Revenue"
-  rect x=402.11 y=385 w=149.99 h=29 border[b:1 solid #cccccc]
-  text x=514.08 y=390 w=30.02 h=18 base=403.16 size=12 color=#222222 font=Helvetica "1,200"
-  rect x=552.1 y=385 w=149.99 h=29 border[b:1 solid #cccccc]
-  text x=664.07 y=390 w=30.02 h=18 base=403.16 size=12 color=#222222 font=Helvetica "1,344"
-  rect x=702.09 y=385 w=195.55 h=29 border[b:1 solid #cccccc]
-  text x=858.62 y=390 w=31.02 h=18 base=403.16 size=12 color=#222222 font=Helvetica "+12%"
-  rect x=0 y=414 w=402.11 h=29 color=#f4f8fb border[b:1 solid #cccccc]
-  text x=8 y=419 w=69.36 h=18 base=432.16 size=12 color=#222222 font=Helvetica "Cost of sales"
-  rect x=402.11 y=414 w=149.99 h=29 color=#f4f8fb border[b:1 solid #cccccc]
-  text x=524.08 y=419 w=20.02 h=18 base=432.16 size=12 color=#222222 font=Helvetica "480"
-  rect x=552.1 y=414 w=149.99 h=29 color=#f4f8fb border[b:1 solid #cccccc]
-  text x=674.07 y=419 w=20.02 h=18 base=432.16 size=12 color=#222222 font=Helvetica "510"
-  rect x=702.09 y=414 w=195.55 h=29 color=#f4f8fb border[b:1 solid #cccccc]
-  text x=865.29 y=419 w=24.35 h=18 base=432.16 size=12 color=#222222 font=Helvetica "+6%"
-  rect x=0 y=443 w=402.11 h=29 border[b:1 solid #cccccc]
-  text x=8 y=448 w=62.02 h=18 base=461.16 size=12 color=#222222 font=Helvetica "Gross profit"
-  rect x=402.11 y=443 w=149.99 h=29 border[b:1 solid #cccccc]
-  text x=524.08 y=448 w=20.02 h=18 base=461.16 size=12 color=#222222 font=Helvetica "720"
-  rect x=552.1 y=443 w=149.99 h=29 border[b:1 solid #cccccc]
-  text x=674.07 y=448 w=20.02 h=18 base=461.16 size=12 color=#222222 font=Helvetica "834"
-  rect x=702.09 y=443 w=195.55 h=29 border[b:1 solid #cccccc]
-  text x=858.62 y=448 w=31.02 h=18 base=461.16 size=12 color=#222222 font=Helvetica "+16%"
-  rect x=0 y=472 w=402.11 h=29 color=#f4f8fb border[b:1 solid #cccccc]
-  text x=8 y=477 w=107.39 h=18 base=490.16 size=12 color=#222222 font=Helvetica "Operating expenses"
-  rect x=402.11 y=472 w=149.99 h=29 color=#f4f8fb border[b:1 solid #cccccc]
-  text x=524.08 y=477 w=20.02 h=18 base=490.16 size=12 color=#222222 font=Helvetica "390"
-  rect x=552.1 y=472 w=149.99 h=29 color=#f4f8fb border[b:1 solid #cccccc]
-  text x=674.07 y=477 w=20.02 h=18 base=490.16 size=12 color=#222222 font=Helvetica "378"
-  rect x=702.09 y=472 w=195.55 h=29 color=#f4f8fb border[b:1 solid #cccccc]
-  text x=868.3 y=477 w=21.34 h=18 base=490.16 size=12 color=#222222 font=Helvetica "-3%"
-  rect x=0 y=501 w=402.11 h=29 border[b:1 solid #cccccc]
-  text x=8 y=506 w=82.7 h=18 base=519.16 size=12 color=#222222 font=Helvetica "Operating profit"
-  rect x=402.11 y=501 w=149.99 h=29 border[b:1 solid #cccccc]
-  text x=524.08 y=506 w=20.02 h=18 base=519.16 size=12 color=#222222 font=Helvetica "330"
-  rect x=552.1 y=501 w=149.99 h=29 border[b:1 solid #cccccc]
-  text x=674.07 y=506 w=20.02 h=18 base=519.16 size=12 color=#222222 font=Helvetica "456"
-  rect x=702.09 y=501 w=195.55 h=29 border[b:1 solid #cccccc]
-  text x=858.62 y=506 w=31.02 h=18 base=519.16 size=12 color=#222222 font=Helvetica "+38%"
-  rect x=0 y=530 w=402.11 h=29 color=#f4f8fb border[b:1 solid #cccccc]
-  text x=8 y=535 w=20 h=18 base=548.16 size=12 color=#222222 font=Helvetica "Tax"
-  rect x=402.11 y=530 w=149.99 h=29 color=#f4f8fb border[b:1 solid #cccccc]
-  text x=530.76 y=535 w=13.34 h=18 base=548.16 size=12 color=#222222 font=Helvetica "99"
-  rect x=552.1 y=530 w=149.99 h=29 color=#f4f8fb border[b:1 solid #cccccc]
-  text x=674.07 y=535 w=20.02 h=18 base=548.16 size=12 color=#222222 font=Helvetica "137"
-  rect x=702.09 y=530 w=195.55 h=29 color=#f4f8fb border[b:1 solid #cccccc]
-  text x=858.62 y=535 w=31.02 h=18 base=548.16 size=12 color=#222222 font=Helvetica "+38%"
-  rect x=0 y=559 w=402.11 h=29 border[b:1 solid #cccccc]
-  text x=8 y=564 w=48.68 h=18 base=577.16 size=12 color=#222222 font=Helvetica "Net profit"
-  rect x=402.11 y=559 w=149.99 h=29 border[b:1 solid #cccccc]
-  text x=524.08 y=564 w=20.02 h=18 base=577.16 size=12 color=#222222 font=Helvetica "231"
-  rect x=552.1 y=559 w=149.99 h=29 border[b:1 solid #cccccc]
-  text x=674.07 y=564 w=20.02 h=18 base=577.16 size=12 color=#222222 font=Helvetica "319"
-  rect x=702.09 y=559 w=195.55 h=29 border[b:1 solid #cccccc]
-  text x=858.62 y=564 w=31.02 h=18 base=577.16 size=12 color=#222222 font=Helvetica "+38%"
-  rect x=0 y=604 w=897.64 h=34 color=#fff8e6 border[l:4 solid #ffaa00]
-  text x=16 y=612 w=30.66 h=18 base=625.16 size=12 color=#222222 font=Helvetica-Bold "Note:"
-  text x=46.66 y=612 w=214.13 h=18 base=625.16 size=12 color=#222222 font=Helvetica " figures are unaudited and in thousands."
-  text x=0 y=654 w=125.26 h=21 base=669.35 size=14 color=#222222 font=Helvetica-Bold "Revenue by region"
-  text x=24 y=679 w=478.87 h=18 base=692.16 size=12 color=#222222 font=Helvetica "North: strongest growth, driven by two enterprise contracts that closed early in the quarter."
-  text x=9.19 y=679 w=10.01 h=12 base=692.16 size=12 color=#222222 font=Helvetica "1."
-  text x=24 y=697 w=444.88 h=18 base=710.16 size=12 color=#222222 font=Helvetica "South: flat, with seasonal softness offset by new distribution partners coming online."
-  text x=9.19 y=697 w=10.01 h=12 base=710.16 size=12 color=#222222 font=Helvetica "2."
-  text x=24 y=715 w=376.15 h=18 base=728.16 size=12 color=#222222 font=Helvetica "International: growing from a small base; the first local hire has started."
-  text x=9.19 y=715 w=10.01 h=12 base=728.16 size=12 color=#222222 font=Helvetica "3."
-  text x=0 y=757 w=115.04 h=27 base=776.74 size=18 color=#003366 font=Helvetica-Bold "3. Operations"
-  text x=0 y=792 w=897.64 h=18 base=805.16 size=12 color=#222222 font=Helvetica ws=0.52 "The operations team completed the migration of the order system without downtime, closed 94% of support tickets within target, and reduced the average delivery time"
-  text x=0 y=810 w=424.87 h=18 base=823.16 size=12 color=#222222 font=Helvetica "by half a day. The warehouse consolidation is on track to complete next quarter."
-  text x=0 y=838 w=897.64 h=18 base=851.16 size=12 color=#222222 font=Helvetica ws=1.01 "Several process improvements were rolled out: automated invoicing, a revised returns policy, and a shared dashboard for stock levels. Early feedback from the sales"
-  text x=0 y=856 w=368.87 h=18 base=869.16 size=12 color=#222222 font=Helvetica "team has been positive and adoption is already above ninety percent."
-  text x=0 y=890 w=37.35 h=21 base=905.35 size=14 color=#222222 font=Helvetica-Bold "Risks"
-  text x=24 y=915 w=194.75 h=18 base=928.16 size=12 color=#222222 font=Helvetica "Supplier concentration remains high."
-  text x=48 y=933 w=222.77 h=18 base=946.16 size=12 color=#222222 font=Helvetica "Mitigation: qualify a second source by Q4."
-  ellipse x=36.6 y=940.46 w=4.2 h=4.2 color=#222222 ring=true
-  text x=48 y=951 w=114.04 h=18 base=964.16 size=12 color=#222222 font=Helvetica "Owner: Procurement."
-  ellipse x=36.6 y=958.46 w=4.2 h=4.2 color=#222222 ring=true
-  ellipse x=12.6 y=922.46 w=4.2 h=4.2 color=#222222 ring=false
-  text x=24 y=979 w=242.78 h=18 base=992.16 size=12 color=#222222 font=Helvetica "Key-person dependency in the platform team."
-  ellipse x=12.6 y=986.46 w=4.2 h=4.2 color=#222222 ring=false
-  text x=24 y=997 w=221.42 h=18 base=1010.16 size=12 color=#222222 font=Helvetica "Currency exposure on international sales."
-  ellipse x=12.6 y=1004.46 w=4.2 h=4.2 color=#222222 ring=false
-  text x=0 y=1039 w=206.06 h=27 base=1058.74 size=18 color=#003366 font=Helvetica-Bold "4. Plans for next quarter"
-  text x=0 y=1074 w=897.64 h=18 base=1087.16 size=12 color=#222222 font=Helvetica ws=1.66 "Priorities are the completion of the warehouse consolidation, the launch of the self-service portal, and the expansion of the international team. A detailed plan with"
-  text x=0 y=1092 w=538.27 h=18 base=1105.16 size=12 color=#222222 font=Helvetica "milestones, owners and budgets is attached as an appendix and will be reviewed at the next meeting."
-  rect x=0 y=1120 w=532.98 h=28 color=#003366
-  text x=8 y=1125 w=55.34 h=18 base=1138.16 size=12 color=#ffffff font=Helvetica-Bold "Milestone"
-  rect x=532.98 y=1120 w=222.63 h=28 color=#003366
-  text x=540.98 y=1125 w=37.34 h=18 base=1138.16 size=12 color=#ffffff font=Helvetica-Bold "Owner"
-  rect x=755.61 y=1120 w=142.03 h=28 color=#003366
-  text x=763.61 y=1125 w=22.67 h=18 base=1138.16 size=12 color=#ffffff font=Helvetica-Bold "Due"
-  rect x=0 y=1148 w=532.98 h=29 border[b:1 solid #cccccc]
-  text x=8 y=1153 w=186.74 h=18 base=1166.16 size=12 color=#222222 font=Helvetica "Warehouse consolidation complete"
-  rect x=532.98 y=1148 w=222.63 h=29 border[b:1 solid #cccccc]
-  text x=540.98 y=1153 w=58.69 h=18 base=1166.16 size=12 color=#222222 font=Helvetica "Operations"
-  rect x=755.61 y=1148 w=142.03 h=29 border[b:1 solid #cccccc]
-  text x=763.61 y=1153 w=38.03 h=18 base=1166.16 size=12 color=#222222 font=Helvetica "Sep 15"
-  rect x=0 y=1177 w=532.98 h=29 color=#f4f8fb border[b:1 solid #cccccc]
-  text x=8 y=1182 w=134.71 h=18 base=1195.16 size=12 color=#222222 font=Helvetica "Self-service portal launch"
-  rect x=532.98 y=1177 w=222.63 h=29 color=#f4f8fb border[b:1 solid #cccccc]
-  text x=540.98 y=1182 w=41.35 h=18 base=1195.16 size=12 color=#222222 font=Helvetica "Product"
-  rect x=755.61 y=1177 w=142.03 h=29 color=#f4f8fb border[b:1 solid #cccccc]
-  text x=763.61 y=1182 w=28.68 h=18 base=1195.16 size=12 color=#222222 font=Helvetica "Oct 1"
-  rect x=0 y=1206 w=532.98 h=29 border[b:1 solid #cccccc]
-  text x=8 y=1211 w=134.06 h=18 base=1224.16 size=12 color=#222222 font=Helvetica "Second supplier qualified"
-  rect x=532.98 y=1206 w=222.63 h=29 border[b:1 solid #cccccc]
-  text x=540.98 y=1211 w=68.69 h=18 base=1224.16 size=12 color=#222222 font=Helvetica "Procurement"
-  rect x=755.61 y=1206 w=142.03 h=29 border[b:1 solid #cccccc]
-  text x=763.61 y=1211 w=35.35 h=18 base=1224.16 size=12 color=#222222 font=Helvetica "Oct 30"
-  rect x=0 y=1235 w=532.98 h=29 color=#f4f8fb border[b:1 solid #cccccc]
-  text x=8 y=1240 w=131.4 h=18 base=1253.16 size=12 color=#222222 font=Helvetica "International team of five"
-  rect x=532.98 y=1235 w=222.63 h=29 color=#f4f8fb border[b:1 solid #cccccc]
-  text x=540.98 y=1240 w=37.36 h=18 base=1253.16 size=12 color=#222222 font=Helvetica "People"
-  rect x=755.61 y=1235 w=142.03 h=29 color=#f4f8fb border[b:1 solid #cccccc]
-  text x=763.61 y=1240 w=38.02 h=18 base=1253.16 size=12 color=#222222 font=Helvetica "Nov 15"
-  text x=0 y=1280 w=314.83 h=18 base=1293.16 size=12 color=#222222 font=Helvetica "Thank you to everyone who contributed to a strong quarter."
+  rect x=0 y=0 w=897.18 h=51 border[b:3 solid #003366]
+  text x=0 y=0 w=213.16 h=42 base=31 size=28 color=#003366 font=Helvetica-Bold "Quarterly report"
+  text x=0 y=57 w=670.96 h=18 base=70 size=12 color=#222222 font=Helvetica "Prepared for the board. This report summarises performance, risks and plans for the quarter, with supporting tables and notes."
+  text x=0 y=99 w=102.04 h=27 base=119 size=18 color=#003366 font=Helvetica-Bold "1. Summary"
+  text x=0 y=134 w=897.18 h=18 base=147 size=12 color=#222222 font=Helvetica ws=0.47 "Revenue grew steadily throughout the quarter, driven by a strong performance in the core product line and the successful launch of two new offerings. Costs were held"
+  text x=0 y=152 w=713.66 h=18 base=165 size=12 color=#222222 font=Helvetica "below plan thanks to disciplined hiring and a renegotiation of the main supplier contract, which delivered savings earlier than expected."
+  text x=0 y=180 w=897.18 h=18 base=193 size=12 color=#222222 font=Helvetica ws=0.15 "Customer satisfaction remained high, with the net promoter score improving by four points. Churn fell to its lowest level in two years, and the pipeline for the next quarter"
+  text x=0 y=198 w=251.46 h=18 base=211 size=12 color=#222222 font=Helvetica "is the strongest we have recorded at this stage."
+  text x=24 y=226 w=218.78 h=18 base=239 size=12 color=#222222 font=Helvetica "Revenue up 12% on the previous quarter"
+  ellipse x=12.6 y=233.3 w=4.2 h=4.2 color=#222222 ring=false
+  text x=24 y=244 w=178.76 h=18 base=257 size=12 color=#222222 font=Helvetica "Operating costs 3% under budget"
+  ellipse x=12.6 y=251.3 w=4.2 h=4.2 color=#222222 ring=false
+  text x=24 y=262 w=244.12 h=18 base=275 size=12 color=#222222 font=Helvetica "Two product launches completed on schedule"
+  ellipse x=12.6 y=269.3 w=4.2 h=4.2 color=#222222 ring=false
+  text x=24 y=280 w=123.41 h=18 base=293 size=12 color=#222222 font=Helvetica "Headcount stable at 84"
+  ellipse x=12.6 y=287.3 w=4.2 h=4.2 color=#222222 ring=false
+  text x=0 y=322 w=162.07 h=27 base=342 size=18 color=#003366 font=Helvetica-Bold "2. Financial results"
+  rect x=0 y=357 w=401.91 h=28 color=#003366
+  text x=8 y=362 w=24.67 h=18 base=375 size=12 color=#ffffff font=Helvetica-Bold "Line"
+  rect x=401.91 y=357 w=149.91 h=28 color=#003366
+  text x=527.81 y=362 w=16.01 h=18 base=375 size=12 color=#ffffff font=Helvetica-Bold "Q1"
+  rect x=551.82 y=357 w=149.91 h=28 color=#003366
+  text x=677.72 y=362 w=16.01 h=18 base=375 size=12 color=#ffffff font=Helvetica-Bold "Q2"
+  rect x=701.73 y=357 w=195.45 h=28 color=#003366
+  text x=845.17 y=362 w=44 h=18 base=375 size=12 color=#ffffff font=Helvetica-Bold "Change"
+  rect x=0 y=385 w=401.91 h=29 border[b:1 solid #cccccc]
+  text x=8 y=390 w=48.02 h=18 base=403 size=12 color=#222222 font=Helvetica "Revenue"
+  rect x=401.91 y=385 w=149.91 h=29 border[b:1 solid #cccccc]
+  text x=513.79 y=390 w=30.02 h=18 base=403 size=12 color=#222222 font=Helvetica "1,200"
+  rect x=551.82 y=385 w=149.91 h=29 border[b:1 solid #cccccc]
+  text x=663.71 y=390 w=30.02 h=18 base=403 size=12 color=#222222 font=Helvetica "1,344"
+  rect x=701.73 y=385 w=195.45 h=29 border[b:1 solid #cccccc]
+  text x=858.16 y=390 w=31.02 h=18 base=403 size=12 color=#222222 font=Helvetica "+12%"
+  rect x=0 y=414 w=401.91 h=29 color=#f4f8fb border[b:1 solid #cccccc]
+  text x=8 y=419 w=69.36 h=18 base=432 size=12 color=#222222 font=Helvetica "Cost of sales"
+  rect x=401.91 y=414 w=149.91 h=29 color=#f4f8fb border[b:1 solid #cccccc]
+  text x=523.8 y=419 w=20.02 h=18 base=432 size=12 color=#222222 font=Helvetica "480"
+  rect x=551.82 y=414 w=149.91 h=29 color=#f4f8fb border[b:1 solid #cccccc]
+  text x=673.71 y=419 w=20.02 h=18 base=432 size=12 color=#222222 font=Helvetica "510"
+  rect x=701.73 y=414 w=195.45 h=29 color=#f4f8fb border[b:1 solid #cccccc]
+  text x=864.83 y=419 w=24.35 h=18 base=432 size=12 color=#222222 font=Helvetica "+6%"
+  rect x=0 y=443 w=401.91 h=29 border[b:1 solid #cccccc]
+  text x=8 y=448 w=62.02 h=18 base=461 size=12 color=#222222 font=Helvetica "Gross profit"
+  rect x=401.91 y=443 w=149.91 h=29 border[b:1 solid #cccccc]
+  text x=523.8 y=448 w=20.02 h=18 base=461 size=12 color=#222222 font=Helvetica "720"
+  rect x=551.82 y=443 w=149.91 h=29 border[b:1 solid #cccccc]
+  text x=673.71 y=448 w=20.02 h=18 base=461 size=12 color=#222222 font=Helvetica "834"
+  rect x=701.73 y=443 w=195.45 h=29 border[b:1 solid #cccccc]
+  text x=858.16 y=448 w=31.02 h=18 base=461 size=12 color=#222222 font=Helvetica "+16%"
+  rect x=0 y=472 w=401.91 h=29 color=#f4f8fb border[b:1 solid #cccccc]
+  text x=8 y=477 w=107.39 h=18 base=490 size=12 color=#222222 font=Helvetica "Operating expenses"
+  rect x=401.91 y=472 w=149.91 h=29 color=#f4f8fb border[b:1 solid #cccccc]
+  text x=523.8 y=477 w=20.02 h=18 base=490 size=12 color=#222222 font=Helvetica "390"
+  rect x=551.82 y=472 w=149.91 h=29 color=#f4f8fb border[b:1 solid #cccccc]
+  text x=673.71 y=477 w=20.02 h=18 base=490 size=12 color=#222222 font=Helvetica "378"
+  rect x=701.73 y=472 w=195.45 h=29 color=#f4f8fb border[b:1 solid #cccccc]
+  text x=867.84 y=477 w=21.34 h=18 base=490 size=12 color=#222222 font=Helvetica "-3%"
+  rect x=0 y=501 w=401.91 h=29 border[b:1 solid #cccccc]
+  text x=8 y=506 w=82.7 h=18 base=519 size=12 color=#222222 font=Helvetica "Operating profit"
+  rect x=401.91 y=501 w=149.91 h=29 border[b:1 solid #cccccc]
+  text x=523.8 y=506 w=20.02 h=18 base=519 size=12 color=#222222 font=Helvetica "330"
+  rect x=551.82 y=501 w=149.91 h=29 border[b:1 solid #cccccc]
+  text x=673.71 y=506 w=20.02 h=18 base=519 size=12 color=#222222 font=Helvetica "456"
+  rect x=701.73 y=501 w=195.45 h=29 border[b:1 solid #cccccc]
+  text x=858.16 y=506 w=31.02 h=18 base=519 size=12 color=#222222 font=Helvetica "+38%"
+  rect x=0 y=530 w=401.91 h=29 color=#f4f8fb border[b:1 solid #cccccc]
+  text x=8 y=535 w=20 h=18 base=548 size=12 color=#222222 font=Helvetica "Tax"
+  rect x=401.91 y=530 w=149.91 h=29 color=#f4f8fb border[b:1 solid #cccccc]
+  text x=530.47 y=535 w=13.34 h=18 base=548 size=12 color=#222222 font=Helvetica "99"
+  rect x=551.82 y=530 w=149.91 h=29 color=#f4f8fb border[b:1 solid #cccccc]
+  text x=673.71 y=535 w=20.02 h=18 base=548 size=12 color=#222222 font=Helvetica "137"
+  rect x=701.73 y=530 w=195.45 h=29 color=#f4f8fb border[b:1 solid #cccccc]
+  text x=858.16 y=535 w=31.02 h=18 base=548 size=12 color=#222222 font=Helvetica "+38%"
+  rect x=0 y=559 w=401.91 h=29 border[b:1 solid #cccccc]
+  text x=8 y=564 w=48.68 h=18 base=577 size=12 color=#222222 font=Helvetica "Net profit"
+  rect x=401.91 y=559 w=149.91 h=29 border[b:1 solid #cccccc]
+  text x=523.8 y=564 w=20.02 h=18 base=577 size=12 color=#222222 font=Helvetica "231"
+  rect x=551.82 y=559 w=149.91 h=29 border[b:1 solid #cccccc]
+  text x=673.71 y=564 w=20.02 h=18 base=577 size=12 color=#222222 font=Helvetica "319"
+  rect x=701.73 y=559 w=195.45 h=29 border[b:1 solid #cccccc]
+  text x=858.16 y=564 w=31.02 h=18 base=577 size=12 color=#222222 font=Helvetica "+38%"
+  rect x=0 y=604 w=897.18 h=34 color=#fff8e6 border[l:4 solid #ffaa00]
+  text x=16 y=612 w=30.66 h=18 base=625 size=12 color=#222222 font=Helvetica-Bold "Note:"
+  text x=46.66 y=612 w=214.13 h=18 base=625 size=12 color=#222222 font=Helvetica " figures are unaudited and in thousands."
+  text x=0 y=654 w=125.26 h=21 base=669.5 size=14 color=#222222 font=Helvetica-Bold "Revenue by region"
+  text x=24 y=679 w=478.87 h=18 base=692 size=12 color=#222222 font=Helvetica "North: strongest growth, driven by two enterprise contracts that closed early in the quarter."
+  text x=9.19 y=679 w=10.01 h=12 base=692 size=12 color=#222222 font=Helvetica "1."
+  text x=24 y=697 w=444.88 h=18 base=710 size=12 color=#222222 font=Helvetica "South: flat, with seasonal softness offset by new distribution partners coming online."
+  text x=9.19 y=697 w=10.01 h=12 base=710 size=12 color=#222222 font=Helvetica "2."
+  text x=24 y=715 w=376.15 h=18 base=728 size=12 color=#222222 font=Helvetica "International: growing from a small base; the first local hire has started."
+  text x=9.19 y=715 w=10.01 h=12 base=728 size=12 color=#222222 font=Helvetica "3."
+  text x=0 y=757 w=115.04 h=27 base=777 size=18 color=#003366 font=Helvetica-Bold "3. Operations"
+  text x=0 y=792 w=897.18 h=18 base=805 size=12 color=#222222 font=Helvetica ws=0.5 "The operations team completed the migration of the order system without downtime, closed 94% of support tickets within target, and reduced the average delivery time"
+  text x=0 y=810 w=424.87 h=18 base=823 size=12 color=#222222 font=Helvetica "by half a day. The warehouse consolidation is on track to complete next quarter."
+  text x=0 y=838 w=897.18 h=18 base=851 size=12 color=#222222 font=Helvetica ws=0.99 "Several process improvements were rolled out: automated invoicing, a revised returns policy, and a shared dashboard for stock levels. Early feedback from the sales"
+  text x=0 y=856 w=368.87 h=18 base=869 size=12 color=#222222 font=Helvetica "team has been positive and adoption is already above ninety percent."
+  text x=0 y=890 w=37.35 h=21 base=905.5 size=14 color=#222222 font=Helvetica-Bold "Risks"
+  text x=24 y=915 w=194.75 h=18 base=928 size=12 color=#222222 font=Helvetica "Supplier concentration remains high."
+  text x=48 y=933 w=222.77 h=18 base=946 size=12 color=#222222 font=Helvetica "Mitigation: qualify a second source by Q4."
+  ellipse x=36.6 y=940.3 w=4.2 h=4.2 color=#222222 ring=true
+  text x=48 y=951 w=114.04 h=18 base=964 size=12 color=#222222 font=Helvetica "Owner: Procurement."
+  ellipse x=36.6 y=958.3 w=4.2 h=4.2 color=#222222 ring=true
+  ellipse x=12.6 y=922.3 w=4.2 h=4.2 color=#222222 ring=false
+  text x=24 y=979 w=242.78 h=18 base=992 size=12 color=#222222 font=Helvetica "Key-person dependency in the platform team."
+  ellipse x=12.6 y=986.3 w=4.2 h=4.2 color=#222222 ring=false
+  text x=24 y=997 w=221.42 h=18 base=1010 size=12 color=#222222 font=Helvetica "Currency exposure on international sales."
+  ellipse x=12.6 y=1004.3 w=4.2 h=4.2 color=#222222 ring=false
+  text x=0 y=1039 w=206.06 h=27 base=1059 size=18 color=#003366 font=Helvetica-Bold "4. Plans for next quarter"
+  text x=0 y=1074 w=897.18 h=18 base=1087 size=12 color=#222222 font=Helvetica ws=1.64 "Priorities are the completion of the warehouse consolidation, the launch of the self-service portal, and the expansion of the international team. A detailed plan with"
+  text x=0 y=1092 w=538.27 h=18 base=1105 size=12 color=#222222 font=Helvetica "milestones, owners and budgets is attached as an appendix and will be reviewed at the next meeting."
+  rect x=0 y=1120 w=532.71 h=28 color=#003366
+  text x=8 y=1125 w=55.34 h=18 base=1138 size=12 color=#ffffff font=Helvetica-Bold "Milestone"
+  rect x=532.71 y=1120 w=222.52 h=28 color=#003366
+  text x=540.71 y=1125 w=37.34 h=18 base=1138 size=12 color=#ffffff font=Helvetica-Bold "Owner"
+  rect x=755.22 y=1120 w=141.96 h=28 color=#003366
+  text x=763.22 y=1125 w=22.67 h=18 base=1138 size=12 color=#ffffff font=Helvetica-Bold "Due"
+  rect x=0 y=1148 w=532.71 h=29 border[b:1 solid #cccccc]
+  text x=8 y=1153 w=186.74 h=18 base=1166 size=12 color=#222222 font=Helvetica "Warehouse consolidation complete"
+  rect x=532.71 y=1148 w=222.52 h=29 border[b:1 solid #cccccc]
+  text x=540.71 y=1153 w=58.69 h=18 base=1166 size=12 color=#222222 font=Helvetica "Operations"
+  rect x=755.22 y=1148 w=141.96 h=29 border[b:1 solid #cccccc]
+  text x=763.22 y=1153 w=38.03 h=18 base=1166 size=12 color=#222222 font=Helvetica "Sep 15"
+  rect x=0 y=1177 w=532.71 h=29 color=#f4f8fb border[b:1 solid #cccccc]
+  text x=8 y=1182 w=134.71 h=18 base=1195 size=12 color=#222222 font=Helvetica "Self-service portal launch"
+  rect x=532.71 y=1177 w=222.52 h=29 color=#f4f8fb border[b:1 solid #cccccc]
+  text x=540.71 y=1182 w=41.35 h=18 base=1195 size=12 color=#222222 font=Helvetica "Product"
+  rect x=755.22 y=1177 w=141.96 h=29 color=#f4f8fb border[b:1 solid #cccccc]
+  text x=763.22 y=1182 w=28.68 h=18 base=1195 size=12 color=#222222 font=Helvetica "Oct 1"
+  rect x=0 y=1206 w=532.71 h=29 border[b:1 solid #cccccc]
+  text x=8 y=1211 w=134.06 h=18 base=1224 size=12 color=#222222 font=Helvetica "Second supplier qualified"
+  rect x=532.71 y=1206 w=222.52 h=29 border[b:1 solid #cccccc]
+  text x=540.71 y=1211 w=68.69 h=18 base=1224 size=12 color=#222222 font=Helvetica "Procurement"
+  rect x=755.22 y=1206 w=141.96 h=29 border[b:1 solid #cccccc]
+  text x=763.22 y=1211 w=35.35 h=18 base=1224 size=12 color=#222222 font=Helvetica "Oct 30"
+  rect x=0 y=1235 w=532.71 h=29 color=#f4f8fb border[b:1 solid #cccccc]
+  text x=8 y=1240 w=131.4 h=18 base=1253 size=12 color=#222222 font=Helvetica "International team of five"
+  rect x=532.71 y=1235 w=222.52 h=29 color=#f4f8fb border[b:1 solid #cccccc]
+  text x=540.71 y=1240 w=37.36 h=18 base=1253 size=12 color=#222222 font=Helvetica "People"
+  rect x=755.22 y=1235 w=141.96 h=29 color=#f4f8fb border[b:1 solid #cccccc]
+  text x=763.22 y=1240 w=38.02 h=18 base=1253 size=12 color=#222222 font=Helvetica "Nov 15"
+  text x=0 y=1280 w=314.83 h=18 base=1293 size=12 color=#222222 font=Helvetica "Thank you to everyone who contributed to a strong quarter."
