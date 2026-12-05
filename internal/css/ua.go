@@ -26,7 +26,7 @@ h6 { font-size: 0.67em; margin: 2.33em 0; font-weight: bold }
 p, dl { margin: 1em 0 }
 blockquote, figure { margin: 1em 40px }
 address { font-style: italic }
-center { text-align: center }
+center { text-align: -webkit-center }
 hr { margin: 0.5em auto; border: 1px solid gray; color: gray }
 
 pre, listing, xmp, plaintext { font-family: monospace; white-space: pre; margin: 1em 0 }
