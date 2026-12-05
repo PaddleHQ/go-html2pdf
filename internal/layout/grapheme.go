@@ -26,19 +26,30 @@ const (
 	hangulLVT             // precomposed syllable with one
 )
 
+// hangulJamo lists the ranges of the conjoining jamo by type.
+var hangulJamo = []struct {
+	lo, hi rune
+	t      hangulType
+}{
+	{0x1100, 0x115F, hangulL},
+	{0xA960, 0xA97C, hangulL},
+	{0x1160, 0x11A7, hangulV},
+	{0xD7B0, 0xD7C6, hangulV},
+	{0x11A8, 0x11FF, hangulT},
+	{0xD7CB, 0xD7FB, hangulT},
+}
+
 func hangulOf(r rune) hangulType {
-	switch {
-	case r >= 0x1100 && r <= 0x115F, r >= 0xA960 && r <= 0xA97C:
-		return hangulL
-	case r >= 0x1160 && r <= 0x11A7, r >= 0xD7B0 && r <= 0xD7C6:
-		return hangulV
-	case r >= 0x11A8 && r <= 0x11FF, r >= 0xD7CB && r <= 0xD7FB:
-		return hangulT
-	case r >= 0xAC00 && r <= 0xD7A3:
+	if r >= 0xAC00 && r <= 0xD7A3 {
 		if (r-0xAC00)%28 == 0 {
 			return hangulLV
 		}
 		return hangulLVT
+	}
+	for _, j := range hangulJamo {
+		if r >= j.lo && r <= j.hi {
+			return j.t
+		}
 	}
 	return hangulNone
 }
@@ -54,6 +65,7 @@ func hangulJoins(prev, r rune) bool {
 		return n == hangulV || n == hangulT
 	case hangulLVT, hangulT:
 		return n == hangulT
+	case hangulNone:
 	}
 	return false
 }
