@@ -21,7 +21,7 @@ page 4
   text x=0 y=640 w=359.49 h=20 base=655 size=14 color=#000000 font=Helvetica "nineteen, line twenty, line twenty-one, line twenty-two, line"
   text x=0 y=660 w=183.62 h=20 base=675 size=14 color=#000000 font=Helvetica "twenty-three, line twenty-four."
 page 5
-  text x=0 y=800 w=233.39 h=20 base=817.5 size=21 color=#000000 font=Helvetica-Bold "Heading on a new page"
+  text x=0 y=800 w=233.39 h=20 base=818 size=21 color=#000000 font=Helvetica-Bold "Heading on a new page"
   heading x=0 y=800 w=400 h=20 level=2 "Heading on a new page"
   rect x=0 y=837.43 w=400 h=250 color=#eeeeee
   text x=0 y=837.43 w=235.03 h=20 base=852.43 size=14 color=#000000 font=Helvetica "Taller than a page, cannot be avoided"
