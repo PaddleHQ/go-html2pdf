@@ -729,6 +729,11 @@ func (ls *lineSet) metrics(cache metricsCache) {
 	if ls.xh == 0 {
 		ls.xh = bst.FontSize / 2
 	}
+	if !c.strict && ls.atomsOnly() {
+		// In quirks mode QtWebKit leaves the block's strut out of a line of
+		// images and other atoms without text: it is as tall as they are.
+		ls.asc, ls.desc = 0, 0
+	}
 	for i := range ls.line {
 		f := &ls.line[i]
 		switch f.kind {
@@ -742,6 +747,20 @@ func (ls *lineSet) metrics(cache metricsCache) {
 			ls.desc = max(ls.desc, f.ah-above)
 		}
 	}
+}
+
+// atomsOnly reports whether the line holds atoms and no text.
+func (ls *lineSet) atomsOnly() bool {
+	atoms := false
+	for i := range ls.line {
+		switch ls.line[i].kind {
+		case fText, fSpace:
+			return false
+		case fAtom:
+			atoms = true
+		}
+	}
+	return atoms
 }
 
 // lineAlign returns the physical text alignment of the block.
