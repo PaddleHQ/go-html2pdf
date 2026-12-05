@@ -293,6 +293,7 @@ type heading struct {
 
 // objState is the conversion state of one object.
 type objState struct {
+	styles  *layout.StyleCache // shared by the object's layouts; dropped once it is sliced
 	o       *object
 	ld      *loader
 	url     string
@@ -345,7 +346,6 @@ type run struct {
 	objFonts       map[*loader]*font.Collection // the fonts of objects that declare @font-face rules, by loader
 	copy           int                          // the copy being painted
 	tagElems       map[tagKey][]*pdf.StructElem
-	styleCache     *layout.StyleCache // shared by the layouts of every object
 }
 
 const missingGlyphMsg = "no installed font has a glyph for a character, so text in its script cannot be drawn"
@@ -906,7 +906,7 @@ func (r *run) mediaOptions(o *pageOptions, vw float64) css.Options {
 
 // styles builds the cascade for a parsed document: UA sheet, user sheet,
 // and the document's own <link> and <style> sheets.
-func (r *run) styles(doc *dom.Node, base *string, ld *loader, o *pageOptions, vw float64) *css.Cascade {
+func (r *run) styles(doc *dom.Node, base *string, ld *loader, o *pageOptions, vw float64, sc *layout.StyleCache) *css.Cascade {
 	if b := doc.Find("base"); b != nil && b.Attr("href") != "" {
 		*base = css.ResolveURL(*base, b.Attr("href"))
 	}
@@ -933,7 +933,7 @@ func (r *run) styles(doc *dom.Node, base *string, ld *loader, o *pageOptions, vw
 		}
 	})
 	if sb.remoteCSS || isRemote(*base) || remoteImages(doc) {
-		r.prefetchImages(doc, *base, ld, o, sb.cas)
+		r.prefetchImages(doc, *base, ld, o, sb.cas, sc)
 	}
 	return sb.cas
 }
@@ -1094,7 +1094,7 @@ func remoteImages(doc *dom.Node) bool {
 // prefetchImages loads the images that laying out doc will ask imageSize
 // for, and the @font-face fonts it will load, concurrently, before the
 // layout asks for them one at a time.
-func (r *run) prefetchImages(doc *dom.Node, base string, ld *loader, o *pageOptions, cas *css.Cascade) {
+func (r *run) prefetchImages(doc *dom.Node, base string, ld *loader, o *pageOptions, cas *css.Cascade, sc *layout.StyleCache) {
 	if ld.prefetchWorkers() == 0 {
 		return // spare the walk
 	}
@@ -1105,7 +1105,7 @@ func (r *run) prefetchImages(doc *dom.Node, base string, ld *loader, o *pageOpti
 		NoImages:     o.NoImages,
 		NoBackground: o.NoBackground,
 		MinFontSize:  float64(o.MinimumFontSize),
-		Styles:       r.sharedStyles(),
+		Styles:       sc,
 	})
 	ld.prefetch(append(ofKind(CacheImages, images), ofKind(CacheFonts, fonts)...))
 }
@@ -1179,7 +1179,7 @@ func (r *run) layoutConfig(st *objState, base string, vw, pageH float64) layout.
 		},
 		MissingGlyph: r.missingGlyph,
 		MinFontSize:  float64(o.MinimumFontSize),
-		Styles:       r.sharedStyles(),
+		Styles:       st.styleCache(),
 		NoImages:     o.NoImages,
 		NoBackground: o.NoBackground,
 		Forms:        o.EnableForms,
@@ -1205,7 +1205,7 @@ func (r *run) layoutObject(st *objState) error {
 	st.pageH = pageHeight(ch, st.scale)
 	base := st.url
 	if st.cascade == nil {
-		st.cascade = r.styles(st.doc, &base, st.ld, o, st.vw)
+		st.cascade = r.styles(st.doc, &base, st.ld, o, st.vw, st.styleCache())
 	} else if st.base != "" {
 		base = st.base
 	}
@@ -1225,6 +1225,7 @@ func (r *run) layoutObject(st *objState) error {
 		}
 	}
 	st.res.Prior = nil // only a smart-shrink relayout uses it
+	st.styles = nil    // the layouts are done: keep one object's styles at a time
 	return r.slice(st)
 }
 
@@ -1628,10 +1629,10 @@ func (a *annotPainter) field(it *layout.Item, clip [4]float64, i int) {
 	}
 }
 
-// sharedStyles returns the style cache that the conversion's layouts share.
-func (r *run) sharedStyles() *layout.StyleCache {
-	if r.styleCache == nil {
-		r.styleCache = layout.NewStyleCache()
+// styleCache returns the style cache that the object's layouts share.
+func (st *objState) styleCache() *layout.StyleCache {
+	if st.styles == nil {
+		st.styles = layout.NewStyleCache()
 	}
-	return r.styleCache
+	return st.styles
 }

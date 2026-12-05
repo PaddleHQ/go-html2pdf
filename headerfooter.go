@@ -28,6 +28,7 @@ type hfState struct {
 	cascade *css.Cascade
 	cbase   string // base after the document's <base>
 	vw      float64
+	styles  *layout.StyleCache // shared by the per-page layouts
 }
 
 // hfSlot is the text of an element of an HTML header or footer that shows
@@ -268,6 +269,14 @@ func parseHF(src string, vars map[string]string) (*dom.Node, []hfSlot) {
 }
 
 // layoutHF lays out an HTML header or footer for one page.
+// styleCache returns the style cache that the per-page layouts share.
+func (hs *hfState) styleCache() *layout.StyleCache {
+	if hs.styles == nil {
+		hs.styles = layout.NewStyleCache()
+	}
+	return hs.styles
+}
+
 func (r *run) layoutHF(st *objState, hs *hfState, vars map[string]string) (res *layout.Result, scale float64) {
 	for _, sl := range hs.slots {
 		sl.text.Data = vars[sl.name]
@@ -278,9 +287,9 @@ func (r *run) layoutHF(st *objState, hs *hfState, vars map[string]string) (res *
 	scale, vw := pageScale(&st.o.opts, r.contentWidth(), 0)
 	if hs.cascade == nil || hs.vw != vw {
 		hs.cbase, hs.vw = hs.base, vw
-		hs.cascade = r.styles(doc, &hs.cbase, hs.ld, &st.o.opts, vw)
+		hs.cascade = r.styles(doc, &hs.cbase, hs.ld, &st.o.opts, vw, hs.styleCache())
 	}
-	tmp := &objState{o: st.o, ld: hs.ld, scale: scale, cascade: hs.cascade}
+	tmp := &objState{o: st.o, ld: hs.ld, scale: scale, cascade: hs.cascade, styles: hs.styleCache()}
 	cfg := r.layoutConfig(tmp, hs.cbase, vw, 0)
 	cfg.Forms, cfg.Tagged = false, false
 	res = layout.Layout(doc, cfg)
