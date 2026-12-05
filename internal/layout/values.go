@@ -77,6 +77,15 @@ type lenCtx struct {
 	// strict rejects a unitless non-zero length, as QtWebKit does outside
 	// quirks mode.
 	strict bool
+	// viewport, if set, is set to true when a viewport unit is resolved.
+	viewport *bool
+}
+
+// usedViewport records that a length depended on the viewport size.
+func (lc lenCtx) usedViewport() {
+	if lc.viewport != nil {
+		*lc.viewport = true
+	}
 }
 
 // maxLength is QtWebKit's largest length (intMaxForLength, a 28-bit int).
@@ -150,12 +159,16 @@ func relativeLength(f float64, unit string, lc lenCtx) (Length, bool) {
 	case "ex", "ch":
 		return Length{V: f * lc.em / 2}, true
 	case "vw":
+		lc.usedViewport()
 		return Length{V: f * lc.vw / 100}, true
 	case "vh":
+		lc.usedViewport()
 		return Length{V: f * lc.vh / 100}, true
 	case "vmin":
+		lc.usedViewport()
 		return Length{V: f * min(lc.vw, lc.vh) / 100}, true
 	case "vmax":
+		lc.usedViewport()
 		return Length{V: f * max(lc.vw, lc.vh) / 100}, true
 	}
 	return Length{}, false

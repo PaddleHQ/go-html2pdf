@@ -18,8 +18,8 @@ import (
 // (backgrounds of inline boxes) or on details it does not model (pseudo
 // elements, images inside SVG, list markers).
 //
-// Only Cascade, ResolveURL, NoImages, NoBackground and Fonts of cfg are
-// used.
+// Only Cascade, ResolveURL, NoImages, NoBackground, Fonts, MinFontSize and
+// Styles of cfg are used.
 func Resources(doc *dom.Node, cfg Config) (images, fonts []string) {
 	html := doc
 	if doc.Type != dom.ElementNode {
@@ -28,7 +28,7 @@ func Resources(doc *dom.Node, cfg Config) (images, fonts []string) {
 	if html == nil || cfg.Cascade == nil {
 		return nil, nil
 	}
-	c := &ctx{cfg: cfg, remSize: 16}
+	c := newCtx(doc, cfg)
 	c.remSize = c.computeStyle(cfg.Cascade.Compute(html), nil).FontSize
 	w := &resourceWalker{c: c, seen: map[string]bool{}}
 	w.walk(html, nil, nil)

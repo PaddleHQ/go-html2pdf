@@ -345,6 +345,7 @@ type run struct {
 	objFonts       map[*loader]*font.Collection // the fonts of objects that declare @font-face rules, by loader
 	copy           int                          // the copy being painted
 	tagElems       map[tagKey][]*pdf.StructElem
+	styleCache     *layout.StyleCache // shared by the layouts of every object
 }
 
 const missingGlyphMsg = "no installed font has a glyph for a character, so text in its script cannot be drawn"
@@ -1103,6 +1104,8 @@ func (r *run) prefetchImages(doc *dom.Node, base string, ld *loader, o *pageOpti
 		ResolveURL:   resolver(o, base),
 		NoImages:     o.NoImages,
 		NoBackground: o.NoBackground,
+		MinFontSize:  float64(o.MinimumFontSize),
+		Styles:       r.sharedStyles(),
 	})
 	ld.prefetch(append(ofKind(CacheImages, images), ofKind(CacheFonts, fonts)...))
 }
@@ -1176,6 +1179,7 @@ func (r *run) layoutConfig(st *objState, base string, vw, pageH float64) layout.
 		},
 		MissingGlyph: r.missingGlyph,
 		MinFontSize:  float64(o.MinimumFontSize),
+		Styles:       r.sharedStyles(),
 		NoImages:     o.NoImages,
 		NoBackground: o.NoBackground,
 		Forms:        o.EnableForms,
@@ -1622,4 +1626,12 @@ func (a *annotPainter) field(it *layout.Item, clip [4]float64, i int) {
 	} else {
 		pg.TextField(name, it.Text, x, y, w, h, it.Size*st.scale, it.Field == layout.FieldMultiline)
 	}
+}
+
+// sharedStyles returns the style cache that the conversion's layouts share.
+func (r *run) sharedStyles() *layout.StyleCache {
+	if r.styleCache == nil {
+		r.styleCache = layout.NewStyleCache()
+	}
+	return r.styleCache
 }

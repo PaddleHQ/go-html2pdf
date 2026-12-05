@@ -133,3 +133,40 @@ func TestStyleCacheParentsThatDiffer(t *testing.T) {
 		}
 	}
 }
+
+// Layouts that share a StyleCache reuse each other's styles only where the
+// result cannot differ between them.
+func TestStyleCacheSharedBetweenLayouts(t *testing.T) {
+	shared := NewStyleCache()
+	layoutWith := func(cfg Config) *ctx {
+		cfg.Styles = shared
+		c := &ctx{cfg: cfg, remSize: 16}
+		c.attachStyles()
+		return c
+	}
+	paged := layoutWith(Config{Width: 800, ViewportHeight: 600})
+	screen := layoutWith(Config{})
+	p := rootStyle()
+
+	plain := cascaded(map[string]string{"margin-left": "4px"})
+	assert.Equal(t, paged.style(plain, p), screen.style(plain, p), "plain style")
+	assert.Len(t, screen.styles, 1, "screen reuses the print layout's entry")
+
+	vw := cascaded(map[string]string{"margin-left": "50vw"})
+	assert.InDelta(t, 400, paged.style(vw, p).Margin[left].V, 1e-9, "print margin")
+	assert.InDelta(t, 0, screen.style(vw, p).Margin[left].V, 1e-9, "screen margin")
+	assert.InDelta(t, 400, paged.style(vw, p).Margin[left].V, 1e-9, "print margin again")
+
+	text := cascaded(map[string]string{"color": "-webkit-text"})
+	red, blue := Color{R: 1, A: 1}, Color{B: 1, A: 1}
+	paged.bodyColor, screen.bodyColor = &red, &blue
+	assert.Equal(t, red, paged.style(text, p).Color, "print text color")
+	assert.Equal(t, blue, screen.style(text, p).Color, "screen text color")
+
+	small := cascaded(map[string]string{"font-size": "10px"})
+	assert.InDelta(t, 10, paged.style(small, p).FontSize, 1e-9, "font size")
+	assert.InDelta(t, 20, layoutWith(Config{MinFontSize: 20}).style(small, p).FontSize, 1e-9, "font size with a minimum")
+
+	fam := cascaded(map[string]string{"font-family": "Arial, serif"})
+	assert.Same(t, sliceData(paged.style(fam, p).Family), sliceData(layoutWith(Config{Width: 1}).computeStyle(fam, p).Family), "interned family")
+}
