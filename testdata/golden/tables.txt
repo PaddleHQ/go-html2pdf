@@ -58,8 +58,8 @@ page 1
   rect x=58 y=410 w=236 h=46 border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
   text x=65 y=415 w=190.75 h=18 base=428 size=13 color=#000000 font=Helvetica "layout with a very long unbroken-"
   text x=65 y=433 w=81.61 h=18 base=446 size=13 color=#000000 font=Helvetica "string-in-a-cell"
-  rect x=2 y=480 w=72.41 h=50 border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
-  text x=42.13 y=489 w=25.28 h=18 base=502 size=13 color=#000000 font=Helvetica "right"
-  text x=27.67 y=507 w=39.74 h=18 base=520 size=13 color=#000000 font=Helvetica "bottom"
-  rect x=76.41 y=480 w=102.62 h=50 border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
-  text x=88.71 y=496 w=78.03 h=18 base=509 size=13 color=#000000 font=Helvetica "centre middle"
+  rect x=2 y=480 w=70.01 h=50 border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
+  text x=39.73 y=489 w=25.28 h=18 base=502 size=13 color=#000000 font=Helvetica "right"
+  text x=25.27 y=507 w=39.74 h=18 base=520 size=13 color=#000000 font=Helvetica "bottom"
+  rect x=74.01 y=480 w=105.02 h=50 border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
+  text x=87.51 y=496 w=78.03 h=18 base=509 size=13 color=#000000 font=Helvetica "centre middle"
