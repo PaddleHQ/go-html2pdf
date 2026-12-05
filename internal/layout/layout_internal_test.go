@@ -2,6 +2,8 @@ package layout
 
 import (
 	"fmt"
+	"math"
+	"strings"
 	"testing"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/css"
@@ -26,6 +28,17 @@ func run(t *testing.T, html string, width, pageH float64) *Result {
 		return true
 	})
 	return Layout(doc, Config{Width: width, PageHeight: pageH, Fonts: font.NewEmptyCollection(), Cascade: cas})
+}
+
+func find(t *testing.T, r *Result, text string) Item {
+	t.Helper()
+	for i := range r.Items {
+		if it := &r.Items[i]; it.Kind == IText && strings.Contains(it.Text, text) {
+			return *it
+		}
+	}
+	require.Failf(t, "text item not found", "no text item containing %q", text)
+	return Item{}
 }
 
 func rects(r *Result, c Color) []Item {
@@ -68,6 +81,73 @@ func TestWebkitAlignBlocks(t *testing.T) {
 			assert.InDelta(t, want, rd[0].X, 0.01, "text-align: %s", align)
 		}
 	}
+}
+
+func TestBoxModel(t *testing.T) {
+	r := run(t, reset+`<div style="width:50%;padding:10px;border:5px solid blue;margin:0 auto;background:red">x</div>
+		<div style="width:100px;padding:10px;box-sizing:border-box;background:blue;height:30px"></div>`, 400, 0)
+	a := rects(r, red)[0]
+	assert.InDelta(t, 230, a.W, 0.01, "content-box div w")
+	assert.InDelta(t, 85, a.X, 0.01, "content-box div x")
+	assert.InDelta(t, 50, a.H, 0.01, "content-box div h")
+	assert.InDelta(t, 100, find(t, r, "x").X, 0.01, "text x")
+	b := rects(r, blue)[0]
+	assert.InDelta(t, 100, b.W, 0.01, "border-box div w")
+	assert.InDelta(t, 30, b.H, 0.01, "border-box div h")
+	assert.InDelta(t, 50, b.Y, 0.01, "border-box div y")
+}
+
+func TestLineBreakingAndAlignment(t *testing.T) {
+	// Helvetica at 10px: "aaaa" is 22.24px wide, a space 2.78px.
+	r := run(t, reset+`<p style="width:60px">aaaa aaaa aaaa</p><p style="text-align:right;width:100px">zz</p>
+		<p style="white-space:nowrap;width:30px">bb bb bb</p><p>c<br>d</p>`, 400, 0)
+	var lines []Item
+	for _, it := range r.Items {
+		if it.Kind == IText && strings.HasPrefix(it.Text, "aaaa") {
+			lines = append(lines, it)
+		}
+	}
+	require.Len(t, lines, 2, "wrapped lines")
+	require.Equal(t, "aaaa aaaa", lines[0].Text, "first wrapped line")
+	require.Equal(t, "aaaa", lines[1].Text, "second wrapped line")
+	assert.InDelta(t, 20, lines[1].Base-lines[0].Base, 0.01, "line pitch")
+	z := find(t, r, "zz")
+	assert.InDelta(t, 100, z.X+z.W, 0.01, "right aligned text end")
+	assert.Equal(t, "bb bb bb", find(t, r, "bb").Text, "nowrap text")
+	c, d := find(t, r, "c"), find(t, r, "d")
+	assert.InDelta(t, 20, d.Base-c.Base, 0.01, "br did not break the line")
+}
+
+func TestFloats(t *testing.T) {
+	r := run(t, reset+`<div style="float:left;width:100px;height:50px;background:red"></div>
+		<div style="float:right;width:50px;height:30px;background:blue"></div>
+		<p>text</p><p style="clear:both">below</p>`, 400, 0)
+	f := rects(r, blue)[0]
+	assert.InDelta(t, 350, f.X, 0.01, "right float x")
+	assert.InDelta(t, 0, f.Y, 0.01, "right float y")
+	assert.InDelta(t, 100, find(t, r, "text").X, 0.01, "text beside float start")
+	b := find(t, r, "below")
+	assert.GreaterOrEqual(t, b.Y, 50.0, "cleared text y")
+	assert.InDelta(t, 0, b.X, 0.01, "cleared text x")
+	// a float's container with overflow:hidden grows to contain it
+	r = run(t, reset+`<div style="overflow:hidden;background:red"><div style="float:left;width:10px;height:44px"></div></div>`, 400, 0)
+	assert.InDelta(t, 44, rects(r, red)[0].H, 0.01, "clearfix height")
+}
+
+func TestPaginationKeepsBoxesWhole(t *testing.T) {
+	// 5 lines of 20px on 50px pages: two lines per page, none straddling.
+	r := run(t, reset+`<p>l1<br>l2<br>l3<br>l4<br>l5</p>`, 400, 50)
+	for i, want := range []float64{0, 20, 50, 70, 100} {
+		it := find(t, r, "l"+string(rune('1'+i)))
+		top := it.Base - (it.Base - it.Y)
+		assert.InDelta(t, math.Floor(want/50), math.Floor(it.Base/50), 1e-9, "line %d page", i+1)
+		assert.InDelta(t, want, top, 6, "line %d y, want about %v", i+1, want)
+	}
+	// an unbreakable block moves to the next page; a breakable one does not
+	r = run(t, reset+`<div style="height:30px"></div><div style="height:40px;background:red;page-break-inside:avoid"></div>
+		<div style="height:30px;background:blue"></div>`, 400, 50)
+	assert.InDelta(t, 50, rects(r, red)[0].Y, 0.01, "avoid block y")
+	assert.InDelta(t, 90, rects(r, blue)[0].Y, 0.01, "following block y")
 }
 
 func TestValues(t *testing.T) {
@@ -208,4 +288,40 @@ func TestMarginsCollapseThroughEmptyBlocks(t *testing.T) {
 	bl = rects(r, blue)
 	require.Len(t, bl, 1)
 	assert.InDelta(t, 71, bl[0].Y, 0.01, "padding keeps a block's margins apart")
+}
+
+// QtWebKit's font metrics come from FreeType rounded to whole pixels:
+// ascent and descent each round up, so line-height: normal is their sum.
+func TestLineHeightNormalRoundsMetrics(t *testing.T) {
+	r := run(t, `<style>body{margin:0;font:10px Helvetica}</style>aaaa<br>bbbb<br>cccc`, 400, 0)
+	f := font.Standard("Helvetica")
+	want := math.Ceil(f.Ascent()/100) + math.Ceil(f.Descent()/100)
+	assert.InDelta(t, 3*want, r.Height, 0.01, "three lines")
+	a, b := find(t, r, "aaaa"), find(t, r, "bbbb")
+	assert.InDelta(t, want, b.Y-a.Y, 0.01, "line pitch")
+}
+
+// QtWebKit's line metrics are whole pixels: a numeric line-height
+// multiplies the rounded font size and truncates, and the half-leading
+// above the text is truncated.
+func TestLineMetricsAreWholePixels(t *testing.T) {
+	c := &ctx{cfg: Config{Width: 800, Fonts: font.NewEmptyCollection()}, remSize: 16, faces: map[faceKey]*font.Selection{}}
+	root := c.computeStyle(nil, nil)
+	for _, tc := range []struct {
+		size, lineHeight string
+		asc, desc, lh    float64
+	}{
+		{"10px", "20px", 13, 7, 20},  // ascent 10, descent 3: 3.5 above truncates
+		{"10px", "21px", 14, 7, 21},  // 4 above and below
+		{"11px", "1.15", 10, 2, 12},  // 12.65 truncates; -1 above
+		{"13.5px", "1.5", 15, 6, 21}, // 14 × 1.5
+	} {
+		st := c.computeStyle(cascaded(map[string]string{
+			"font-family": "Helvetica", "font-size": tc.size, "line-height": tc.lineHeight,
+		}), root)
+		asc, desc, lh := c.metrics(st)
+		assert.InDelta(t, tc.lh, lh, 0.001, "%s/%s line height", tc.size, tc.lineHeight)
+		assert.InDelta(t, tc.asc, asc, 0.001, "%s/%s ascent", tc.size, tc.lineHeight)
+		assert.InDelta(t, tc.desc, desc, 0.001, "%s/%s descent", tc.size, tc.lineHeight)
+	}
 }
