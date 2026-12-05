@@ -847,7 +847,9 @@ func (t *tableLayout) screenHeights(ri int, s snapshot, cur, h float64) screenRo
 	}
 	cells := t.g.rows[ri].cells
 	at := t.top + t.screen[ri]
-	if math.Abs(at-cur) < eps || !c.straddles(at, h) {
+	// Unlike pagination, this counts a row taller than a page: QtWebKit sizes
+	// it by its content laid out there too.
+	if math.Abs(at-cur) < eps || !c.crossesBoundary(at, h) {
 		return screenRow{ok: true, h: h, cells: cellHeights(cells)}
 	}
 	struts := c.rowStruts
