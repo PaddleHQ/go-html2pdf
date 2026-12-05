@@ -292,21 +292,30 @@ func (r *styleReader) dashes(ref float64, b lengthBase, dst *[]float64) {
 	}
 }
 
+// paintOrder sets dst from paint-order: normal, or fill, stroke and markers
+// in some order. Any other keyword makes the value invalid.
 func (r *styleReader) paintOrder(dst *bool) {
 	v, ok := r.get("paint-order")
 	if !ok {
 		return
 	}
-	*dst = false
+	if v == "normal" {
+		*dst = false
+		return
+	}
+	first := ""
 	for w := range ascii.Fields(v) {
-		if w == "fill" {
-			break
-		}
-		if w == "stroke" {
-			*dst = true
-			break
+		switch w {
+		case "fill", "stroke":
+			if first == "" {
+				first = w
+			}
+		case "markers":
+		default:
+			return
 		}
 	}
+	*dst = first == "stroke"
 }
 
 // isDashSep reports whether r separates the entries of a dash array.
