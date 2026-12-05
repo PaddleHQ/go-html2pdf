@@ -2,6 +2,7 @@ package html2pdf
 
 import (
 	"fmt"
+	"net/url"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/css"
 	"github.com/PaddleHQ/go-html2pdf/internal/font"
@@ -20,7 +21,7 @@ import (
 // then draws the family with the installed fonts and never fetches its urls.
 func (r *run) addFontFace(ff css.FontFace, ld *loader) {
 	// The loader is part of the key: another object's loader may fetch
-	// with other options (headers, file access).
+	// with other options (headers, preloaded fonts, file access).
 	key := fmt.Sprintf("%p %q %v %v %d %d %v", ld, ff.Family, ff.Sources, ff.Italic, ff.MinWeight, ff.MaxWeight, ff.Ranges)
 	if r.fontFaces[key] {
 		return
@@ -79,4 +80,15 @@ func (r *run) ownFonts(ld *loader) *font.Collection {
 	c := r.newFonts()
 	r.objFonts[ld] = c
 	return c
+}
+
+// checkPreload checks the arguments of PreloadFont.
+func checkPreload(rawURL string, data []byte) error {
+	if u, err := url.Parse(rawURL); err != nil || !u.IsAbs() {
+		return fmt.Errorf("%w %q", errRelativeURL, rawURL)
+	}
+	if !font.IsFont(data) {
+		return fmt.Errorf("%w for %s", errNotFont, rawURL)
+	}
+	return nil
 }

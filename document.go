@@ -188,7 +188,8 @@ func (d *Document) AddTOC(opts ...TOCObjectOption) { d.add(kindTOC, "", "", fals
 // .woff, .woff2; TrueType or CFF outlines) available to the document in
 // addition to the system fonts, under its own family names. The file is read
 // now: one that cannot be opened or holds no usable font is reported by Err,
-// and converting the document fails with that error.
+// and converting the document fails with that error. PreloadFont instead
+// answers the document's own @font-face sources with fonts held in memory.
 func (d *Document) AddFont(path string) {
 	faces, err := font.ScanFile(path)
 	if err != nil {
