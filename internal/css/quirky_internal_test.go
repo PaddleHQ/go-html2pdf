@@ -71,3 +71,35 @@ func TestUnitlessPageDeclarationsByMode(t *testing.T) {
 		assert.Equal(t, want, c.Page()["margin-top"], "quirks %v", quirks)
 	}
 }
+
+// In quirks mode QtWebKit reads a color written without '#' (three or six
+// hex digits, or a number padded to six digits) as a hex color.
+func TestHashlessColorsByMode(t *testing.T) {
+	tests := []struct {
+		name, css, prop, quirks, standards string
+	}{
+		{"ident", `#t{color:blue; color:ff0000}`, "color", "#ff0000", "blue"},
+		{"short", `#t{color:blue; color:fc0}`, "color", "#fc0", "blue"},
+		{"digits first", `#t{color:blue; color:00ff00}`, "color", "#00ff00", "blue"},
+		{"number", `#t{color:blue; color:123456}`, "color", "#123456", "blue"},
+		{"number padded", `#t{color:blue; color:123}`, "color", "#000123", "blue"},
+		{
+			"background-color", `#t{background-color:blue; background-color:abcdef}`,
+			"background-color", "#abcdef", "blue",
+		},
+		{
+			"border shorthand", `#t{border:1px solid blue; border:1px solid ff0000}`,
+			"border-top-color", "#ff0000", "blue",
+		},
+		{"four digits", `#t{color:blue; color:abcd}`, "color", "blue", "blue"},
+		{"not hex", `#t{color:blue; color:ffgg00}`, "color", "blue", "blue"},
+		{"keyword stays", `#t{color:blue; color:red}`, "color", "red", "red"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			html := `<p id=t>`
+			assert.Equal(t, tt.quirks, cascadeMode(t, tt.css, html, true)[tt.prop], "quirks")
+			assert.Equal(t, tt.standards, cascadeMode(t, tt.css, html, false)[tt.prop], "standards")
+		})
+	}
+}
