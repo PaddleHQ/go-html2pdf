@@ -1,0 +1,19 @@
+<!-- golden: width=400 forms -->
+<style>
+body{margin:0;font:13px/18px Helvetica}
+label{display:inline-block;width:90px}
+div{margin:4px 0}
+</style>
+<form>
+<div><label>Name</label><input type="text" value="Ada Lovelace"></div>
+<div><label>Empty</label><input type="text" placeholder="hint"></div>
+<div><label>Password</label><input type="password" value="secret"></div>
+<div><label>Sized</label><input type="text" size="10" style="width:200px"></div>
+<div><label>Notes</label><textarea rows="3" cols="30">Some notes
+on two lines</textarea></div>
+<div><label>Choice</label><select><option>First</option><option selected>Second</option></select></div>
+<div><label>Check</label><input type="checkbox" checked> on <input type="checkbox"> off</div>
+<div><label>Radio</label><input type="radio" name="r" checked> a <input type="radio" name="r"> b</div>
+<div><input type="submit" value="Send"> <button type="button">Cancel</button> <input type="button" value="Plain"></div>
+<fieldset><legend>Group</legend><input type="text" value="inside"></fieldset>
+</form>
