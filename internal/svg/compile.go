@@ -13,6 +13,9 @@ import (
 const (
 	// maxDepth caps element nesting, counting <use> expansion.
 	maxDepth = 256
+	// maxTreeDepth bounds the render tree depth: an element adds at most four
+	// levels (viewport clip and content, clip and opacity wrappers).
+	maxTreeDepth = 4 * maxDepth
 	// maxNodes caps the size of the render tree, which bounds the work a
 	// document full of nested <use> references can cause.
 	maxNodes = 200000
@@ -601,7 +604,7 @@ func (c *compiler) innerBoundsOf(n *node) innerBounds {
 
 // addBounds extends b by n's geometry placed through m.
 func (c *compiler) addBounds(b *bounds, n *node, m pdf.Matrix, depth int) {
-	if depth > maxDepth {
+	if depth > maxTreeDepth {
 		return
 	}
 	m = n.m.Mul(m)
