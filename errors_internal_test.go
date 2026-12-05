@@ -29,7 +29,7 @@ func TestErrorText(t *testing.T) {
 		},
 		{
 			"invalid page size", errOf3(pageGeometry(&globalOptions{PageWidth: "0"})), errInvalidPageSize,
-			"html2pdf: invalid option PageWidth and PageHeight: invalid page size 0x841.8897637795275",
+			"html2pdf: invalid option PageWidth and PageHeight: invalid page size 0x842",
 		},
 		{
 			"page width", errOf3(pageGeometry(&globalOptions{PageWidth: "x"})), errInvalidLength,
