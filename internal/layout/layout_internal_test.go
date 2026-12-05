@@ -417,7 +417,7 @@ func TestIntrinsicWidthsUseHintedAdvances(t *testing.T) {
 	assert.InDelta(t, 37.76, rd[0].W, 0.01, "less than two pixels apart: the exact width")
 	rd = rects(float("WWWWW"), red)
 	require.Len(t, rd, 1)
-	assert.InDelta(t, 45, rd[0].W, 0.01, "two pixels or more apart: the hinted width")
+	assert.InDelta(t, 47.2, rd[0].W, 0.01, "a word's min-content width is never less than its exact width")
 	r := float("WWW WWW")
 	rd = rects(r, red)
 	require.Len(t, rd, 1)
