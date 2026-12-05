@@ -382,16 +382,23 @@ func closerOf(k tokKind) tokKind {
 // the block whose content starts at s[i], or len(s). Nested blocks are
 // skipped whole, each ended only by its own closer.
 func skipBlock(s string, i int, closer tokKind) int {
+	end, _ := blockEnd(s, i, closer)
+	return end
+}
+
+// blockEnd is skipBlock that also reports whether the block was closed
+// before the end of s.
+func blockEnd(s string, i int, closer tokKind) (end int, closed bool) {
 	open := []tokKind{closer}
 	for {
 		t, j := nextToken(s, i)
 		switch {
 		case t.kind == tkEOF:
-			return j
+			return j, false
 		case t.kind == open[len(open)-1]:
 			open = open[:len(open)-1]
 			if len(open) == 0 {
-				return j
+				return j, true
 			}
 		default:
 			if c := closerOf(t.kind); c != tkEOF {
