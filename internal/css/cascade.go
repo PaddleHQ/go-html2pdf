@@ -220,6 +220,7 @@ type Cascade struct {
 	results       resultCache
 	bits          map[*dom.Node]uint64 // ancestorBits by element, memoized
 	quirks        bool
+	strictValues  bool // drop quirky declarations; see SetQuirks
 	pages         []pageEntry
 }
 
@@ -278,10 +279,13 @@ func NewCascade() *Cascade {
 	return c
 }
 
-// SetQuirks makes class and id selectors match ASCII case-insensitively,
-// as QtWebKit does in a quirks-mode document.
+// SetQuirks sets the document's mode, as QtWebKit applies it. In quirks
+// mode class and id selectors match ASCII case-insensitively; in standards
+// mode quirky declarations (see Declaration.Quirky) are dropped. A cascade
+// whose mode is never set accepts quirky declarations.
 func (c *Cascade) SetQuirks(quirks bool) {
 	c.quirks = quirks
+	c.strictValues = !quirks
 	for _, ix := range [3]*ruleIndex{c.main, c.before, c.after} {
 		ix.reindex(quirks)
 	}
@@ -410,6 +414,9 @@ func (c *Cascade) Page(pseudos ...string) map[string]string {
 			if d.Pending != "" {
 				continue // var() has no element to resolve against in @page
 			}
+			if d.Quirky && c.strictValues {
+				continue
+			}
 			r := [2]int{precedence(e.origin, d.Important), spec}
 			if old, ok := rank[d.Name]; !ok || cmp.Or(cmp.Compare(r[0], old[0]), cmp.Compare(r[1], old[1])) >= 0 {
 				out[d.Name], rank[d.Name] = d.Value, r
@@ -470,7 +477,7 @@ func (c *Cascade) Compute(n *dom.Node) *Computed {
 		inline = ParseDeclarations(style, c.base)
 	}
 	out := &Computed{Decls: make(map[string]string, declCount(ms)+len(hints)+len(inline))}
-	apply(out, ms, hints, inline)
+	apply(out, ms, hints, inline, c.strictValues)
 	c.results.put(key, out)
 	return out
 }
@@ -503,7 +510,7 @@ func (c *Cascade) ComputePseudo(n *dom.Node, pseudo string) *Computed {
 		return out
 	}
 	out := &Computed{Decls: make(map[string]string, declCount(ms))}
-	apply(out, ms, nil, nil)
+	apply(out, ms, nil, nil, c.strictValues)
 	if _, ok := out.Decls["content"]; !ok {
 		out = nil
 	}
@@ -516,10 +523,10 @@ var modernDisplay = ascii.Words("flex inline-flex -webkit-flex -webkit-inline-fl
 
 // setDecls writes the declarations of ds whose importance is important
 // into out, also recording a display value old WebKit parses as
-// LegacyDisplay.
-func setDecls(out *Computed, ds []Declaration, important bool) {
+// LegacyDisplay. strict drops quirky declarations.
+func setDecls(out *Computed, ds []Declaration, important, strict bool) {
 	for _, d := range ds {
-		if d.Important != important {
+		if d.Important != important || d.Quirky && strict {
 			continue
 		}
 		out.Decls[d.Name] = d.Value
@@ -551,8 +558,8 @@ func declCount(ms []*entry) int {
 // UA, user, presentational hints (the start of the author level, as in
 // WebKit and HTML), author, inline style, then !important declarations of
 // author rules, inline style, user and UA.
-func apply(out *Computed, ms []*entry, hints, inline []Declaration) {
-	set := func(ds []Declaration, important bool) { setDecls(out, ds, important) }
+func apply(out *Computed, ms []*entry, hints, inline []Declaration, strict bool) {
+	set := func(ds []Declaration, important bool) { setDecls(out, ds, important, strict) }
 	i := 0
 	for ; i < len(ms) && ms[i].origin != OriginAuthor; i++ {
 		set(ms[i].decls, false)
