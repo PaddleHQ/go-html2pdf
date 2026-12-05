@@ -1385,10 +1385,12 @@ func (c *ctx) outerMinMax(b *Box) (mn, mx float64) {
 		}
 		mn, mx = w, w
 	}
-	if st.MinW.U == UPx {
+	// Tables take neither min-width nor max-width (see clampWidth), so
+	// neither bounds what they contribute to their container's widths.
+	if st.MinW.U == UPx && !b.isTable() {
 		mn, mx = max(mn, st.MinW.V), max(mx, st.MinW.V)
 	}
-	if st.MaxW.U == UPx && b.Kind == KBlock {
+	if st.MaxW.U == UPx && b.Kind == KBlock && !b.isTable() {
 		mn, mx = min(mn, st.MaxW.V), min(mx, st.MaxW.V)
 	}
 	e := c.hExtra(b, 0) + st.Margin[left].px(0) + st.Margin[right].px(0)
