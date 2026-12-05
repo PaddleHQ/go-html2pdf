@@ -20,6 +20,7 @@ func TestResourcesSubsetOfLayout(t *testing.T) {
 <div style="height:5px;visibility:hidden;background:url(hidden.png)"></div>
 <p><span style="background:url(inline.png)">x</span></p>
 <table><tr style="background:url(row.png)"><td>c</td></tr></table>
+<div style="display:table"><div style="display:table-row-group"><img src="csstable.png"></div></div>
 <video><img src="video.png"></video>
 <object><div style="height:5px;background:url(object.png)"></div></object>
 <button><img src="button.png"></button>
@@ -30,9 +31,9 @@ func TestResourcesSubsetOfLayout(t *testing.T) {
 		cfg  Config
 		want []string
 	}{
-		{"all", Config{}, []string{"img.png", "block.png", "row.png", "button.png"}},
+		{"all", Config{}, []string{"img.png", "block.png", "row.png", "csstable.png", "button.png"}},
 		{"no images", Config{NoImages: true}, []string{"block.png", "row.png"}},
-		{"no backgrounds", Config{NoBackground: true}, []string{"img.png", "button.png"}},
+		{"no backgrounds", Config{NoBackground: true}, []string{"img.png", "csstable.png", "button.png"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			doc := dom.Parse(src)
