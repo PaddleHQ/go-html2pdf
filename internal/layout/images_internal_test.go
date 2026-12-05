@@ -65,7 +65,7 @@ func TestLeafElemsBuiltWhole(t *testing.T) {
 		"embed", "math", "a", "button", "h1", "div", "span", "table", "p",
 	} {
 		n := &dom.Node{Type: dom.ElementNode, Tag: tag}
-		_, whole := c.buildTag(&Box{Node: n, St: &Style{}}, &Style{}, &buildEnv{})
+		_, whole := c.buildTag(&Box{Node: n, St: &Style{}}, &Style{}, &buildEnv{}, nil)
 		assert.Equal(t, leafElems.Has(tag), whole, tag)
 	}
 }
