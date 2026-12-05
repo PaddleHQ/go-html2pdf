@@ -59,9 +59,11 @@ func TestGoldenLayout(t *testing.T) {
 					k, v, _ := strings.Cut(f, "=")
 					switch k {
 					case "width":
-						width, _ = strconv.ParseFloat(v, 64)
+						width, err = strconv.ParseFloat(v, 64)
+						require.NoErrorf(t, err, "golden option %q", f)
 					case "page":
-						pageH, _ = strconv.ParseFloat(v, 64)
+						pageH, err = strconv.ParseFloat(v, 64)
+						require.NoErrorf(t, err, "golden option %q", f)
 					default:
 						require.Failf(t, "unknown golden option", "option %q", f)
 					}
