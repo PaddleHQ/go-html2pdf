@@ -12,6 +12,11 @@ type FontFace struct {
 	Family  string   // as declared, unquoted, original case
 	Sources []string // absolute URLs of TrueType/OpenType (or untyped) sources, in order
 	Italic  bool
+	// Local is set when src reaches a local() before any usable url(), and
+	// Sources is then empty: QtWebKit draws such a rule with the installed
+	// family of the rule's own name, whatever local() names, and fetches
+	// nothing.
+	Local bool
 	// MinWeight and MaxWeight are the font-weight descriptor: one weight
 	// (both equal, 400 by default) or a range such as "100 900".
 	MinWeight, MaxWeight int
@@ -214,7 +219,7 @@ func (p *parser) fontFace(block string) {
 		case "font-family":
 			f.Family = fontFaceFamily(d.value)
 		case "src":
-			f.Sources = p.fontSources(d.value) // a later src replaces earlier ones
+			f.Sources, f.Local = p.fontSources(d.value) // a later src replaces earlier ones
 		case "font-weight":
 			if lo, hi, ok := fontFaceWeight(d.value); ok {
 				f.MinWeight, f.MaxWeight = lo, hi
@@ -225,10 +230,13 @@ func (p *parser) fontFace(block string) {
 			f.Italic = fontFaceItalic(d.value)
 		}
 	}
-	if f.Family != "" && len(f.Sources) > 0 {
+	if f.Family != "" && f.hasSource() {
 		p.sheet.FontFaces = append(p.sheet.FontFaces, f)
 	}
 }
+
+// hasSource reports whether the rule has a usable source.
+func (f *FontFace) hasSource() bool { return len(f.Sources) > 0 || f.Local }
 
 // fontFaceItalic reports whether a font-style descriptor is italic or
 // oblique.
@@ -342,19 +350,23 @@ func unicodeRangeBound(s string, wild bool) (lo, hi rune, ok bool) {
 	return lo, hi, true
 }
 
-func (p *parser) fontSources(v string) []string {
-	var out []string
+// fontSources returns the usable url() sources of a src descriptor, or
+// local when a local() comes before any of them.
+func (p *parser) fontSources(v string) (out []string, local bool) {
 	for _, part := range splitTop(v, ',') {
 		u, end, ok := urlAt(part, 0)
 		if !ok || u == "" {
-			continue // local(...) and anything unrecognized
+			if t, _ := nextToken(part, 0); t.kind == tkFunction && strings.EqualFold(t.value, "local") && len(out) == 0 {
+				return nil, true
+			}
+			continue // anything unrecognized
 		}
 		switch fontFormat(part[end:]) {
 		case "", "truetype", "opentype", "ttf", "otf", "woff", "woff2":
 			out = append(out, ResolveURL(p.o.BaseURL, u))
 		}
 	}
-	return out
+	return out, false
 }
 
 // fontFormat returns the lower-cased argument of the format() after a
