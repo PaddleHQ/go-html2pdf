@@ -197,6 +197,10 @@ func TestHostileInputs(t *testing.T) {
 		{name: "many floats", html: rep("<div style='float:left;width:1px;height:1px'></div>", 20000)},
 		{name: "big TOC", html: rep("<h1>Heading</h1>", 2000), withTOC: true},
 		{name: "box budget", html: rep("<p>x</p>", 5000), opts: []Option{MaxBoxes(1000)}, limit: true},
+		// Each level re-lays its rows at their screen offset; nested, that
+		// must not multiply per level.
+		{name: "nested tables over a page", html: nest("<table><tr><td>aaaa bbbb cccc dddd eeee ffff</td></tr><tr><td>",
+			"</td></tr></table>", 16, rep("<p>x</p>", 60))},
 		{name: "svg use cycles", html: "<svg><g id=a><use href='#a'/></g><use id=b href='#c'/><use id=c href='#b'/></svg>"},
 		{name: "svg deep groups", html: "<svg>" + nest("<g>", "</g>", 50000, "<rect width=1 height=1/>") + "</svg>"},
 		{name: "png declaring 16000x16000", html: "<img width=10 src='" + dataURI("image/png", pngHeader(16000, 16000)) + "'>", maxMB: 100},

@@ -100,6 +100,14 @@ type ctx struct {
 	// rowStruts is how far the table rows laid out since it was reset moved
 	// down to start a page (see tableLayout.row).
 	rowStruts float64
+	// screenMemo holds the screen-layout heights of rows laid out at a
+	// position, so laying a row out again there reuses them instead of
+	// re-running the extra layouts of every table nested in it; screenAt
+	// counts the throwaway layouts at a screen offset in progress, and
+	// screenReplay the layouts again at the printed position.
+	screenMemo   map[screenKey]screenRow
+	screenAt     int
+	screenReplay int
 	// baseline of the last line box laid out (for inline-block alignment)
 	lastBaseline float64
 	treeOrd      int     // boxes built so far (Box.ord)
