@@ -38,6 +38,16 @@ func Root(t testing.TB) string {
 	}
 }
 
+// Fixture reads testdata/<rel> under the module root, with CRLF line ends
+// turned into LF so a Windows checkout gives the same text.
+func Fixture(t testing.TB, rel string) string {
+	t.Helper()
+	//nolint:gosec // G304: rel names a test fixture chosen by the calling test, not user input
+	b, err := os.ReadFile(filepath.Join(Root(t), "testdata", filepath.FromSlash(rel)))
+	require.NoError(t, err)
+	return strings.ReplaceAll(string(b), "\r\n", "\n")
+}
+
 // Compare checks got against testdata/golden/<name>.txt. With update (the
 // calling test's -update flag) or UPDATE_GOLDEN=1 the file is rewritten
 // instead.
@@ -50,10 +60,10 @@ func Compare(t testing.TB, name, got string, update bool) {
 	}
 	//nolint:gosec // G304: path is a golden file under testdata chosen by the calling test, not user input
 	b, err := os.ReadFile(path)
-	require.NoError(t, err, "run the tests with -update to create it (go test ./internal/layout -run Golden -update)")
+	require.NoError(t, err, "run the tests with -update to create it (go test . ./internal/layout -run Golden -update)")
 	want := strings.ReplaceAll(string(b), "\r\n", "\n")
 	assert.Equal(t, want, got, "%s differs from the golden file; if the change is intended, run\n"+
-		"  go test ./internal/layout -run Golden -update", path)
+		"  go test . ./internal/layout -run Golden -update", path)
 }
 
 // write replaces the golden file at path with got.
