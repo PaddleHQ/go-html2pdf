@@ -1180,6 +1180,7 @@ func (r *run) layoutConfig(st *objState, base string, vw, pageH float64) layout.
 		NoBackground: o.NoBackground,
 		Forms:        o.EnableForms,
 		Tagged:       r.g.tagged,
+		MaxPages:     r.limits().pages,
 		Check: func(boxes int) error {
 			if err := r.stop(); err != nil {
 				return err
