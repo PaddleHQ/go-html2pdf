@@ -6,6 +6,7 @@ import (
 	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 	"github.com/PaddleHQ/go-html2pdf/internal/css"
 	"github.com/PaddleHQ/go-html2pdf/internal/dom"
+	"github.com/PaddleHQ/go-html2pdf/internal/font"
 	"github.com/PaddleHQ/go-html2pdf/internal/pdf"
 )
 
@@ -88,6 +89,7 @@ type shapeLeaf struct {
 func (*shapeLeaf) isLeaf() {}
 
 type compiler struct {
+	fonts   *font.Collection
 	cascade *css.Cascade
 	root    *dom.Node
 	ids     map[string]*dom.Node
@@ -254,6 +256,8 @@ func (c *compiler) content(n *dom.Node, tag string, st *style, vp viewport, dept
 		return c.use(n, st, vp, depth)
 	case tagPath, tagRect, tagCircle, tagEllipse, tagLine, tagPolyline, tagPolygon:
 		return c.shape(n, tag, st, vp)
+	case "text":
+		return c.text(n, st, vp)
 	}
 	return nil
 }
@@ -614,9 +618,12 @@ func (c *compiler) addBounds(b *bounds, n *node, m pdf.Matrix, depth int) {
 // into b's. The geometry visited is charged to the work budget.
 func (c *compiler) addContent(b *bounds, n *node, m pdf.Matrix, depth int) {
 	c.work++
-	if s, ok := n.leaf.(*shapeLeaf); ok {
-		b.addPath(s.path, m)
-		c.work += len(s.path)
+	switch l := n.leaf.(type) {
+	case *shapeLeaf:
+		b.addPath(l.path, m)
+		c.work += len(l.path)
+	case *textLeaf:
+		b.addRect(l.box(), m)
 	}
 	for _, k := range n.kids {
 		c.addBounds(b, k, m, depth+1)
