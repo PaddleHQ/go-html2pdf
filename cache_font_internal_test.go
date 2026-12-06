@@ -119,6 +119,35 @@ func TestCacheFonts(t *testing.T) {
 	assert.LessOrEqual(t, st.Bytes, int64(len(woff2))*2+2*cacheEntryOverhead+200, "small cache bytes")
 }
 
+func TestPreloadFont(t *testing.T) {
+	woff2 := richWOFF2(t)
+	s, hits := fontServer(t, 0, map[string][]byte{"/a.woff2": woff2, "/b.woff2": woff2})
+	page := fontPage(map[string]string{"Web A": s.URL + "/a.woff2", "Web B": s.URL + "/b.woff2#frag"})
+	want := mustConvert(t, page)
+	hits.Store(0)
+	preload := []Option{PreloadFont(s.URL+"/a.woff2#x", woff2), PreloadFont(s.URL+"/b.woff2", woff2)}
+	got := mustConvert(t, page, preload...)
+	assert.True(t, bytes.Equal(got, want), "preloaded fonts give a different PDF")
+	cache := NewCache(1 << 20)
+	for range 2 {
+		got := mustConvert(t, page, slices.Concat(preload, []Option{ResourceCache(cache)})...)
+		assert.True(t, bytes.Equal(got, want), "preloaded fonts with a cache give a different PDF")
+	}
+	assert.Zero(t, hits.Load(), "requests for preloaded fonts")
+	st := cache.Stats()
+	assert.Equal(t, int64(1), st.FontDecodes, "font decodes")
+	assert.Equal(t, int64(3), st.FontHits, "font hits")
+	assert.Zero(t, st.Misses, "fetches")
+	// A page option: it applies to the object it is given to.
+	pd := []PageOption{PreloadFont(s.URL+"/a.woff2", woff2), PreloadFont(s.URL+"/b.woff2", woff2)}
+	d := New()
+	d.AddHTML(page, pd...)
+	d.AddHTML(page)
+	_, err := d.Bytes()
+	require.NoError(t, err)
+	assert.Equal(t, int32(2), hits.Load(), "requests, want 2 for the second object")
+}
+
 func TestCacheFontsConcurrent(t *testing.T) {
 	woff2 := richWOFF2(t)
 	s, hits := fontServer(t, 20*time.Millisecond, map[string][]byte{"/a.woff2": woff2, "/b.woff2": woff2, "/c.woff2": woff2})
@@ -136,4 +165,32 @@ func TestCacheFontsConcurrent(t *testing.T) {
 	}
 	wg.Wait()
 	assert.Equal(t, int32(3), hits.Load(), "font requests from 8 concurrent conversions")
+}
+
+// PreloadFont rejects a relative URL or data that is not a font when it is
+// given, as an invalid option.
+func TestPreloadFontInvalid(t *testing.T) {
+	woff2 := richWOFF2(t)
+	for _, c := range []struct {
+		name, url string
+		data      []byte
+		err       error
+		text      string
+	}{
+		{"relative", "fonts/a.woff2", woff2, errRelativeURL, `html2pdf: invalid option PreloadFont: not an absolute URL "fonts/a.woff2"`},
+		{
+			"not a font", "https://example.com/a.woff2", []byte("<html>"), errNotFont,
+			"html2pdf: invalid option PreloadFont: data is not a TrueType, OpenType, WOFF or WOFF2 font for https://example.com/a.woff2",
+		},
+	} {
+		d := New()
+		d.AddHTML("<p>x</p>", PreloadFont(c.url, c.data))
+		err := d.Err()
+		require.ErrorIs(t, err, ErrInvalidOption, c.name)
+		require.ErrorIs(t, err, c.err, c.name)
+		assert.EqualError(t, err, c.text, c.name)
+	}
+	d := New()
+	d.AddHTML("<p>x</p>", PreloadFont("https://example.com/a.woff2", woff2))
+	assert.NoError(t, d.Err())
 }
