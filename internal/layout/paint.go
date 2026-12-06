@@ -100,6 +100,11 @@ type Painter struct {
 	Stop  func() bool
 	alpha float64
 	clips []float64 // alpha at each open IClipPush
+	// Struct, if set, makes Draw mark the content it paints for tagged PDF:
+	// it returns the structure element of an Item.Tag, or nil to mark the
+	// item as an artifact.
+	Struct func(tag int32) *pdf.StructElem
+	mk     markState
 }
 
 func (p *Painter) vector(url string) func(x, y, w, h float64) {
@@ -131,8 +136,12 @@ func (p *Painter) Draw(items []Item) {
 			break
 		}
 		it := &items[i]
+		if p.Struct != nil {
+			p.mark(it)
+		}
 		p.drawItem(it)
 	}
+	p.endMark()
 	for len(p.clips) > 0 {
 		p.unclip()
 	}
