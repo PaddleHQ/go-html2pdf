@@ -1,0 +1,19 @@
+# block-flow: width=500 page=0 height=368 overflow=500 background=#00000000
+page 1
+  text x=0 y=20 w=120.02 h=20 base=38 size=24 color=#000000 font=Helvetica-Bold "Block flow"
+  heading x=0 y=20 w=500 h=20 level=1 "Block flow"
+  text x=0 y=52 w=457.86 h=20 base=67 size=14 color=#000000 font=Helvetica "First paragraph collapses its top margin with the heading's bottom margin."
+  rect x=0 y=84 w=500 h=10 color=#cc0000
+  rect x=0 y=124 w=500 h=10 color=#0000cc
+  rect x=0 y=149 w=500 h=5 color=#cc0000
+  rect x=86 y=179 w=328 h=60 color=#eeeeee border[t:2 solid #333333 r:2 solid #333333 b:2 solid #333333 l:2 solid #333333]
+  text x=100 y=189 w=276.28 h=20 base=204 size=14 color=#000000 font=Helvetica "Padded and bordered box, centred with auto"
+  text x=100 y=209 w=53.68 h=20 base=224 size=14 color=#000000 font=Helvetica "margins."
+  rect x=0 y=244 w=500 h=10 color=#00aa00
+  rect x=0 y=266 w=240 h=60 color=#ffffee
+  text x=0 y=266 w=211.62 h=20 base=281 size=14 color=#000000 font=Helvetica "Constrained width and a minimum"
+  text x=0 y=286 w=140.87 h=20 base=301 size=14 color=#000000 font=Helvetica "height on a paragraph."
+  rect x=0 y=338 w=500 h=30 color=#ddeeff
+  clip x=0 y=338 w=500 h=30
+  text x=0 y=358 w=130.7 h=20 base=373 size=14 color=#000000 font=Helvetica "BFC contains margin"
+  endclip

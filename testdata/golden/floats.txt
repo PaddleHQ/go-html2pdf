@@ -1,0 +1,26 @@
+# floats: width=480 page=0 height=345 overflow=480 background=#00000000
+page 1
+  rect x=0 y=10 w=480 h=102 border[t:1 solid #444444 r:1 solid #444444 b:1 solid #444444 l:1 solid #444444]
+  rect x=1 y=11 w=100 h=60 color=#cc0000
+  rect x=399 y=11 w=80 h=90 color=#0000cc
+  text x=111 y=11 w=272.37 h=20 base=26 size=14 color=#000000 font=Helvetica "Text flows around a left and a right float and"
+  text x=111 y=31 w=275.51 h=20 base=46 size=14 color=#000000 font=Helvetica "then continues beneath them once the floats"
+  text x=111 y=51 w=259.92 h=20 base=66 size=14 color=#000000 font=Helvetica "end, which needs a few lines of content to"
+  text x=111 y=71 w=36.57 h=20 base=86 size=14 color=#000000 font=Helvetica "show."
+  rect x=0 y=122 w=480 h=152 border[t:1 solid #444444 r:1 solid #444444 b:1 solid #444444 l:1 solid #444444]
+  rect x=1 y=123 w=100 h=60 color=#cc0000
+  rect x=111 y=123 w=100 h=60 color=#00aa00
+  rect x=221 y=123 w=100 h=60 color=#ffaa00
+  rect x=331 y=123 w=100 h=60 color=#aa00aa
+  rect x=1 y=193 w=100 h=60 color=#00aaaa
+  rect x=1 y=263 w=478 h=10 color=#dddddd
+  rect x=0 y=284 w=480 h=2 border[t:1 solid #444444 r:1 solid #444444 b:1 solid #444444 l:1 solid #444444]
+  rect x=1 y=285 w=239 h=20 color=#eeeeff
+  text x=1 y=285 w=49.81 h=20 base=300 size=14 color=#000000 font=Helvetica "Left half"
+  rect x=240 y=285 w=239 h=20 color=#ffeeee
+  text x=240 y=285 w=59.14 h=20 base=300 size=14 color=#000000 font=Helvetica "Right half"
+  rect x=0 y=305 w=480 h=40 color=#eeffee
+  clip x=0 y=305 w=480 h=40
+  rect x=0 y=305 w=60 h=40 color=#66aa66
+  text x=60 y=305 w=184.42 h=20 base=320 size=14 color=#000000 font=Helvetica "Contained by overflow hidden"
+  endclip

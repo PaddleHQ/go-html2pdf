@@ -1,0 +1,13 @@
+<!-- golden: width=400 page=200 -->
+<style>
+body{margin:0;font:14px/20px Helvetica}
+.blk{height:60px;background:#cde;margin:0}
+</style>
+<div class="blk">Block 1</div>
+<div class="blk" style="page-break-before:always;background:#edc">Forced new page (before)</div>
+<div class="blk" style="page-break-after:always;background:#dec">Break after this one</div>
+<div class="blk">Starts page four</div>
+<div class="blk" style="page-break-inside:avoid;height:90px;background:#fcc">Avoid inside, 90px: moves to the next page when it would straddle</div>
+<p style="margin:0">A paragraph that straddles a page boundary: line one, line two, line three, line four, line five, line six, line seven, line eight, line nine, line ten, line eleven, line twelve, line thirteen, line fourteen, line fifteen, line sixteen, line seventeen, line eighteen, line nineteen, line twenty, line twenty-one, line twenty-two, line twenty-three, line twenty-four.</p>
+<h2 style="page-break-before:always">Heading on a new page</h2>
+<div style="page-break-inside:avoid;height:250px;background:#eee">Taller than a page, cannot be avoided</div>

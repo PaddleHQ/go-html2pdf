@@ -1,0 +1,188 @@
+package font
+
+import (
+	"sort"
+	"strings"
+	"sync"
+	"unicode"
+)
+
+// Glyph fallback through the system fonts: the script's preferred families,
+// then fallbackFamilies, then every other family, in a fixed order.
+
+// CJK families, most common first. Each script prefers its own list, then
+// the others (which share the Han repertoire).
+var (
+	chineseFamilies = []string{
+		"pingfang sc", "hiragino sans gb", "heiti sc", "stheiti", "songti sc",
+		"noto sans cjk sc", "noto sans sc", "source han sans sc", "source han sans cn",
+		"noto serif cjk sc", "wenquanyi zen hei", "wenquanyi micro hei", "ar pl uming cn",
+		"ar pl ukai cn", "microsoft yahei", "simsun", "simhei", "droid sans fallback",
+		"pingfang tc", "noto sans cjk tc", "source han sans tc", "microsoft jhenghei", "mingliu",
+	}
+	japaneseFamilies = []string{
+		"hiragino sans", "hiragino kaku gothic pron", "hiragino kaku gothic pro",
+		"noto sans cjk jp", "noto sans jp", "source han sans jp", "source han sans",
+		"noto serif cjk jp", "ipaexgothic", "ipagothic", "takaogothic", "vl gothic",
+		"yu gothic", "meiryo", "ms gothic", "hiragino mincho pron",
+	}
+	koreanFamilies = []string{
+		"apple sd gothic neo", "noto sans cjk kr", "noto sans kr", "source han sans kr",
+		"source han sans k", "noto serif cjk kr", "nanumgothic", "un dotum", "malgun gothic",
+		"gulim", "applegothic",
+	}
+)
+
+// scriptFamilies returns the families preferred for r's script, if any.
+func scriptFamilies(r rune) [][]string {
+	switch {
+	case unicode.In(r, unicode.Hangul):
+		return [][]string{koreanFamilies, chineseFamilies, japaneseFamilies}
+	case unicode.In(r, unicode.Hiragana, unicode.Katakana) || r == 0x30FC:
+		return [][]string{japaneseFamilies, chineseFamilies, koreanFamilies}
+	case isHanOrCJKSymbol(r):
+		return [][]string{chineseFamilies, japaneseFamilies, koreanFamilies}
+	}
+	return nil
+}
+
+// isHanOrCJKSymbol reports whether r is a Han or Bopomofo character or a
+// CJK symbol or form shared by the CJK scripts.
+func isHanOrCJKSymbol(r rune) bool {
+	return unicode.In(r, unicode.Han, unicode.Bopomofo) ||
+		r >= 0x3000 && r <= 0x303F || // CJK symbols and punctuation
+		r >= 0xFF00 && r <= 0xFFEF || // half- and full-width forms
+		r >= 0x3200 && r <= 0x33FF // enclosed CJK, CJK compatibility
+}
+
+// styledFaces are the system faces for one weight and slant, in style order
+// and without color bitmap faces.
+type styledFaces struct {
+	byFamily map[string][]*Face
+	sweep    []*Face // the faces of every family, in sweep order
+}
+
+// styleKey is a requested weight and slant.
+type styleKey struct {
+	weight int
+	italic bool
+}
+
+// lazyStyled is the styledFaces of one style, built on first use.
+type lazyStyled struct {
+	once sync.Once
+	st   *styledFaces
+}
+
+// styled returns the faces for a style, sorted once per style. Fallback
+// rounds weights (see fallbackWeight), so there are at most 20 styles.
+func (s *systemFonts) styled(weight int, italic bool) *styledFaces {
+	k := styleKey{weight, italic}
+	s.mu.Lock()
+	l := s.styleSets[k]
+	if l == nil {
+		if s.styleSets == nil {
+			s.styleSets = map[styleKey]*lazyStyled{}
+		}
+		l = &lazyStyled{}
+		s.styleSets[k] = l
+	}
+	s.mu.Unlock()
+	l.once.Do(func() { l.st = s.sortStyled(weight, italic) })
+	return l.st
+}
+
+// sortStyled returns the faces of every family in style order, without
+// color bitmap faces.
+func (s *systemFonts) sortStyled(weight int, italic bool) *styledFaces {
+	st := &styledFaces{byFamily: make(map[string][]*Face, len(s.sweep))}
+	for _, fam := range s.sweep {
+		var faces []*Face
+		for _, f := range byStyle(s.byFamily[fam], weight, italic) {
+			if !f.colorBitmaps {
+				faces = append(faces, f)
+			}
+		}
+		st.byFamily[fam] = faces
+		st.sweep = append(st.sweep, faces...)
+	}
+	return st
+}
+
+// fallback finds a system face with a glyph for r, caching the result (nil
+// included).
+func (s *systemFonts) fallback(r rune, weight int, italic bool) *Face {
+	key := fallbackKey{r, weight, italic}
+	s.mu.RLock()
+	f, ok := s.fallbacks[key]
+	s.mu.RUnlock()
+	if ok {
+		return f
+	}
+	f = s.findFallback(r, weight, italic)
+	s.mu.Lock()
+	if len(s.fallbacks) >= maxFallbacks {
+		// The cache lives as long as the process: start over rather than grow.
+		s.fallbacks = map[fallbackKey]*Face{}
+	}
+	s.fallbacks[key] = f
+	s.mu.Unlock()
+	return f
+}
+
+func (s *systemFonts) findFallback(r rune, weight int, italic bool) *Face {
+	st := s.styled(weight, italic)
+	for _, list := range scriptFamilies(r) {
+		if f := firstWithGlyph(st, list, r); f != nil {
+			return f
+		}
+	}
+	if f := firstWithGlyph(st, fallbackFamilies, r); f != nil {
+		return f
+	}
+	// Sweep everything else; hidden (dot-prefixed) system families last.
+	for _, f := range st.sweep {
+		if f.Has(r) {
+			return f
+		}
+	}
+	return nil
+}
+
+// firstWithGlyph returns the first face of the families that has a glyph for
+// r.
+func firstWithGlyph(st *styledFaces, families []string, r rune) *Face {
+	for _, fam := range families {
+		for _, f := range st.byFamily[fam] {
+			if f.Has(r) {
+				return f
+			}
+		}
+	}
+	return nil
+}
+
+// sweepFamilies returns the families in the order of the final fallback
+// sweep: alphabetical, hidden (dot-prefixed) families last.
+func sweepFamilies(families []string) []string {
+	order := append([]string(nil), families...)
+	sort.Slice(order, func(i, j int) bool {
+		hi, hj := strings.HasPrefix(order[i], "."), strings.HasPrefix(order[j], ".")
+		if hi != hj {
+			return hj
+		}
+		return order[i] < order[j]
+	})
+	return order
+}
+
+// Script returns the name of r's Unicode script, such as "Han", "Cyrillic"
+// or "Common", or "Unknown" for an unassigned code point.
+func Script(r rune) string {
+	for name, tab := range unicode.Scripts {
+		if unicode.Is(tab, r) {
+			return name
+		}
+	}
+	return "Unknown"
+}

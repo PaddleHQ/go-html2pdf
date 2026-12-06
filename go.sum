@@ -1,0 +1,10 @@
+github.com/google/brotli/go/brotli v1.2.1 h1:tLXz3C/8wlVA0UXTWwGzY8/c0zYaMULapyZtqxXkrWk=
+github.com/google/brotli/go/brotli v1.2.1/go.mod h1:H2be2ObGAljOfxBqoUED787gaHX8pg0FUqFpX73rxV4=
+github.com/google/brotli/go/cbrotli v1.2.1 h1:3NEHODycoTQr6cCq/yYNyBqcuk9fKRjSuiADFy2V8h8=
+github.com/google/brotli/go/cbrotli v1.2.1/go.mod h1:ntfFuRYK7Wof3cHcU7LaCBVj8ZspNCLwFeL+DVWnC1k=
+github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWDWE=
+github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrHPPCyornHKgEVbtFUmoNlxoYthg=
+go.yaml.in/yaml/v3 v3.0.5 h1:N6y/pJk8buWs9NY5ERU2HSMfm+IuD/OtfdAnq6kESPw=
+go.yaml.in/yaml/v3 v3.0.5/go.mod h1:HVTZu1O7/Vkt2N+BFy8Zza+lnLsABggaTM2ZpNIGuKg=
+golang.org/x/text v0.44.0 h1:YItdp/mQNGnsmrgpcdA5yQ3bnRxCfo/Tj/iByGW9GGo=
+golang.org/x/text v0.44.0/go.mod h1:S4FR1waQ9LbjQTls97SyRjDaUUVkaM+cXwwuG/G+MwY=
