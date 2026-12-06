@@ -23,6 +23,11 @@ func (m Matrix) Mul(n Matrix) Matrix {
 	}
 }
 
+// Apply returns the point (x, y) transformed by m.
+func (m Matrix) Apply(x, y float64) (ax, ay float64) {
+	return m[0]*x + m[2]*y + m[4], m[1]*x + m[3]*y + m[5]
+}
+
 type rgb struct{ r, g, b float64 }
 
 // gstate mirrors the part of the PDF graphics state the page tracks, so that
@@ -55,6 +60,7 @@ type Page struct {
 	stack []gstate
 
 	used         map[*resource]bool
+	links        []link
 	transparency bool
 
 	// inText is set while a BT text object is open: consecutive DrawText
@@ -355,6 +361,19 @@ func (p *Page) DrawImage(img *Image, x, y, w, h float64) {
 	p.end(append(append(append(b, " cm /"...), img.name...), " Do Q"...))
 }
 
+// rect maps a rectangle given in the current (transformed, top-left) space
+// to a PDF /Rect in default user space.
+func (p *Page) rect(x, y, w, h float64) [4]float64 {
+	x1, y1 := math.Inf(1), math.Inf(1)
+	x2, y2 := math.Inf(-1), math.Inf(-1)
+	for _, c := range [4][2]float64{{x, y}, {x + w, y}, {x, y + h}, {x + w, y + h}} {
+		px, py := p.gs.ctm.Apply(c[0], c[1])
+		x1, x2 = min(x1, px), max(x2, px)
+		y1, y2 = min(y1, py), max(y2, py)
+	}
+	return [4]float64{x1, p.height - y2, x2, p.height - y1}
+}
+
 func (p *Page) write(w *pdfWriter) {
 	for len(p.stack) > 0 {
 		p.Restore()
@@ -363,12 +382,43 @@ func (p *Page) write(w *pdfWriter) {
 	contentID := w.alloc()
 	w.stream(contentID, "", p.buf.Bytes(), true)
 
+	annots := p.writeAnnots(w)
 	body := fmt.Sprintf("<< /Type /Page /Parent %s /MediaBox [0 0 %s] /Resources << %s >> /Contents %s",
 		ref(pagesObj), nums(p.width, p.height), p.resources(), ref(contentID))
 	if p.transparency {
 		body += " /Group << /Type /Group /S /Transparency /CS /DeviceRGB >>"
 	}
+	if len(annots) > 0 {
+		body += " /Annots [" + strings.Join(annots, " ") + "]"
+	}
 	w.object(p.id, body+" >>")
+}
+
+// writeAnnots writes the link annotations of the page and returns
+// references to them and to the page's form fields, fields first.
+func (p *Page) writeAnnots(w *pdfWriter) []string {
+	d := p.doc
+	var annots []string
+	for _, f := range d.fields {
+		if f.page == p {
+			annots = append(annots, ref(f.id))
+		}
+	}
+	for _, l := range p.links {
+		body := "<< /Type /Annot /Subtype /Link /Rect " + l.rect + " /F 4 /Border [0 0 0]"
+		if l.uri == "" && (l.page < 0 || l.page >= len(d.pages)) {
+			continue
+		}
+		id := w.alloc()
+		if l.uri != "" {
+			body += " /A << /S /URI /URI " + w.str(id, []byte(l.uri)) + " >>"
+		} else {
+			body += " /Dest " + d.dest(l.page, l.y)
+		}
+		w.object(id, body+" >>")
+		annots = append(annots, ref(id))
+	}
+	return annots
 }
 
 // resources returns the contents of the page's resource dictionary.
@@ -392,4 +442,11 @@ func (p *Page) resources() string {
 		res.WriteString(" >>")
 	}
 	return res.String()
+}
+
+// dest returns an XYZ destination for a top-left y on the given page.
+func (d *Document) dest(page int, y float64) string {
+	p := d.pages[page]
+	top := max(0, min(p.height, p.height-y))
+	return fmt.Sprintf("[%s /XYZ 0 %s null]", ref(p.id), num(top))
 }
