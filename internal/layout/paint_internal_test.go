@@ -23,8 +23,14 @@ type paintTest struct {
 
 func newPaintTest(t *testing.T) *paintTest {
 	t.Helper()
+	return newPaintTestTagged(t, false)
+}
+
+func newPaintTestTagged(t *testing.T, tagged bool) *paintTest {
+	t.Helper()
 	doc := pdf.New()
 	doc.SetCompression(false)
+	require.NoError(t, doc.SetTagged(tagged))
 	return &paintTest{t: t, doc: doc, p: Painter{Page: doc.AddPage(600, 800)}}
 }
 
@@ -406,4 +412,47 @@ q
 0 0 5 5 re W n
 Q
 `, got, "the opacity of a clip's content ends with the clip")
+}
+
+func TestPaintMarksTaggedContent(t *testing.T) {
+	pt := newPaintTestTagged(t, true)
+	p := pt.doc.AddStructElem(nil, pdf.StructP)
+	fig := pt.doc.AddStructElem(nil, pdf.StructFigure)
+	elems := map[int32]*pdf.StructElem{1: p, 2: fig}
+	pt.p.Struct = func(tag int32) *pdf.StructElem { return elems[tag] }
+	pt.p.Image = func(string, float64, float64) *pdf.Image { return nil }
+	r := run(t, reset+`<p>abc</p>`, 400, 0)
+	text := find(t, r, "abc")
+	text.Tag = 1
+	rtl := text
+	rtl.RTL = true
+	hidden := text
+	hidden.Color.A = 0
+	got := pt.content(
+		text, text, // one sequence
+		Item{Kind: IRect, W: 5, H: 5, Color: Color{A: 1}}, // an artifact
+		hidden, // draws nothing: no sequence
+		Item{Kind: ILink, W: 5, H: 5, URL: "#x", Tag: 1}, // likewise
+		Item{Kind: IClipPush, W: 50, H: 50},
+		rtl, // its own sequence, with the logical text
+		Item{Kind: IImage, X: 1, Y: 2, W: 3, H: 4, Src: "x", Tag: 2},
+		Item{Kind: IEllipse, W: 2, H: 2, Color: Color{A: 1}},
+		Item{Kind: IClipPop},
+	)
+	var marks []string
+	for line := range strings.Lines(got) {
+		if strings.Contains(line, "BDC") || strings.Contains(line, "BMC") || strings.Contains(line, "EMC") {
+			marks = append(marks, strings.TrimSpace(line))
+		}
+	}
+	assert.Equal(t, []string{
+		"/P << /MCID 0 >> BDC", "EMC",
+		"/Artifact BMC", "EMC",
+		"/P << /MCID 1 /ActualText (cba) >> BDC", "EMC",
+		"/Figure << /MCID 2 >> BDC", "EMC",
+		"/Artifact BMC", "EMC",
+	}, marks)
+
+	// right-to-left text is mirrored back into logical order
+	assert.Equal(t, "(a]", logicalText("[a)"))
 }
