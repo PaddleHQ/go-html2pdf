@@ -144,10 +144,13 @@ func (d *Document) add(kind objectKind, input, html string, hasHTML bool, opts [
 }
 
 // Err reports the invalid options given to New and to the Add methods, each
-// wrapping ErrInvalidOption, and the font files AddFont could not load, or
-// nil. Converting the document fails with the same error before doing any
-// work.
-func (d *Document) Err() error { return errors.Join(d.opts.Err, d.err) }
+// wrapping ErrInvalidOption, including combinations that no content can make
+// valid (PDFA with encryption or EnableForms, a password the cipher cannot
+// encode), and the font files AddFont could not load, or nil. Converting the
+// document fails with the same error before doing any work.
+func (d *Document) Err() error {
+	return errors.Join(d.opts.Err, d.err, d.checkMetadataOptions(), d.checkSecurityOptions())
+}
 
 func objectOpts(opts []PageOption) []TOCObjectOption {
 	out := make([]TOCObjectOption, len(opts))
@@ -294,6 +297,7 @@ type objState struct {
 	ld      *loader
 	url     string
 	title   string
+	meta    docMeta
 	doc     *dom.Node
 	cascade *css.Cascade
 	base    string // base URL the cascade was built with, when built ahead of layout
@@ -676,6 +680,7 @@ func (r *run) load(st *objState) (bool, error) {
 	if t := st.doc.Find("title"); t != nil {
 		st.title = strings.Join(slices.Collect(ascii.Fields(t.Text())), " ")
 	}
+	st.meta = readDocMeta(st.doc)
 	return true, nil
 }
 
@@ -1079,7 +1084,7 @@ func (r *run) imageSize(ld *loader, o *pageOptions) func(string) (int, int, bool
 			if sizeErr == nil {
 				return w, h, true
 			}
-			err = sizeErr
+			err = innerError{sizeErr, "pdf: image: "}
 		}
 		short := u
 		if len(short) > 80 { // long data: URLs
@@ -1296,6 +1301,10 @@ func (r *run) paint() error {
 	r.pdf.SetImageLimits(r.limits().imagePixels, r.limits().totalPixels)
 	r.pdf.SetCompression(!g.NoPDFCompression)
 	r.pdf.SetGrayscale(g.Grayscale)
+	r.setMetadata()
+	if err := r.setSecurity(); err != nil {
+		return err
+	}
 
 	if err := r.paintPages(max(g.Copies, 1)); err != nil {
 		return err
@@ -1306,7 +1315,7 @@ func (r *run) paint() error {
 	if !g.NoOutline {
 		r.addOutline(nil, r.outline)
 	}
-	return nil
+	return r.checkPDFA()
 }
 
 // pageIndex maps a document page to its (first) index in the PDF.
