@@ -183,9 +183,13 @@ func unprefix(name string) string {
 	return name
 }
 
-var sides = [4]string{kwTop, kwRight, kwBottom, kwLeft}
+// Sides names the four sides of a box in the order the box shorthands give
+// them: top, right, bottom, left.
+var Sides = [4]string{kwTop, kwRight, kwBottom, kwLeft}
 
-var corners = [4]string{
+// RadiusLonghands are the border-radius longhands, one per corner, starting
+// at the top left and going clockwise.
+var RadiusLonghands = [4]string{
 	"border-top-left-radius", "border-top-right-radius",
 	"border-bottom-right-radius", "border-bottom-left-radius",
 }
@@ -194,7 +198,7 @@ var corners = [4]string{
 // shorthandValues produces their values.
 var shorthands = func() map[string][]string {
 	m := map[string][]string{
-		"border-radius":    corners[:],
+		"border-radius":    RadiusLonghands[:],
 		propFont:           {"font-style", "font-variant", "font-weight", "font-size", "line-height", "font-family"},
 		propBackground:     {"background-color", "background-image", "background-repeat", "background-position", "background-size"},
 		"list-style":       {"list-style-type", "list-style-position", "list-style-image"},
@@ -205,7 +209,7 @@ var shorthands = func() map[string][]string {
 		propBreakInside:    {"page-break-inside"},
 		"outline":          nil,
 	}
-	for _, s := range sides {
+	for _, s := range Sides {
 		m["margin"] = append(m["margin"], "margin-"+s)
 		m["padding"] = append(m["padding"], "padding-"+s)
 		for _, p := range [3]string{propWidth, "style", propColor} {
@@ -262,7 +266,7 @@ func expand(dst []Declaration, name, v string, imp bool) []Declaration {
 // longhandValue returns the value stored for the longhand name: v.
 func longhandValue(name, v string) (value string, ok bool) {
 	switch name {
-	case corners[0], corners[1], corners[2], corners[3]:
+	case RadiusLonghands[0], RadiusLonghands[1], RadiusLonghands[2], RadiusLonghands[3]:
 		// Keep the horizontal radius only.
 		if f := fields(v); len(f) > 0 {
 			return f[0], true
@@ -331,7 +335,7 @@ func appendBorder(buf []string, name, v string) (vals []string, ok bool) {
 	w, s, c, ok := borderParts(v)
 	n := 1
 	if name == "border" {
-		n = len(sides)
+		n = len(Sides)
 	}
 	for range n {
 		buf = append(buf, w, s, c)
