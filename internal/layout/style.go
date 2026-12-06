@@ -166,6 +166,9 @@ func (c *ctx) computeStyleEnv(decl *css.Computed, p *Style, pv *varEnv) (*Style,
 	}
 	s := initialStyle(p)
 	env := pv
+	if hasCustomProps(decl) {
+		env = c.customEnv(decl, pv)
+	}
 	sc := styleComputer{
 		c: c, decl: decl, p: p, s: s, env: env,
 		lc: lenCtx{em: p.FontSize, rem: c.remSize, vw: c.cfg.Width, vh: c.cfg.ViewportHeight},
@@ -231,7 +234,7 @@ func (sc *styleComputer) val(name string) (string, bool) {
 	}
 	// Invalid at computed-value time leaves ok false: the property is unset.
 	v, ok := sc.decl.Resolve(name, sc.env.lookup)
-	if !ok || v == kwInherit || v == kwInitial || v == "unset" || v == "revert" {
+	if !ok || v == kwInherit || v == kwInitial || v == kwUnset || v == kwRevert {
 		return "", false
 	}
 	return v, true
