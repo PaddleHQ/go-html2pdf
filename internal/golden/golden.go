@@ -1,0 +1,202 @@
+// Package golden supports the layout regression tests: a text dump of a
+// display list that is stable across machines, and a comparison against
+// files under testdata/golden that the calling test's -update flag
+// regenerates.
+//
+// It is used by tests only.
+package golden
+
+import (
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/PaddleHQ/go-html2pdf/internal/layout"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// Root returns the module root, found by walking up from the working
+// directory to go.mod.
+func Root(t testing.TB) string {
+	t.Helper()
+	dir, err := os.Getwd()
+	require.NoError(t, err)
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		require.NotEqual(t, dir, parent, "go.mod not found above the working directory")
+		dir = parent
+	}
+}
+
+// Compare checks got against testdata/golden/<name>.txt. With update (the
+// calling test's -update flag) or UPDATE_GOLDEN=1 the file is rewritten
+// instead.
+func Compare(t testing.TB, name, got string, update bool) {
+	t.Helper()
+	path := filepath.Join(Root(t), "testdata", "golden", filepath.FromSlash(name)+".txt")
+	if update || os.Getenv("UPDATE_GOLDEN") == "1" {
+		write(t, path, got)
+		return
+	}
+	//nolint:gosec // G304: path is a golden file under testdata chosen by the calling test, not user input
+	b, err := os.ReadFile(path)
+	require.NoError(t, err, "run the tests with -update to create it (go test ./internal/layout -run Golden -update)")
+	want := strings.ReplaceAll(string(b), "\r\n", "\n")
+	assert.Equal(t, want, got, "%s differs from the golden file; if the change is intended, run\n"+
+		"  go test ./internal/layout -run Golden -update", path)
+}
+
+// write replaces the golden file at path with got.
+func write(t testing.TB, path, got string) {
+	t.Helper()
+	//nolint:gosec // G301: golden files are committed to the repository and must stay world-readable like the rest of testdata
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	//nolint:gosec // G306: golden files are committed to the repository and must stay world-readable like the rest of testdata
+	require.NoError(t, os.WriteFile(path, []byte(got), 0o644))
+}
+
+// Num formats v rounded to 0.01 without a negative zero, identically on
+// every architecture. It is coarser than pdf's number formatting on purpose,
+// so that a dump does not churn on sub-0.01 px layout noise.
+func Num(v float64) string {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return strconv.FormatFloat(v, 'g', -1, 64)
+	}
+	r := math.Round(v*100) / 100
+	if r == 0 {
+		return "0"
+	}
+	return strconv.FormatFloat(r, 'f', -1, 64)
+}
+
+// Hex formats a color as #rrggbb, or #rrggbbaa when it is translucent.
+func Hex(c layout.Color) string {
+	b := func(v float64) int { return int(math.Round(min(max(v, 0), 1) * 255)) }
+	s := fmt.Sprintf("#%02x%02x%02x", b(c.R), b(c.G), b(c.B))
+	if a := b(c.A); a != 255 {
+		s += fmt.Sprintf("%02x", a)
+	}
+	return s
+}
+
+var kindNames = map[layout.ItemKind]string{
+	layout.IRect: "rect", layout.IText: "text", layout.IImage: "image", layout.ILink: "link",
+	layout.IAnchor: "anchor", layout.IHeading: "heading", layout.IEllipse: "ellipse",
+	layout.ICheck: "check", layout.IField: "field", layout.IClipPush: "clip", layout.IClipPop: "endclip",
+}
+
+// Item returns one line describing a display list entry. Fonts are named by
+// their PostScript name so that the dump does not depend on a font file.
+func Item(it layout.Item) string {
+	var b strings.Builder
+	b.WriteString(kindNames[it.Kind])
+	if it.Kind == layout.IClipPop {
+		return b.String()
+	}
+	num(&b, "x", it.X)
+	num(&b, "y", it.Y)
+	num(&b, "w", it.W)
+	num(&b, "h", it.H)
+	writeKind(&b, &it)
+	return b.String()
+}
+
+// num appends " k=v" with v formatted by Num.
+func num(b *strings.Builder, k string, v float64) {
+	b.WriteString(" " + k + "=" + Num(v))
+}
+
+// writeKind appends the attributes specific to the kind of item.
+func writeKind(b *strings.Builder, it *layout.Item) {
+	switch it.Kind {
+	case layout.IText:
+		writeText(b, it)
+	case layout.IRect, layout.IEllipse:
+		writeShape(b, it)
+	case layout.ILink, layout.IAnchor:
+		b.WriteString(" url=" + strconv.Quote(it.URL))
+	case layout.IHeading:
+		fmt.Fprintf(b, " level=%d %s", it.Level, strconv.Quote(it.Text))
+	case layout.IImage:
+		b.WriteString(" src=" + strconv.Quote(short(it.URL)))
+	default:
+		// INone and the clip items have no attributes beyond the position.
+	}
+}
+
+// writeShape appends the attributes of a rectangle or ellipse.
+func writeShape(b *strings.Builder, it *layout.Item) {
+	if it.Color.A > 0 {
+		b.WriteString(" color=" + Hex(it.Color))
+	}
+	if it.Kind == layout.IEllipse {
+		fmt.Fprintf(b, " level=%d", it.Level)
+	}
+}
+
+// writeText appends the attributes of a text item.
+func writeText(b *strings.Builder, it *layout.Item) {
+	num(b, "base", it.Base)
+	num(b, "size", it.Size)
+	b.WriteString(" color=" + Hex(it.Color))
+	if it.Face != nil {
+		b.WriteString(" font=" + it.Face.PostScriptName())
+	}
+	if it.LetterSp != 0 {
+		num(b, "ls", it.LetterSp)
+	}
+	if it.WordSp != 0 {
+		num(b, "ws", it.WordSp)
+	}
+	b.WriteString(" " + strconv.Quote(it.Text))
+}
+
+func short(u string) string {
+	if len(u) > 40 {
+		return u[:32] + "...(" + strconv.Itoa(len(u)) + " bytes)"
+	}
+	return u
+}
+
+// Page is one page of a dump.
+type Page struct {
+	Index int
+	Items []layout.Item
+}
+
+// Paginate distributes a layout result over pages of pageH px with
+// layout.Pager, as the converter does. With pageH 0 everything is on one page.
+func Paginate(res *layout.Result, pageH float64) []Page {
+	pager := layout.NewPager(int(layout.PageCount(res.Height, pageH)), pageH)
+	for i := range res.Items {
+		pager.Place(res.Items[i])
+	}
+	pager.Close()
+	pages := make([]Page, len(pager.Pages))
+	for i := range pages {
+		pages[i] = Page{Index: i + 1, Items: pager.Pages[i]}
+	}
+	return pages
+}
+
+// Dump renders pages of display list items as text.
+func Dump(header string, pages []Page) string {
+	var b strings.Builder
+	b.WriteString(header)
+	for _, p := range pages {
+		fmt.Fprintf(&b, "page %d\n", p.Index)
+		for i := range p.Items {
+			b.WriteString("  " + Item(p.Items[i]) + "\n")
+		}
+	}
+	return b.String()
+}
