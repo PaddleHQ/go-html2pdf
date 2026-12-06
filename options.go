@@ -9,6 +9,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
+	"github.com/PaddleHQ/go-html2pdf/internal/css"
+
 	"golang.org/x/text/encoding/htmlindex"
 )
 
@@ -19,13 +22,18 @@ import (
 // --no-background, DisableExternalLinks for --disable-external-links, …).
 //
 // Global options are passed to New. Page options are passed to AddPage,
-// AddHTML, AddCover or AddCoverHTML for a single object, or to New
+// AddHTML, AddCover, AddCoverHTML or AddTOC for a single object, or to New
 // to become the defaults of every object, like page options placed in the
-// global section of wkhtmltopdf's command line.
+// global section of wkhtmltopdf's command line. TOC options are passed to
+// AddTOC.
 
 // Option configures a Document. It is implemented by GlobalOption and by
 // PageOption, which sets a default for every object of the document.
 type Option interface{ applyDocument(*Document) }
+
+// TOCObjectOption is an option of AddTOC: a TOCOption, or a PageOption,
+// which applies to a table of contents as to a page.
+type TOCObjectOption interface{ applyObject(*object) }
 
 // GlobalOption configures a document-wide setting (wkhtmltopdf's "Global
 // Options" and "Outline Options").
@@ -46,6 +54,14 @@ func (f PageOption) applyDocument(d *Document) {
 	d.err = errors.Join(d.err, p.Err)
 	d.defaults = append(d.defaults, f)
 }
+
+func (f PageOption) applyObject(o *object) { f(&o.opts) }
+
+// TOCOption configures a table-of-contents object (wkhtmltopdf's "TOC
+// Options").
+type TOCOption func(*tocOptions)
+
+func (f TOCOption) applyObject(o *object) { f(&o.toc) }
 
 type globalOptions struct {
 	NoCollate        bool
@@ -69,6 +85,10 @@ type globalOptions struct {
 	TimeFormat       string
 	Location         *time.Location
 	Now              time.Time
+
+	DumpOutline  string
+	NoOutline    bool
+	OutlineDepth int
 
 	Logger *slog.Logger
 
@@ -101,6 +121,7 @@ type pageOptions struct {
 	EnableLocalFileAccess   bool
 	MinimumFontSize         int
 	HTTPPassword            string
+	ExcludeFromOutline      bool
 	PageOffset              int
 	Post                    []nameValue
 	PostFiles               []nameValue
@@ -110,6 +131,7 @@ type pageOptions struct {
 	SSLCrtPath              string
 	SSLKeyPassword          string
 	SSLKeyPath              string
+	EnableTOCBackLinks      bool
 	UserStyleSheet          string
 	HTTPUsername            string
 	ViewportSize            string
@@ -175,6 +197,46 @@ func checkEncoding(label string) error {
 		return fmt.Errorf("%w %q", errUnknownEncoding, label)
 	}
 	return nil
+}
+
+type tocOptions struct {
+	DisableDottedLines bool
+	HeaderText         string
+	LevelIndentation   string
+	DisableLinks       bool
+	TextSizeShrink     float64
+	XSLStyleSheet      string
+
+	Err error // the invalid options given, joined
+}
+
+func (t *tocOptions) fail(name string, err error) {
+	if err != nil {
+		t.Err = errors.Join(t.Err, optionError(name, err))
+	}
+}
+
+// checkCSSWidth checks a CSS length or percentage that is written into a
+// style sheet, so it cannot carry other CSS.
+func checkCSSWidth(s string) error {
+	if s == "" {
+		return nil
+	}
+	v, unit, ok := css.SplitDimension(s)
+	if !ok || math.IsNaN(v) || math.IsInf(v, 0) || unit != "%" && !isUnitName(unit) {
+		return fmt.Errorf("%w %q", errInvalidLength, s)
+	}
+	return nil
+}
+
+// isUnitName reports whether s is empty or ASCII letters only.
+func isUnitName(s string) bool {
+	for i := range len(s) {
+		if !ascii.IsLetter(s[i]) {
+			return false
+		}
+	}
+	return true
 }
 
 func or[T comparable](v, def T) T {
@@ -350,6 +412,19 @@ func Location(loc *time.Location) GlobalOption {
 // byte-for-byte reproducible. The zero time restores the real clock.
 func Now(t time.Time) GlobalOption { return func(g *globalOptions) { g.Now = t } }
 
+// DumpOutline (--dump-outline) writes the outline XML to a file.
+func DumpOutline(path string) GlobalOption { return func(g *globalOptions) { g.DumpOutline = path } }
+
+// NoOutline (--no-outline) does not put an outline into the PDF.
+func NoOutline(v bool) GlobalOption { return func(g *globalOptions) { g.NoOutline = v } }
+
+// OutlineDepth (--outline-depth) sets the depth of the outline (default 4).
+// Zero restores the default.
+func OutlineDepth(n int) GlobalOption {
+	err := checkNotNegative(float64(n))
+	return func(g *globalOptions) { g.OutlineDepth = n; g.fail("OutlineDepth", err) }
+}
+
 // ---------------------------------------------------------------------------
 // Page options
 
@@ -480,6 +555,10 @@ func MinimumFontSize(n int) PageOption {
 	return func(p *pageOptions) { p.MinimumFontSize = n; p.fail("MinimumFontSize", err) }
 }
 
+// ExcludeFromOutline (--exclude-from-outline) leaves the object out of the
+// outline and table of contents.
+func ExcludeFromOutline(v bool) PageOption { return func(p *pageOptions) { p.ExcludeFromOutline = v } }
+
 // PageOffset (--page-offset) sets the starting page number offset (default 0).
 func PageOffset(n int) PageOption { return func(p *pageOptions) { p.PageOffset = n } }
 
@@ -534,6 +613,10 @@ func SSLKeyPath(path string) PageOption { return func(p *pageOptions) { p.SSLKey
 
 // SSLKeyPassword (--ssl-key-password) sets the password of the client key.
 func SSLKeyPassword(pw string) PageOption { return func(p *pageOptions) { p.SSLKeyPassword = pw } }
+
+// EnableTOCBackLinks (--enable-toc-back-links) links section headings back
+// to the table of contents.
+func EnableTOCBackLinks(v bool) PageOption { return func(p *pageOptions) { p.EnableTOCBackLinks = v } }
 
 // UserStyleSheet (--user-style-sheet) applies a style sheet to every page.
 func UserStyleSheet(path string) PageOption { return func(p *pageOptions) { p.UserStyleSheet = path } }
@@ -630,3 +713,36 @@ func FooterSpacing(mm float64) PageOption {
 // documents written for browsers, whose responsive (max-width: …) rules
 // should not apply to a full-width page.
 func LayoutMediaQueries(v bool) PageOption { return func(p *pageOptions) { p.LayoutMediaQueries = v } }
+
+// ---------------------------------------------------------------------------
+// TOC options
+
+// DisableDottedLines (--disable-dotted-lines) draws no dotted lines in the
+// table of contents.
+func DisableDottedLines(v bool) TOCOption { return func(t *tocOptions) { t.DisableDottedLines = v } }
+
+// TOCHeaderText (--toc-header-text) sets the heading of the table of
+// contents (default "Table of Contents").
+func TOCHeaderText(s string) TOCOption { return func(t *tocOptions) { t.HeaderText = s } }
+
+// TOCLevelIndentation (--toc-level-indentation) sets the indentation per
+// level (default 1em).
+func TOCLevelIndentation(width string) TOCOption {
+	err := checkCSSWidth(width)
+	return func(t *tocOptions) { t.LevelIndentation = width; t.fail("TOCLevelIndentation", err) }
+}
+
+// DisableTOCLinks (--disable-toc-links) makes no links from the table of
+// contents to sections.
+func DisableTOCLinks(v bool) TOCOption { return func(t *tocOptions) { t.DisableLinks = v } }
+
+// TOCTextSizeShrink (--toc-text-size-shrink) sets the font scale per level
+// (default 0.8). Zero restores the default.
+func TOCTextSizeShrink(f float64) TOCOption {
+	err := checkNotNegative(f)
+	return func(t *tocOptions) { t.TextSizeShrink = f; t.fail("TOCTextSizeShrink", err) }
+}
+
+// XSLStyleSheet (--xsl-style-sheet) is not supported: conversion fails with
+// ErrXSLNotSupported if it is set.
+func XSLStyleSheet(path string) TOCOption { return func(t *tocOptions) { t.XSLStyleSheet = path } }

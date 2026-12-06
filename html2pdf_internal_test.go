@@ -2,10 +2,13 @@ package html2pdf
 
 import (
 	"bytes"
+	"encoding/xml"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
 	"image/png"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -89,6 +92,57 @@ func TestCopies(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, 6, pdfPages(t, data), "noCollate=%v", noCollate)
 	}
+}
+
+func TestTOCAndOutline(t *testing.T) {
+	dir := t.TempDir()
+	outline := filepath.Join(dir, "outline.xml")
+	d := New(DumpOutline(outline))
+	d.AddCoverHTML("<h1>Cover heading is not listed</h1>")
+	d.AddTOC(TOCHeaderText("Contents"))
+	toc := d.objects[1]
+	d.AddHTML(`<title>Doc</title><h1>Alpha</h1><p>x</p><h2>Beta &amp; co</h2>
+		<h1 style="page-break-before:always">Gamma</h1><h3>Deep</h3>`)
+	r := render(t, d)
+	require.Equal(t, 4, r.total, "total pages (cover, toc, 2 content)")
+	require.Len(t, r.outline, 2, "outline roots")
+	require.Equal(t, "Contents", r.outline[0].title)
+	require.Equal(t, "Doc", r.outline[1].title)
+	doc := r.outline[1]
+	require.Len(t, doc.kids, 2, "outline headings")
+	require.Equal(t, "Alpha", doc.kids[0].title)
+	require.Equal(t, "Gamma", doc.kids[1].title)
+	alpha := doc.kids[0].kids
+	if assert.Len(t, alpha, 1, "Alpha children") {
+		assert.Equal(t, "Beta & co", alpha[0].title)
+		assert.Equal(t, 2, alpha[0].page)
+	}
+	gamma := doc.kids[1]
+	assert.Equal(t, 3, gamma.page, "Gamma page")
+	if assert.Len(t, gamma.kids, 1, "Gamma children") {
+		assert.Equal(t, "Deep", gamma.kids[0].title)
+	}
+	tocText := texts(r.objs[1], 0)
+	for _, want := range []string{"Contents", "Alpha", "Beta & co", "Gamma", "3", "4"} {
+		assert.Contains(t, tocText, want, "TOC page")
+	}
+	assert.NotContains(t, tocText, "Cover heading", "cover heading listed in TOC")
+	dumped, err := os.ReadFile(outline)
+	require.NoError(t, err)
+	for _, want := range []string{`xmlns="http://wkhtmltopdf.org/outline"`, `title="Beta &amp; co" page="3"`, `title="Gamma" page="4"`} {
+		assert.Contains(t, string(dumped), want, "outline XML")
+	}
+
+	// Outline depth limits nesting.
+	d.opts.OutlineDepth = 1
+	d.opts.DumpOutline = ""
+	if k := render(t, d).outline[1].kids; assert.Len(t, k, 2, "outline depth 1") {
+		assert.Empty(t, k[0].kids, "outline depth 1")
+	}
+
+	toc.toc.XSLStyleSheet = "custom.xsl"
+	_, err = d.Bytes()
+	assert.ErrorIs(t, err, ErrXSLNotSupported)
 }
 
 func TestHeaderFooterVariables(t *testing.T) {
@@ -324,6 +378,81 @@ func TestConcurrentWrites(t *testing.T) {
 	}
 	wg.Wait()
 	assert.Equal(t, headerFooter{}, d.objects[0].opts.Header, "DefaultHeader changed the options")
+}
+
+func TestOptionsEndToEnd(t *testing.T) {
+	dir := t.TempDir()
+	writePNG(t, filepath.Join(dir, "i.png"), 300, 200)
+	css := filepath.Join(dir, "user.css")
+	require.NoError(t, os.WriteFile(css, []byte("p { color: red }"), 0o644))
+	d := New(Grayscale(true), LowQuality(true), NoPDFCompression(true), Title("T"), PageSize("A5"),
+		MarginLeft("0"), MarginRight("1in"), DPI(120), EnableLocalFileAccess(true))
+	d.AddHTML(`<p id="top">text <a href="#end">in</a> <a href="http://example.com/">out</a></p>
+		<img src="i.png"><form><input name="n" value="v"><input type="checkbox" checked><textarea>t</textarea></form>
+		<p id="end" style="page-break-before:always">end</p>`,
+		BaseURL(dir+"/"), EnableForms(true), UserStyleSheet(css), DefaultHeader(true),
+		FooterLeft("[date] [time]"), FooterLine(true), FooterSpacing(2), FooterFontName("Times"), FooterFontSize(8),
+		EnableTOCBackLinks(true))
+	d.AddTOC()
+	data, err := d.Bytes()
+	require.NoError(t, err)
+	assert.Equal(t, 3, pdfPages(t, data))
+	for _, want := range []string{"/URI", "http://example.com/", "/AcroForm", "/Title", "/Outlines"} {
+		assert.True(t, bytes.Contains(data, []byte(want)), "PDF lacks %s", want)
+	}
+	r := render(t, d)
+	assert.GreaterOrEqual(t, r.mt, 20*mm-0.01, "default header top margin (want 2cm)")
+	red := false
+	for _, it := range r.objs[0].res.Items {
+		if it.Kind == layout.IText && it.Color.R == 1 && it.Color.G == 0 {
+			red = true
+		}
+	}
+	assert.True(t, red, "user style sheet not applied")
+}
+
+func TestPageOptionDefaults(t *testing.T) {
+	d := New(PageSize("Letter"), PrintMediaType(true), CustomHeader("a", "1"))
+	d.AddHTML("x", PrintMediaType(false), CustomHeader("b", "2"))
+	d.AddHTML("y")
+	d.AddTOC(TOCHeaderText("Index"), Zoom(2))
+	assert.Equal(t, "Letter", d.opts.PageSize)
+	a, b, toc := d.objects[0].opts, d.objects[1].opts, d.objects[2]
+	assert.False(t, a.PrintMediaType, "object options do not override defaults")
+	assert.Len(t, a.CustomHeaders, 2, "object options do not override defaults")
+	assert.True(t, b.PrintMediaType, "defaults not applied or leaked between objects")
+	assert.Len(t, b.CustomHeaders, 1, "defaults not applied or leaked between objects")
+	assert.Equal(t, "Index", toc.toc.HeaderText)
+	assert.InDelta(t, 2, toc.opts.Zoom, 1e-9)
+	assert.True(t, toc.opts.PrintMediaType)
+}
+
+// Heading titles reach the dumped outline as well-formed XML.
+func TestOutlineXMLEscapes(t *testing.T) {
+	outline := filepath.Join(t.TempDir(), "outline.xml")
+	d := New(DumpOutline(outline))
+	d.AddHTML("<title>T</title><h1>a &lt;b&gt; \"c\" 'd' &amp; \x01e</h1>")
+	_, err := d.Bytes()
+	require.NoError(t, err)
+	data, err := os.ReadFile(outline)
+	require.NoError(t, err)
+	dec := xml.NewDecoder(bytes.NewReader(data))
+	var titles []string
+	for {
+		tok, err := dec.Token()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		require.NoError(t, err, "outline XML")
+		if se, ok := tok.(xml.StartElement); ok && se.Name.Local == "item" {
+			for _, a := range se.Attr {
+				if a.Name.Local == "title" {
+					titles = append(titles, a.Value)
+				}
+			}
+		}
+	}
+	assert.Equal(t, []string{"T", "a <b> \"c\" 'd' & \uFFFDe"}, titles)
 }
 
 // Qt keeps the paper rectangle in whole points, so wkhtmltopdf writes A4 as
