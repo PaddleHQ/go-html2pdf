@@ -4,8 +4,11 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/PaddleHQ/go-html2pdf/internal/css"
 	"github.com/PaddleHQ/go-html2pdf/internal/dom"
+	"github.com/PaddleHQ/go-html2pdf/internal/font"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -64,6 +67,21 @@ func TestMovedRowKeepsStaleHeight(t *testing.T) {
 	assert.InDelta(t, 100, y("R3"), 0.01, "R3 crosses the page and moves")
 	assert.InDelta(t, 30, y("R4")-y("R3"), 0.01, "at 190 in the screen layout it crosses 200")
 	assert.InDelta(t, 20, y("R5")-y("R4"), 0.01)
+}
+
+func TestRowTallerThanPageKeepsStaleHeight(t *testing.T) {
+	var b strings.Builder
+	b.WriteString(reset + `<style>table{border-spacing:0} td{padding:0}</style><table width="100%">`)
+	b.WriteString(`<tr><td style="height:10px"></td></tr><tr><td>aaaa bbbb cccc dddd</td></tr><tr><td><table width="100%">`)
+	for i := 1; i <= 8; i++ {
+		fmt.Fprintf(&b, `<tr><td style="height:30px">R%d</td></tr>`, i)
+	}
+	r := run(t, b.String()+`</table></td></tr><tr><td>END</td></tr></table>`, 400, 100)
+	y := func(s string) float64 { return find(t, r, s).Y }
+	// The row holding the inner table sits 60px lower in the screen layout,
+	// where the inner rows break across pages differently.
+	assert.InDelta(t, 265, y("R8"), 0.01)
+	assert.InDelta(t, 370, y("END"), 0.01, "not 300: the row keeps its height from there")
 }
 
 func TestRowEndingOnPageBoundaryMovesItsSpace(t *testing.T) {
@@ -164,4 +182,39 @@ func TestShareImageSizeLoadsAsInOneLayout(t *testing.T) {
 	_, _, _ = b("x")
 	_, _, _ = b("x")
 	assert.Equal(t, map[string]int{"x": 3, "y": 1}, calls)
+}
+
+// TestScreenNestedLinear guards against the screen pass re-laying every
+// nested table at each level, which made the work exponential in depth,
+// and checks that the re-layouts count against the box budget.
+func TestScreenNestedLinear(t *testing.T) {
+	var b strings.Builder
+	const depth = 14
+	for range depth {
+		b.WriteString(`<table width="100%"><tr><td style="height:10px"></td></tr><tr><td>aaaa bbbb cccc dddd</td></tr><tr><td>`)
+	}
+	b.WriteString(strings.Repeat("<p>x</p>", 60))
+	for range depth {
+		b.WriteString(`</td></tr></table>`)
+	}
+	cas := css.NewCascade()
+	cas.Add(css.DefaultUA(), css.OriginUA)
+	cas.Add(css.Parse(`body{margin:0}table{border-spacing:0}td{padding:0}`, css.Options{Media: "screen", ViewportWidth: 400}), css.OriginAuthor)
+	boxes := func(pageH float64) int {
+		n := 0
+		r := Layout(dom.Parse(b.String()), Config{
+			Width: 400, PageHeight: pageH, Fonts: font.NewEmptyCollection(), Cascade: cas,
+			Check: func(boxes int) error { n = boxes; return nil },
+		})
+		assert.NoError(t, r.Err)
+		return n
+	}
+	done := make(chan int, 1)
+	go func() { done <- boxes(100) }()
+	select {
+	case paged := <-done:
+		assert.Greater(t, paged, boxes(0), "screen re-layouts not charged to the box budget")
+	case <-time.After(10 * time.Second):
+		t.Fatal("screen re-layouts grew with nesting depth")
+	}
 }

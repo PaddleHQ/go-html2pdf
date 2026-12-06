@@ -31,7 +31,13 @@ func (c *ctx) atPageTop(y float64) bool {
 // straddles reports whether a box of height h at y crosses a page boundary
 // although it would fit on a single page.
 func (c *ctx) straddles(y, h float64) bool {
-	if !c.paginating() || h <= 0 || h > c.cfg.PageHeight+eps {
+	return h <= c.cfg.PageHeight+eps && c.crossesBoundary(y, h)
+}
+
+// crossesBoundary reports whether a box at y, h high, crosses a page
+// boundary, however tall it is.
+func (c *ctx) crossesBoundary(y, h float64) bool {
+	if !c.paginating() || h <= 0 {
 		return false
 	}
 	ph := c.cfg.PageHeight
