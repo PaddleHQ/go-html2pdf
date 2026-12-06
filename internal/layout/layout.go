@@ -109,8 +109,11 @@ type ctx struct {
 	// than its orphans on the first page, set by layoutInline for the
 	// block's parent to move it to the next page.
 	orphanMove *Box
-	tags       []Tag  // see tags.go
-	cellTags   []*Box // table cells with a Tag; see fixCellSpans
+	// screen holds, by table element, the offsets of the table's rows in
+	// the screen layout (see screenRows); rowsOut collects them there.
+	screen, rowsOut map[*dom.Node][]float64
+	tags            []Tag  // see tags.go
+	cellTags        []*Box // table cells with a Tag; see fixCellSpans
 
 	boxes, work int   // boxes built and work units done, for Config.Check
 	err         error // set once Config.Check fails; layout then winds down
@@ -134,27 +137,23 @@ func (c *ctx) tick() bool {
 
 // Layout builds and lays out the box tree of a parsed document.
 func Layout(doc *dom.Node, cfg Config) *Result {
-	c := &ctx{cfg: cfg, remSize: 16, faces: map[faceKey]*font.Selection{}, strict: standardsMode(doc)}
+	c := newCtx(doc, cfg)
+	screenCfg := cfg
+	if cfg.PageHeight > 0 {
+		c.cfg.InlineSVG = onceSVG(cfg.InlineSVG)
+		c.cfg.ImageSize, screenCfg.ImageSize = shareImageSize(cfg.ImageSize)
+		screenCfg.InlineSVG = c.cfg.InlineSVG
+	}
 	res := &Result{}
 	root := c.buildRoot(doc)
-	if c.err != nil {
+	if c.err == nil && root != nil && cfg.PageHeight > 0 && hasTable(root) {
+		c.screen = screenRows(doc, screenCfg)
+	}
+	root, h, mt := c.layoutRoot(root, &res.Background)
+	if root == nil {
 		res.Err = c.err
 		return res
 	}
-	if root == nil {
-		return res
-	}
-	if cfg.Tagged {
-		c.buildTags(root)
-	}
-	res.Background = canvasBackground(root)
-	fl := []floatBox{}
-	c.floats = &fl
-	mt := c.marginTop(root, cfg.Width)
-	if c.paginating() {
-		mt = c.truncateMargin(0, mt)
-	}
-	h := c.layoutBlock(root, 0, mt, cfg.Width, -1)
 	res.Height = h + mt + c.marginBottom(root, cfg.Width)
 	if c.err == nil && cfg.Check != nil {
 		c.err = cfg.Check(c.boxes)
@@ -168,6 +167,36 @@ func Layout(doc *dom.Node, cfg Config) *Result {
 	c.fixCellSpans()
 	res.Tags = c.tags
 	return res
+}
+
+func newCtx(doc *dom.Node, cfg Config) *ctx {
+	return &ctx{cfg: cfg, remSize: 16, faces: map[faceKey]*font.Selection{}, strict: standardsMode(doc)}
+}
+
+// layoutDoc builds and lays out the box tree of doc, setting *bg to its
+// canvas background, and returns its root, the root's height and its top
+// margin; the root is nil when there is nothing to lay out or building
+// failed.
+func (c *ctx) layoutDoc(doc *dom.Node, bg *Color) (root *Box, h, mt float64) {
+	return c.layoutRoot(c.buildRoot(doc), bg)
+}
+
+// layoutRoot is layoutDoc after the box tree is built.
+func (c *ctx) layoutRoot(root *Box, bg *Color) (_ *Box, h, mt float64) {
+	if c.err != nil || root == nil {
+		return nil, 0, 0
+	}
+	if c.cfg.Tagged {
+		c.buildTags(root)
+	}
+	*bg = canvasBackground(root)
+	fl := []floatBox{}
+	c.floats = &fl
+	mt = c.marginTop(root, c.cfg.Width)
+	if c.paginating() {
+		mt = c.truncateMargin(0, mt)
+	}
+	return root, c.layoutBlock(root, 0, mt, c.cfg.Width, -1), mt
 }
 
 // standardsMode reports whether n belongs to a document parsed in

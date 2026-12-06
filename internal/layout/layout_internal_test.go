@@ -189,7 +189,9 @@ func TestPaginationKeepsBoxesWhole(t *testing.T) {
 			heads++
 		}
 	}
-	assert.Equal(t, 2, heads, "header draw count")
+	// r2 keeps the 30px it takes at its screen-layout offset, 40, so it
+	// ends on the boundary at 100, and the header repeats there too.
+	assert.Equal(t, 3, heads, "header draw count")
 }
 
 func TestLinksAnchorsHeadings(t *testing.T) {

@@ -61,6 +61,7 @@ func TestStyleCacheKeyCoversParent(t *testing.T) {
 		{"font-size": "2em", "line-height": "1.5em", "margin-top": "1em", "opacity": "0.5"},
 		{"font-size": "larger", "vertical-align": "inherit", "border-top-style": "solid"},
 		{"display": "table-cell", "color": "inherit", "font-family": "inherit", "text-align": "inherit"},
+		{"border-top-color": "inherit", "border-left-color": "inherit", "border-left-style": "solid"},
 	}
 	typ := reflect.TypeFor[Style]()
 	for i := 0; i < typ.NumField(); i++ {
@@ -73,6 +74,17 @@ func TestStyleCacheKeyCoversParent(t *testing.T) {
 			assert.Equal(t, c.computeStyle(cascaded(d), parent), c.computeStyle(cascaded(d), &p2), "computeStyle depends on parent field %s, which inheritedKey omits (decl %v)", typ.Field(i).Name, d)
 		}
 	}
+}
+
+// The UA style sheet's rows and cells inherit vertical-align and border
+// colors: their styles are still cached.
+func TestStyleCacheKeepsRowsAndCells(t *testing.T) {
+	c := &ctx{cfg: Config{Width: 800}, remSize: 16}
+	p := rootStyle()
+	c.style(cascaded(map[string]string{"vertical-align": "inherit"}), p)
+	c.style(cascaded(map[string]string{"vertical-align": "inherit", "border-top-color": "inherit"}), p)
+	c.style(cascaded(map[string]string{"opacity": "inherit"}), p)
+	assert.Len(t, c.styles, 2)
 }
 
 func TestStyleCacheReturnsCopies(t *testing.T) {
