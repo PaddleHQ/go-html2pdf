@@ -147,3 +147,19 @@ func TestAllowDirectoryCheck(t *testing.T) {
 	assert.False(t, (&loader{opts: &pageOptions{Allow: []string{allowed}}}).localAllowed(filepath.Join(allowed, "a.png")), "allowed although the document is not local")
 	assert.True(t, (&loader{local: true, opts: &pageOptions{EnableLocalFileAccess: true}}).localAllowed(filepath.Join(root, "x")), "EnableLocalFileAccess does not allow everything")
 }
+
+// TestLocalDocumentRoundTrip loads a local page with a relative image through
+// its native path and through an explicit file URL.
+func TestLocalDocumentRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	sub := filepath.Join(dir, "my docs")
+	require.NoError(t, os.MkdirAll(sub, 0o755))
+	writePNG(t, filepath.Join(sub, "i.png"), 40, 20)
+	page := filepath.Join(sub, "p.html")
+	require.NoError(t, os.WriteFile(page, []byte(`<img src="i.png">`), 0o644))
+	for name, input := range map[string]string{"native path": page, "file URL": fileURL(page)} {
+		d := New()
+		d.AddPage(input, Allow(sub))
+		assert.True(t, hasImage(render(t, d).objs[0]), "%s: relative image not loaded", name)
+	}
+}

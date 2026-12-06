@@ -1,6 +1,15 @@
 package html2pdf
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+	"log/slog"
+	"math"
+	"strconv"
+	"strings"
+
+	"golang.org/x/text/encoding/htmlindex"
+)
 
 // Configuration uses functional options that mirror wkhtmltopdf's command
 // line: every option is named after the flag it corresponds to and leaving
@@ -38,10 +47,17 @@ func (f PageOption) applyDocument(d *Document) {
 }
 
 type globalOptions struct {
-	Orientation string
-	PageHeight  string
-	PageSize    string
-	PageWidth   string
+	DPI          int
+	MarginBottom string
+	MarginLeft   string
+	MarginRight  string
+	MarginTop    string
+	Orientation  string
+	PageHeight   string
+	PageSize     string
+	PageWidth    string
+
+	Logger *slog.Logger
 
 	Err error // the invalid options given, joined
 }
@@ -49,19 +65,33 @@ type globalOptions struct {
 type nameValue struct{ Name, Value string }
 
 type pageOptions struct {
+	BaseURL                 string
 	Allow                   []string
+	NoBackground            bool
 	BypassProxyFor          []string
 	CustomHeaders           []nameValue
 	CustomHeaderPropagation bool
+	Encoding                string
+	NoImages                bool
+	KeepRelativeLinks       bool
+	LoadErrorHandling       ErrorHandling
+	LoadMediaErrorHandling  ErrorHandling
 	EnableLocalFileAccess   bool
+	MinimumFontSize         int
 	HTTPPassword            string
 	Post                    []nameValue
 	PostFiles               []nameValue
+	PrintMediaType          bool
 	Proxy                   string
+	DisableSmartShrinking   bool
 	SSLCrtPath              string
 	SSLKeyPassword          string
 	SSLKeyPath              string
+	UserStyleSheet          string
 	HTTPUsername            string
+	ViewportSize            string
+	Zoom                    float64
+	LayoutMediaQueries      bool // no wkhtmltopdf equivalent
 
 	Err error // the invalid options given, joined
 }
@@ -78,6 +108,25 @@ func (p *pageOptions) fail(name string, err error) {
 	}
 }
 
+// checkNotNegative checks a number whose zero value is the default.
+func checkNotNegative(v float64) error {
+	if v < 0 || math.IsNaN(v) || math.IsInf(v, 0) {
+		return fmt.Errorf("%w: %v", errOutOfRange, v)
+	}
+	return nil
+}
+
+// checkEncoding checks an Encoding label; "" is the default.
+func checkEncoding(label string) error {
+	if label == "" {
+		return nil
+	}
+	if _, err := htmlindex.Get(strings.TrimSpace(label)); err != nil {
+		return fmt.Errorf("%w %q", errUnknownEncoding, label)
+	}
+	return nil
+}
+
 func or[T comparable](v, def T) T {
 	var zero T
 	if v == zero {
@@ -88,6 +137,72 @@ func or[T comparable](v, def T) T {
 
 // ---------------------------------------------------------------------------
 // Global options
+
+// Logger sends the conversion's messages to l; without it they are
+// discarded. Progress is logged at slog.LevelInfo and documents or
+// resources that fail to load, when the conversion carries on without them,
+// at slog.LevelWarn. Messages are constant: the URL or file concerned is in
+// the "url.full" attribute and the error in "exception.message". Errors
+// that stop the conversion are returned, not logged.
+func Logger(l *slog.Logger) GlobalOption {
+	return func(g *globalOptions) { g.Logger = l }
+}
+
+// DPI (--dpi) sets the layout resolution (default 96). As in wkhtmltopdf it
+// does not change the size of the output: CSS pixels are mapped to the page
+// as described for DisableSmartShrinking. Zero restores the default.
+func DPI(dpi int) GlobalOption {
+	err := checkNotNegative(float64(dpi))
+	return func(g *globalOptions) { g.DPI = dpi; g.fail("DPI", err) }
+}
+
+// checkMargin checks a unitreal margin; "" is the default.
+func checkMargin(s string) error {
+	if s == "" {
+		return nil
+	}
+	v, err := parseUnitReal(s)
+	if err != nil {
+		return err
+	}
+	return checkNotNegative(v) // a negative margin puts content off the page, and @page refuses it too
+}
+
+// MarginTop (--margin-top) is a unitreal length such as "10mm" (default 10mm).
+// A negative margin is an invalid option, for every side.
+func MarginTop(s string) GlobalOption {
+	err := checkMargin(s)
+	return func(g *globalOptions) { g.MarginTop = s; g.fail("MarginTop", err) }
+}
+
+// MarginRight (--margin-right) is a unitreal length (default 10mm).
+func MarginRight(s string) GlobalOption {
+	err := checkMargin(s)
+	return func(g *globalOptions) { g.MarginRight = s; g.fail("MarginRight", err) }
+}
+
+// MarginBottom (--margin-bottom) is a unitreal length (default 10mm).
+func MarginBottom(s string) GlobalOption {
+	err := checkMargin(s)
+	return func(g *globalOptions) { g.MarginBottom = s; g.fail("MarginBottom", err) }
+}
+
+// MarginLeft (--margin-left) is a unitreal length (default 10mm).
+func MarginLeft(s string) GlobalOption {
+	err := checkMargin(s)
+	return func(g *globalOptions) { g.MarginLeft = s; g.fail("MarginLeft", err) }
+}
+
+// Margins sets all four margins at once, in CSS order.
+func Margins(top, right, bottom, left string) GlobalOption {
+	errs := [4]error{checkMargin(top), checkMargin(right), checkMargin(bottom), checkMargin(left)}
+	return func(g *globalOptions) {
+		g.MarginTop, g.MarginRight, g.MarginBottom, g.MarginLeft = top, right, bottom, left
+		for i, name := range [...]string{"MarginTop", "MarginRight", "MarginBottom", "MarginLeft"} {
+			g.fail(name, errs[i])
+		}
+	}
+}
 
 // Orientation (--orientation) is Landscape or Portrait in any case (default
 // Portrait).
@@ -120,10 +235,17 @@ func PageHeight(s string) GlobalOption {
 // ---------------------------------------------------------------------------
 // Page options
 
+// BaseURL resolves relative references of in-memory HTML (AddHTML,
+// AddCoverHTML). A bare path is taken as a local directory or file.
+func BaseURL(u string) PageOption { return func(p *pageOptions) { p.BaseURL = u } }
+
 // Allow (--allow) adds folders from which local files may be loaded.
 func Allow(paths ...string) PageOption {
 	return func(p *pageOptions) { p.Allow = append(p.Allow, paths...) }
 }
+
+// NoBackground (--no-background) does not print backgrounds.
+func NoBackground(v bool) PageOption { return func(p *pageOptions) { p.NoBackground = v } }
 
 // BypassProxyFor (--bypass-proxy-for) adds hosts that bypass the proxy.
 func BypassProxyFor(hosts ...string) PageOption {
@@ -147,10 +269,79 @@ func CustomHeaderPropagation(v bool) PageOption {
 	return func(p *pageOptions) { p.CustomHeaderPropagation = v }
 }
 
+// Encoding (--encoding) sets the default text encoding of the input.
+// The label is a WHATWG encoding label such as utf-8, latin1 or shift_jis.
+func Encoding(enc string) PageOption {
+	err := checkEncoding(enc)
+	return func(p *pageOptions) { p.Encoding = enc; p.fail("Encoding", err) }
+}
+
+// NoImages (--no-images) does not load or print images.
+func NoImages(v bool) PageOption { return func(p *pageOptions) { p.NoImages = v } }
+
+// KeepRelativeLinks (--keep-relative-links) keeps relative external links
+// relative.
+func KeepRelativeLinks(v bool) PageOption { return func(p *pageOptions) { p.KeepRelativeLinks = v } }
+
+// ErrorHandling is what a conversion does when a document or resource fails
+// to load: wkhtmltopdf's abort, ignore and skip. The zero value is the
+// default of the option it is given to.
+type ErrorHandling uint8
+
+// The ErrorHandling values.
+const (
+	// LoadAbort stops the conversion with the load's error.
+	LoadAbort ErrorHandling = iota + 1
+	// LoadIgnore logs a warning and carries on, with an empty document or
+	// without the resource.
+	LoadIgnore
+	// LoadSkip logs a warning and leaves the object out of the PDF; for a
+	// resource it is the same as LoadIgnore.
+	LoadSkip
+)
+
+var errorHandlingNames = [...]string{"", "abort", "ignore", "skip"}
+
+// String returns the wkhtmltopdf name of h: abort, ignore or skip ("" for
+// the zero value).
+func (h ErrorHandling) String() string {
+	if int(h) < len(errorHandlingNames) {
+		return errorHandlingNames[h]
+	}
+	return "ErrorHandling(" + strconv.Itoa(int(h)) + ")"
+}
+
+func checkErrorHandling(h ErrorHandling) error {
+	if h > LoadSkip {
+		return fmt.Errorf("%w %d", errUnknownErrorHandler, h)
+	}
+	return nil
+}
+
+// LoadErrorHandling (--load-error-handling) says what to do when a page or
+// cover fails to load (default LoadAbort).
+func LoadErrorHandling(h ErrorHandling) PageOption {
+	err := checkErrorHandling(h)
+	return func(p *pageOptions) { p.LoadErrorHandling = h; p.fail("LoadErrorHandling", err) }
+}
+
+// LoadMediaErrorHandling (--load-media-error-handling) says what to do when
+// an image fails to load (default LoadIgnore).
+func LoadMediaErrorHandling(h ErrorHandling) PageOption {
+	err := checkErrorHandling(h)
+	return func(p *pageOptions) { p.LoadMediaErrorHandling = h; p.fail("LoadMediaErrorHandling", err) }
+}
+
 // EnableLocalFileAccess (--enable-local-file-access) allows local documents
 // to read other local files.
 func EnableLocalFileAccess(v bool) PageOption {
 	return func(p *pageOptions) { p.EnableLocalFileAccess = v }
+}
+
+// MinimumFontSize (--minimum-font-size) sets the smallest font size used.
+func MinimumFontSize(n int) PageOption {
+	err := checkNotNegative(float64(n))
+	return func(p *pageOptions) { p.MinimumFontSize = n; p.fail("MinimumFontSize", err) }
 }
 
 // HTTPUsername (--username) sets the username of HTTP basic authentication.
@@ -174,12 +365,26 @@ func PostFile(name, path string) PageOption {
 	return func(p *pageOptions) { p.PostFiles = append(p.PostFiles, nameValue{name, path}) }
 }
 
+// PrintMediaType (--print-media-type) uses the print media type instead of
+// screen.
+func PrintMediaType(v bool) PageOption { return func(p *pageOptions) { p.PrintMediaType = v } }
+
 // Proxy (--proxy) sets the proxy to use, as [http|https|socks5|socks5h]://
 // [user:password@]host[:port], with http:// when the scheme is left out;
 // "none" disables the environment's proxy.
 func Proxy(proxy string) PageOption {
 	_, err := parseProxy(proxy)
 	return func(p *pageOptions) { p.Proxy = proxy; p.fail("Proxy", err) }
+}
+
+// DisableSmartShrinking (--disable-smart-shrinking) turns off smart
+// shrinking. With it on (the default), as in wkhtmltopdf, a page is laid
+// out at a viewport 1.25 times the width of its content area (at 96 CSS px
+// per inch) and scaled down to fit, so one CSS px is 0.6pt; content wider
+// than that widens the viewport, up to 2 times, and is scaled further. With
+// it off, one CSS px is 0.75pt and over-wide content is clipped.
+func DisableSmartShrinking(v bool) PageOption {
+	return func(p *pageOptions) { p.DisableSmartShrinking = v }
 }
 
 // SSLCrtPath (--ssl-crt-path) sets the client certificate (PEM).
@@ -190,3 +395,30 @@ func SSLKeyPath(path string) PageOption { return func(p *pageOptions) { p.SSLKey
 
 // SSLKeyPassword (--ssl-key-password) sets the password of the client key.
 func SSLKeyPassword(pw string) PageOption { return func(p *pageOptions) { p.SSLKeyPassword = pw } }
+
+// UserStyleSheet (--user-style-sheet) applies a style sheet to every page.
+func UserStyleSheet(path string) PageOption { return func(p *pageOptions) { p.UserStyleSheet = path } }
+
+// ViewportSize (--viewport-size) sets the WxH viewport used for vw/vh units
+// and media queries. As in wkhtmltopdf, media queries are evaluated against
+// it once, before printing; without it (or with a value that is not "WxH"
+// or "N" in whole pixels) they see a 0x0 viewport, so @media (max-width:
+// 600px) rules apply and (min-width: …) rules do not, whatever the page
+// size. LayoutMediaQueries evaluates them against the page instead.
+func ViewportSize(size string) PageOption { return func(p *pageOptions) { p.ViewportSize = size } }
+
+// Zoom (--zoom) sets the zoom factor (default 1), which scales every CSS
+// length before smart shrinking. Zero restores the default.
+func Zoom(f float64) PageOption {
+	err := checkNotNegative(f)
+	return func(p *pageOptions) { p.Zoom = f; p.fail("Zoom", err) }
+}
+
+// LayoutMediaQueries evaluates width, height, aspect-ratio and orientation
+// media queries, and their device- forms, against the page's content box
+// in CSS px (as first laid out, after Zoom) rather than wkhtmltopdf's 0x0
+// viewport, as a browser printing the page would. ViewportSize still takes
+// precedence when given. It has no wkhtmltopdf equivalent: use it for
+// documents written for browsers, whose responsive (max-width: …) rules
+// should not apply to a full-width page.
+func LayoutMediaQueries(v bool) PageOption { return func(p *pageOptions) { p.LayoutMediaQueries = v } }
