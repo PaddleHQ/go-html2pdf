@@ -114,6 +114,30 @@ func TestFlexWrapAndAlign(t *testing.T) {
 	assert.InDelta(t, 100, r.Height, 0.01, "container height")
 }
 
+func TestFlexColumn(t *testing.T) {
+	r := run(t, reset+`<div style="display:flex;flex-direction:column;gap:5px">
+		<div style="height:10px;background:red"></div><div style="height:10px;width:50px;align-self:center;background:red"></div>
+		<div style="height:10px;width:50px;align-self:flex-end;background:red"></div></div>`, 400, 0)
+	rs := rects(r, red)
+	assert.InDelta(t, 400, rs[0].W, 0.01, "column: first w")
+	assert.InDelta(t, 15, rs[1].Y, 0.01, "column: second y")
+	assert.InDelta(t, 175, rs[1].X, 0.01, "column: second x")
+	assert.InDelta(t, 350, rs[2].X, 0.01, "column: third x")
+	assert.InDelta(t, 30, rs[2].Y, 0.01, "column: third y")
+	// legacy vertical box; grow fills a definite height
+	r = run(t, reset+`<div style="display:-webkit-box;-webkit-box-orient:vertical;height:100px">
+		<div style="height:10px;background:red"></div><div style="-webkit-box-flex:1;background:blue"></div>
+		<div style="height:10px;background:red"></div></div>`, 400, 0)
+	rd, bl := rects(r, red), rects(r, blue)
+	assert.InDelta(t, 10, bl[0].Y, 0.01, "column grow: blue y")
+	assert.InDelta(t, 80, bl[0].H, 0.01, "column grow: blue h")
+	assert.InDelta(t, 90, rd[1].Y, 0.01, "column grow: last red y")
+	// justify-content in a definite-height column
+	r = run(t, reset+`<div style="display:flex;flex-direction:column;justify-content:space-between;height:100px">
+		<div style="height:10px;background:red"></div><div style="height:10px;background:red"></div></div>`, 400, 0)
+	assert.InDelta(t, 90, rects(r, red)[1].Y, 0.01, "column space-between: second")
+}
+
 func TestFlexContentSizing(t *testing.T) {
 	// text items take their content width; a text run becomes an item;
 	// an inline-flex container shrinks to fit
