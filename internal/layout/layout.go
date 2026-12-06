@@ -26,6 +26,7 @@ type Config struct {
 	MinFontSize  float64
 	NoImages     bool
 	NoBackground bool
+	Forms        bool
 	// MissingGlyph, if set, is called when no available font has a glyph
 	// for r (once per rune and style in a layout).
 	MissingGlyph func(r rune)
@@ -423,6 +424,9 @@ func clampWidth(st *Style, cw, hx, w float64) float64 {
 
 func (c *ctx) replacedSize(b *Box, cw float64) (w, h float64) {
 	st := b.St
+	if b.Kind == KCheck {
+		return checkSize(st, cw)
+	}
 	r := replacedBox{st: st, cw: cw, ratio: b.IH / b.IW, ws: st.W.set(), hs: st.H.U == UPx}
 	if st.BorderBox {
 		r.extraW, r.extraH = c.hExtra(b, cw), c.vExtra(b, cw)
@@ -430,6 +434,18 @@ func (c *ctx) replacedSize(b *Box, cw float64) (w, h float64) {
 	w, h = r.specified(b.IW, b.IH)
 	w, h = r.limit(w, h)
 	return max(w, 0), max(h, 0)
+}
+
+// checkSize is the size of a checkbox or radio button.
+func checkSize(st *Style, cw float64) (w, h float64) {
+	w, h = 13, 13
+	if st.W.set() {
+		w = st.W.px(cw)
+	}
+	if st.H.U == UPx {
+		h = st.H.V
+	}
+	return w, h
 }
 
 // replacedBox holds what the size of a replaced box depends on.
@@ -764,6 +780,9 @@ func (l *blockLayout) content() {
 			Kind: IImage, X: l.contentX, Y: l.contentY, W: l.w, H: l.rh, URL: b.Src,
 			Color: Color{A: st.Alpha},
 		})
+	case b.Kind == KCheck:
+		l.ch = l.rh
+		l.checkItem()
 	case b.InlineKids:
 		l.ch = c.layoutInline(b, l.contentX, l.contentY, l.w)
 	default:
@@ -794,6 +813,26 @@ func outlineRects(x, y, w, h float64, st *Style) []Item {
 		{Kind: IRect, X: x, Y: y + h - 1, W: w, H: 1, Color: col},
 		{Kind: IRect, X: x, Y: y + 1, W: 1, H: h - 2, Color: col},
 		{Kind: IRect, X: x + w - 1, Y: y + 1, W: 1, H: h - 2, Color: col},
+	}
+}
+
+// checkItem emits a checkbox or radio button, or its form field.
+func (l *blockLayout) checkItem() {
+	c, b := l.c, l.b
+	lvl := 0
+	if b.Radio {
+		lvl = 1
+	}
+	if b.Field != nil {
+		c.items = append(c.items, Item{
+			Kind: IField, X: l.contentX, Y: l.contentY, W: l.w, H: l.rh, URL: b.Field.name,
+			On: b.Checked, Level: 2,
+		})
+	} else {
+		c.items = append(c.items, Item{
+			Kind: ICheck, X: l.contentX, Y: l.contentY, W: l.w, H: l.rh, Level: lvl,
+			On: b.Checked, Color: l.st.Color,
+		})
 	}
 }
 
@@ -843,6 +882,16 @@ func (l *blockLayout) decorate() {
 	c, b, st := l.c, l.b, l.st
 	if b.bgIdx >= 0 {
 		c.items[b.bgIdx] = c.boxItem(st, l.x, l.y, l.w+l.hx, l.h)
+	}
+	if b.Field != nil && b.Kind != KCheck {
+		lvl := 0
+		if b.Field.multiline {
+			lvl = 1
+		}
+		c.items = append(c.items, Item{
+			Kind: IField, X: l.x, Y: l.y, W: l.w + l.hx, H: l.h, URL: b.Field.name, Text: b.Field.value,
+			Level: lvl, Size: st.FontSize,
+		})
 	}
 	if b.MarkerKind != markerNone && st.Visibility != visHidden {
 		c.marker(b, l.start, l.contentX, l.contentY, l.w)

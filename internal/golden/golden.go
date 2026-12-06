@@ -131,6 +131,11 @@ func writeKind(b *strings.Builder, it *layout.Item) {
 		fmt.Fprintf(b, " level=%d %s", it.Level, strconv.Quote(it.Text))
 	case layout.IImage:
 		b.WriteString(" src=" + strconv.Quote(short(it.URL)))
+	case layout.ICheck, layout.IField:
+		fmt.Fprintf(b, " level=%d on=%v", it.Level, it.On)
+		if it.Text != "" {
+			b.WriteString(" " + strconv.Quote(it.Text))
+		}
 	default:
 		// INone and the clip items have no attributes beyond the position.
 	}
