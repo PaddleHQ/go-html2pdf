@@ -1,0 +1,32 @@
+package layout
+
+// ItemKind identifies a display list entry.
+type ItemKind uint8
+
+// The display list item kinds.
+const (
+	INone    ItemKind = iota // placeholder, ignored
+	IRect                    // background and/or borders
+	IText                    // a run of text on one line
+	IImage                   // replaced image
+	ILink                    // hyperlink area (URL)
+	IAnchor                  // named destination (URL = name) at Y
+	IHeading                 // h1–h6 (Level, Text) at Y
+	IEllipse                 // filled (Level 0) or stroked (Level 1) ellipse
+	ICheck                   // checkbox (Level 0) or radio button (Level 1)
+	IField                   // form field: Level 0 text, 1 multi-line text, 2 checkbox
+	// IClipPush starts clipping the items that follow to its rectangle,
+	// rounded by Deco.Radius when Deco is set (overflow other than visible);
+	// a matching IClipPop ends it. Pairs nest and are balanced in a layout
+	// result and on every page of a Pager.
+	IClipPush
+	IClipPop
+)
+
+// Item is one entry of the display list, in document pixel coordinates.
+type Item struct {
+	Kind       ItemKind
+	X, Y, W, H float64
+	Color      Color
+	URL        string
+}
