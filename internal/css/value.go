@@ -177,6 +177,29 @@ func ResolveURL(base, ref string) string {
 	return b.ResolveReference(r).String()
 }
 
+// CutURL reads the url() at the start of s, quoted or not, returning its
+// unescaped reference and the rest of s, trimmed. ok is false, with rest s,
+// if s does not start with a well-formed url().
+func CutURL(s string) (ref, rest string, ok bool) {
+	t, j := nextNonSpace(s, 0)
+	switch {
+	case t.kind == tkURL:
+		return t.value, strings.TrimSpace(s[j:]), true
+	case t.kind == tkFunction && strings.EqualFold(t.value, "url"):
+		arg, k := nextNonSpace(s, j)
+		if arg.kind != tkString {
+			return "", s, false
+		}
+		end, k := nextNonSpace(s, k)
+		if end.kind != tkCloseParen && end.kind != tkEOF {
+			return "", s, false
+		}
+		return arg.value, strings.TrimSpace(s[k:]), true
+	default:
+		return "", s, false
+	}
+}
+
 // writeQuoted writes s as a double-quoted CSS string.
 func writeQuoted(b *strings.Builder, s string) {
 	b.WriteByte('"')

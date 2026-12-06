@@ -26,6 +26,29 @@ func TestResolveURL(t *testing.T) {
 	}
 }
 
+func TestCutURL(t *testing.T) {
+	tests := []struct {
+		s, ref, rest string
+		ok           bool
+	}{
+		{"url(#g)", "#g", "", true},
+		{` url( "#a)b" ) red`, "#a)b", "red", true},
+		{`URL('a\'b.png')`, "a'b.png", "", true},
+		{`url(a\)b.png) none`, "a)b.png", "none", true},
+		{`url("x"`, "x", "", true},
+		{"url(a b)", "", "url(a b)", false},
+		{`url("x" "y")`, "", `url("x" "y")`, false},
+		{"red", "", "red", false},
+		{"", "", "", false},
+	}
+	for _, tt := range tests {
+		ref, rest, ok := css.CutURL(tt.s)
+		assert.Equal(t, tt.ok, ok, "CutURL(%q) ok", tt.s)
+		assert.Equal(t, tt.ref, ref, "CutURL(%q) ref", tt.s)
+		assert.Equal(t, tt.rest, rest, "CutURL(%q) rest", tt.s)
+	}
+}
+
 func TestScanNumber(t *testing.T) {
 	tests := []struct {
 		s    string

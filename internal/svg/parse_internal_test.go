@@ -105,6 +105,10 @@ func TestParsePaint(t *testing.T) {
 		{`url("#g") red`, paintSpec{ref: "g", c: css.Color{R: 1, A: 1}}, true},
 		{"url( '#g' ) currentColor", paintSpec{ref: "g", current: true}, true},
 		{"url(other.svg#g) none", paintSpec{}, true},
+		{`url("#a)b")`, paintSpec{ref: "a)b"}, true},
+		{`url(#a\)b) blue`, paintSpec{ref: "a)b", c: css.Color{B: 1, A: 1}}, true},
+		{`url("#g"`, paintSpec{ref: "g"}, true},
+		{"url(#a b)", paintSpec{}, false},
 		{"context-fill", paintSpec{}, false},
 		{"", paintSpec{}, false},
 	} {

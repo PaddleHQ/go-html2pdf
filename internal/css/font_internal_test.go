@@ -58,6 +58,7 @@ func TestSplitFamilies(t *testing.T) {
 	t.Parallel()
 	assert.Equal(t, []string{"Open Sans", "Arial", "serif"}, SplitFamilies(` "Open Sans" , 'Arial',,serif `))
 	assert.Nil(t, SplitFamilies(" , "))
+	assert.Equal(t, []string{"foo sans", "Bar, Baz", "serif"}, SplitFamilies(`foo sans, "Bar, Baz", serif`))
 	d := ParseDeclarations(`font-family: "Acme, Inc Sans", 'It\'s', serif`, "")
 	require.Len(t, d, 1)
 	assert.Equal(t, []string{"Acme, Inc Sans", "It's", "serif"}, SplitFamilies(d[0].Value), "commas and escapes in quotes")
