@@ -196,6 +196,32 @@ func TestKerningApplied(t *testing.T) {
 	assert.InDelta(t, 24, items[1].W, 0.01, "second line width")
 }
 
+// Min- and max-content widths include kerning, so shrink-to-fit boxes hold
+// their text on one line.
+func TestKerningIntrinsicWidth(t *testing.T) {
+	for _, html := range []string{
+		`<div style="float:left;text-rendering:optimizeLegibility">ABAB BABA CDCD</div>`,
+		`<table style="text-rendering:optimizeLegibility"><tr><td>ABAB BABA CDCD</td></tr></table>`,
+		`<div style="float:left;font-kerning:normal"><span>ABAB </span><b>BA </b><span style="white-space:pre">AB  BA</span></div>`,
+	} {
+		r := runKern(t, html, 500)
+		items := texts(r)
+		for _, it := range items[1:] {
+			if !assert.InDelta(t, items[0].Base, it.Base, 0.01, "%s: text wraps: %+v", html, items) {
+				break
+			}
+		}
+	}
+	// The float is as wide as its text in Qt's hinted metrics, which are
+	// not kerned; the kerned text is narrower.
+	r := runKern(t, `<div style="float:left;background:red;text-rendering:optimizeLegibility">ABAB</div>`, 500)
+	bg := rects(r, red)
+	it := find(t, r, "ABAB")
+	require.Len(t, bg, 1, "float background")
+	assert.InDelta(t, 26, bg[0].W, 0.01, "float background width")
+	assert.InDelta(t, 26-1.3, it.W, 0.01, "text width")
+}
+
 // Right-to-left runs are drawn reversed and are not kerned.
 func TestKerningSkipsRTL(t *testing.T) {
 	r := runKern(t, `<p style="text-rendering:optimizeLegibility">ABAB אבאב</p>`, 500)

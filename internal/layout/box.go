@@ -463,6 +463,9 @@ func (c *ctx) wrapTableParts(b *Box) []*Box {
 		if k.Kind == KBlock && tableInternal(k.St.Display) && k.St.Display != displayTableCaption {
 			if tbl == nil {
 				tbl = c.anon(b.St, displayTable)
+				if b.St.WebkitAlign {
+					tbl.parentAlign = b.St.TextAlign
+				}
 				kids = append(kids, tbl)
 			}
 			tbl.Kids = append(tbl.Kids, k)

@@ -3,9 +3,11 @@ package layout
 import "strconv"
 
 type tCell struct {
-	b        *Box
-	row, col int
-	rs, cs   int
+	b              *Box
+	row, col       int
+	rs, cs         int
+	y, h           float64 // top and content-driven height of the last layout
+	start, end, bg int     // item range and background item of the last layout
 }
 
 type tRow struct {
@@ -20,6 +22,11 @@ type grid struct {
 	captions []*Box
 	heads    int // number of leading header rows
 	ovx, ovy float64
+	minW     []float64
+	maxW     []float64
+	pct      []float64
+	fixed    []bool    // column has a cell with a definite width
+	fixedW   []float64 // the widest definite width of a fixed column
 }
 
 // Span limits, as in browsers: colspan is clamped to 1000 and rowspan to
@@ -69,6 +76,7 @@ func (c *ctx) tableGrid(b *Box) *grid {
 	if b.St.Collapse {
 		g.ovx, g.ovy = g.borderOverlap()
 	}
+	c.tableColumns(b, g)
 	b.grid = g
 	return g
 }
@@ -216,4 +224,617 @@ func (g *grid) borderOverlap() (ovx, ovy float64) {
 		}
 	}
 	return min(l, r), min(t, bo)
+}
+
+func (g *grid) spacing(st *Style) (h, v float64) {
+	if st.Collapse {
+		return -g.ovx, -g.ovy
+	}
+	return st.Spacing[0], st.Spacing[1]
+}
+
+// tableColumns computes per-column min/max content widths.
+func (c *ctx) tableColumns(b *Box, g *grid) {
+	n := g.ncols
+	g.minW, g.maxW, g.pct, g.fixed = make([]float64, n), make([]float64, n), make([]float64, n), make([]bool, n)
+	g.fixedW = make([]float64, n)
+	hs, _ := g.spacing(b.St)
+	for pass := range 2 {
+		for _, r := range g.rows {
+			for _, cell := range r.cells {
+				if (cell.cs == 1) != (pass == 0) {
+					continue
+				}
+				c.addCellWidths(g, cell, hs)
+			}
+		}
+	}
+	for i := range g.maxW {
+		g.maxW[i] = max(g.maxW[i], g.minW[i])
+	}
+}
+
+// addCellWidths widens the columns of a cell to its min/max content widths.
+func (c *ctx) addCellWidths(g *grid, cell *tCell, hs float64) {
+	mn, mx, pct := c.cellMinMax(cell)
+	if cell.cs == 1 {
+		g.minW[cell.col] = max(g.minW[cell.col], mn)
+		g.maxW[cell.col] = max(g.maxW[cell.col], mx)
+		g.pct[cell.col] = max(g.pct[cell.col], pct)
+		if cell.b.St.W.U == UPx {
+			g.fixed[cell.col] = true
+			g.fixedW[cell.col] = max(g.fixedW[cell.col], mx)
+		}
+		return
+	}
+	gap := hs * float64(cell.cs-1)
+	g.spanMin(cell, mn-gap)
+	growSpan(g.maxW, cell, gap, mx)
+}
+
+// spanMin widens the columns a spanning cell covers until their min-content
+// widths add up to need, as QtWebKit's AutoTableLayout does: fixed columns
+// beside auto ones take their fixed width first, then the others take
+// shares of what the cell still needs in proportion to their max-content
+// widths, each at most what the cell lacks.
+func (g *grid) spanMin(cell *tCell, need float64) {
+	end := cell.col + cell.cs
+	sp := g.spanSums(cell.col, end, need)
+	if need <= sp.remMin {
+		return
+	}
+	for i := cell.col; sp.remMax >= 0 && i < end; i++ {
+		if !sp.fixedFirst(g, i) {
+			continue
+		}
+		w := max(g.minW[i], g.fixedW[i])
+		sp.fixedW -= g.fixedW[i]
+		sp.take(g, i, w)
+	}
+	for i := cell.col; sp.remMax >= 0 && i < end && sp.remMin < sp.need; i++ {
+		if sp.fixedFirst(g, i) {
+			continue
+		}
+		share := sp.need
+		if sp.remMax > 0 {
+			share = sp.need * g.maxW[i] / sp.remMax
+		}
+		sp.take(g, i, min(max(g.minW[i], share), g.minW[i]+sp.need-sp.remMin))
+	}
+}
+
+// spanShare is what spanMin still has to share out over the columns of a
+// spanning cell: the width the cell needs, the fixed widths of its fixed
+// columns and the min- and max-content widths of the columns not yet
+// widened.
+type spanShare struct {
+	need, fixedW, remMin, remMax float64
+	haveAuto                     bool // whether an auto column is spanned
+}
+
+// spanSums sums the widths of columns from to end for a cell that needs
+// need.
+func (g *grid) spanSums(from, end int, need float64) spanShare {
+	sp := spanShare{need: need}
+	for i := from; i < end; i++ {
+		sp.remMin += g.minW[i]
+		sp.remMax += g.maxW[i]
+		switch {
+		case g.pct[i] > 0:
+		case g.fixed[i]:
+			sp.fixedW += g.fixedW[i]
+		default:
+			sp.haveAuto = true
+		}
+	}
+	return sp
+}
+
+// fixedFirst reports whether column i takes its fixed width before the
+// other columns share what the cell still needs.
+func (sp *spanShare) fixedFirst(g *grid, i int) bool {
+	return g.pct[i] == 0 && g.fixed[i] && sp.haveAuto && sp.fixedW <= sp.need
+}
+
+// take sets column i's min-content width to w, out of what the cell needs.
+func (sp *spanShare) take(g *grid, i int, w float64) {
+	sp.remMin -= g.minW[i]
+	sp.remMax -= g.maxW[i]
+	sp.need -= w
+	g.minW[i] = w
+}
+
+// cellMinMax returns the min/max content widths of a cell's border box and
+// its percentage width.
+func (c *ctx) cellMinMax(cell *tCell) (mn, mx, pct float64) {
+	st := cell.b.St
+	mn, mx = c.minMax(cell.b)
+	e := c.hExtra(cell.b, 0)
+	switch st.W.U {
+	case UPx:
+		w := st.W.V
+		if st.BorderBox {
+			w -= e
+		}
+		mx = max(mn, w)
+	case UPct:
+		pct = st.W.V
+	default: // auto or a math width: content-sized
+	}
+	return mn + e, mx + e, pct
+}
+
+// growSpan widens the columns ws spanned by cell, in proportion to their
+// widths, until with the gaps between them they reach need.
+func growSpan(ws []float64, cell *tCell, gap, need float64) {
+	sum := 0.0
+	for i := cell.col; i < cell.col+cell.cs; i++ {
+		sum += ws[i]
+	}
+	if d := need - gap - sum; d > 0 {
+		for i := cell.col; i < cell.col+cell.cs; i++ {
+			if sum > 0 {
+				ws[i] += d * ws[i] / sum
+			} else {
+				ws[i] += d / float64(cell.cs)
+			}
+		}
+	}
+}
+
+func (g *grid) gaps(st *Style) float64 {
+	hs, _ := g.spacing(st)
+	if st.Collapse {
+		return hs * float64(max(g.ncols-1, 0))
+	}
+	return hs * float64(g.ncols+1)
+}
+
+func (c *ctx) tableMinMax(b *Box) (minW, maxW float64) {
+	g := c.tableGrid(b)
+	mn, mx := g.gaps(b.St), g.gaps(b.St)
+	for i := range g.minW {
+		mn += g.minW[i]
+		mx += g.maxW[i]
+	}
+	for _, caption := range g.captions {
+		cn, _ := c.outerMinMax(caption)
+		mn = max(mn, cn)
+	}
+	return max(mn, 0), max(mx, mn)
+}
+
+// columnWidths distributes the table's content width over its columns as
+// QtWebKit's AutoTableLayout does. Every column starts at its min-content
+// width; percentage columns then take their percentage of the width
+// between the cell spacings (the last ones giving up any excess over
+// 100%), fixed columns their width, and auto columns shares of all that
+// is left in proportion to their max-content widths. Without auto
+// columns, what is left is spread over the fixed columns, then the
+// percentage ones, then all. A table narrower than that takes the excess
+// back from auto, then fixed, then percentage columns, from the last one,
+// in proportion to how far each is above its min-content width.
+func (g *grid) columnWidths(st *Style, w float64) []float64 {
+	out := make([]float64, g.ncols)
+	tw := w - g.gaps(st)
+	t, avail := g.startWidths(out, tw)
+	if avail > 0 && t.pct > 0 {
+		avail = g.allocPercent(out, tw, t.pct, avail)
+	}
+	avail = g.growFixed(out, avail)
+	avail = g.spreadAuto(out, avail, t)
+	avail = g.spreadFixed(out, avail, t)
+	avail = g.spreadPercent(out, avail, t)
+	avail = spreadEvenly(out, avail)
+	for _, k := range [...]colKind{colAuto, colFixed, colPct} {
+		if avail < -eps {
+			avail = g.reduce(out, k, avail)
+		}
+	}
+	return out
+}
+
+// colTotals sums what columnWidths shares out over each kind of column.
+type colTotals struct {
+	pct, auto, fixed  float64 // percentages; max-content widths
+	allocAuto         float64 // min-content widths of the auto columns
+	numAuto, numFixed int
+}
+
+// startWidths sets every column of out to its min-content width and
+// returns the totals by kind and what is left of the width tw.
+func (g *grid) startWidths(out []float64, tw float64) (t colTotals, avail float64) {
+	avail = tw
+	for i := range out {
+		out[i] = g.minW[i]
+		avail -= out[i]
+		switch g.kind(i) {
+		case colPct:
+			t.pct += g.pct[i]
+		case colFixed:
+			t.numFixed++
+			t.fixed += g.maxW[i]
+		default:
+			t.numAuto++
+			t.auto += g.maxW[i]
+			t.allocAuto += out[i]
+		}
+	}
+	return t, avail
+}
+
+// growFixed widens the fixed columns to their width, if any of avail is
+// left, and returns what is left.
+func (g *grid) growFixed(out []float64, avail float64) float64 {
+	if avail <= 0 {
+		return avail
+	}
+	for i := range out {
+		if g.kind(i) == colFixed && g.fixedW[i] > out[i] {
+			avail += out[i] - g.fixedW[i]
+			out[i] = g.fixedW[i]
+		}
+	}
+	return avail
+}
+
+// spreadAuto gives the auto columns shares of what is left of avail and
+// their min-content widths, in proportion to their max-content widths, and
+// returns what is left.
+func (g *grid) spreadAuto(out []float64, avail float64, t colTotals) float64 {
+	if avail <= 0 || t.numAuto == 0 {
+		return avail
+	}
+	avail += t.allocAuto
+	total := t.auto
+	for i := range out {
+		if g.kind(i) == colAuto && total > 0 {
+			cw := max(out[i], avail*g.maxW[i]/total)
+			avail -= cw
+			total -= g.maxW[i]
+			out[i] = cw
+		}
+	}
+	return avail
+}
+
+// spreadFixed adds shares of what is left of avail to the fixed columns,
+// in proportion to their max-content widths, and returns what is left.
+func (g *grid) spreadFixed(out []float64, avail float64, t colTotals) float64 {
+	if avail <= 0 || t.numFixed == 0 {
+		return avail
+	}
+	total := t.fixed
+	for i := range out {
+		if g.kind(i) == colFixed && total > 0 {
+			cw := avail * g.maxW[i] / total
+			avail -= cw
+			total -= g.maxW[i]
+			out[i] += cw
+		}
+	}
+	return avail
+}
+
+// spreadPercent adds shares of what is left of avail to the percentage
+// columns, when they add up to less than 100%, in proportion to their
+// percentages, and returns what is left.
+func (g *grid) spreadPercent(out []float64, avail float64, t colTotals) float64 {
+	if avail <= 0 || t.pct <= 0 || t.pct >= 100 {
+		return avail
+	}
+	total := t.pct
+	for i := 0; i < len(out) && avail > 0 && total > 0; i++ {
+		if g.kind(i) == colPct {
+			cw := avail * g.pct[i] / total
+			avail -= cw
+			total -= g.pct[i]
+			out[i] += cw
+		}
+	}
+	return avail
+}
+
+// spreadEvenly adds equal shares of what is left of avail to every
+// column, from the last, and returns what rounding leaves.
+func spreadEvenly(out []float64, avail float64) float64 {
+	if avail <= 0 {
+		return avail
+	}
+	for i, left := len(out)-1, len(out); i >= 0; i, left = i-1, left-1 {
+		cw := avail / float64(left)
+		avail -= cw
+		out[i] += cw
+	}
+	return avail
+}
+
+// colKind is how a column's width is specified.
+type colKind uint8
+
+const (
+	colAuto colKind = iota
+	colFixed
+	colPct
+)
+
+func (g *grid) kind(i int) colKind {
+	switch {
+	case g.pct[i] > 0:
+		return colPct
+	case g.fixed[i]:
+		return colFixed
+	}
+	return colAuto
+}
+
+// allocPercent widens the percentage columns to their percentage of the
+// width tw, at least their min-content width, and returns what remains of
+// avail (negative when they take more). Percentages over 100% give their
+// excess back from the last columns.
+func (g *grid) allocPercent(out []float64, tw, totalPct, avail float64) float64 {
+	for i := range out {
+		if g.kind(i) == colPct {
+			cw := max(g.minW[i], g.pct[i]*tw/100)
+			avail += out[i] - cw
+			out[i] = cw
+		}
+	}
+	if totalPct <= 100 {
+		return avail
+	}
+	excess := tw * (totalPct - 100) / 100
+	for i := len(out) - 1; i >= 0; i-- {
+		if g.kind(i) != colPct {
+			continue
+		}
+		cw := out[i]
+		cut := min(cw, excess)
+		excess -= cut
+		nw := max(g.minW[i], cw-cut)
+		avail += cw - nw
+		out[i] = nw
+	}
+	return avail
+}
+
+// reduce takes the overflow -avail back from the columns of kind k, from
+// the last one, in proportion to their widths above min-content, and
+// returns what is still over.
+func (g *grid) reduce(out []float64, k colKind, avail float64) float64 {
+	beyond := 0.0
+	for i := range out {
+		if g.kind(i) == k {
+			beyond += out[i] - g.minW[i]
+		}
+	}
+	for i := len(out) - 1; i >= 0 && beyond > 0; i-- {
+		if g.kind(i) != k {
+			continue
+		}
+		d := out[i] - g.minW[i]
+		cut := avail * d / beyond
+		out[i] += cut
+		avail -= cut
+		beyond -= d
+		if avail >= -eps {
+			break
+		}
+	}
+	return avail
+}
+
+// layoutTable lays out the table's rows inside its content box and returns
+// the content height.
+func (c *ctx) layoutTable(b *Box, x, y, w float64) float64 {
+	g := c.tableGrid(b)
+	st := b.St
+	cur := y
+	for _, caption := range g.captions {
+		cur += c.layoutBlock(caption, x, cur+caption.St.Margin[top].px(w), w, -1) + caption.St.Margin[top].px(w) + caption.St.Margin[bottom].px(w)
+	}
+	if g.ncols == 0 {
+		return cur - y
+	}
+	t := tableLayout{c: c, g: g, st: st}
+	t.hs, t.vs = g.spacing(st)
+	t.columnEdges(x, w)
+	if !st.Collapse {
+		cur += t.vs
+	}
+	t.endsAt = rowEnds(g)
+	for ri, r := range g.rows {
+		cur = t.row(ri, r, cur)
+	}
+	if st.Collapse {
+		cur -= t.vs
+	}
+	return cur - y
+}
+
+// tableLayout is the state of layoutTable.
+type tableLayout struct {
+	c      *ctx
+	g      *grid
+	st     *Style
+	hs, vs float64   // horizontal and vertical spacing
+	xs     []float64 // column edges
+	// endsAt[ri] lists, in row then cell order, the cells whose last row
+	// is ri.
+	endsAt [][]*tCell
+}
+
+// columnEdges sets the column edges for a table content box at x of
+// width w.
+func (t *tableLayout) columnEdges(x, w float64) {
+	cols := t.g.columnWidths(t.st, w)
+	t.xs = make([]float64, t.g.ncols+1)
+	t.xs[0] = x
+	if !t.st.Collapse {
+		t.xs[0] += t.hs
+	}
+	for i, cw := range cols {
+		t.xs[i+1] = t.xs[i] + cw + t.hs
+	}
+}
+
+// rowEnds lists, for each row, the cells whose last row it is.
+func rowEnds(g *grid) [][]*tCell {
+	endsAt := make([][]*tCell, len(g.rows))
+	for _, r := range g.rows {
+		for _, cell := range r.cells {
+			e := cell.row + cell.rs - 1
+			endsAt[e] = append(endsAt[e], cell)
+		}
+	}
+	return endsAt
+}
+
+// row lays out row ri at cur, moving it to the next page if it straddles
+// one, and returns where the next row starts.
+func (t *tableLayout) row(ri int, r *tRow, cur float64) float64 {
+	c := t.c
+	if t.breaksBefore(ri, r, cur) {
+		cur = c.nextPage(cur)
+	}
+	s := c.snap()
+	outer := c.rowStruts
+	c.rowStruts = 0
+	h := t.placeRow(ri, cur)
+	inner, gap := c.rowStruts, 0.0
+	if c.straddles(cur, h) {
+		c.restore(s)
+		top := cur
+		cur = t.newPage(r, cur)
+		h = t.placeRow(ri, cur)
+		// QtWebKit keeps, below the row, the height that rows of tables
+		// inside it moving to a page added where it first laid it out. A
+		// first row's strut moves its whole table, laid out again, instead.
+		gap = inner
+		if ri > 0 {
+			inner += cur - top
+		}
+	}
+	c.rowStruts = outer + inner
+	t.finishRow(ri, cur, h)
+	cur += h + gap + t.vs
+	if t.breaksAfter(ri, r) {
+		cur = c.nextPage(cur - eps*2)
+	}
+	return cur
+}
+
+// breaksBefore reports whether row ri, at cur, is forced onto a new page.
+func (t *tableLayout) breaksBefore(ri int, r *tRow, cur float64) bool {
+	c := t.c
+	return r.b != nil && r.b.St.BreakBefore && c.paginating() && !c.atPageTop(cur) && ri > 0
+}
+
+// breaksAfter reports whether a page break is forced after row ri.
+func (t *tableLayout) breaksAfter(ri int, r *tRow) bool {
+	return r.b != nil && r.b.St.BreakAfter && t.c.paginating() && ri < len(t.g.rows)-1
+}
+
+// newPage moves to the top of the next page and, unless r is a header
+// row, repeats the header rows there; it returns where r now starts.
+func (t *tableLayout) newPage(r *tRow, cur float64) float64 {
+	c, g := t.c, t.g
+	cur = c.nextPage(cur)
+	if r.head || g.heads <= 0 || g.heads >= len(g.rows) {
+		return cur
+	}
+	for hi := 0; hi < g.heads; hi++ {
+		hh := t.placeRow(hi, cur)
+		t.finishRow(hi, cur, hh)
+		cur += hh + t.vs
+	}
+	return cur
+}
+
+// placeRow lays out the cells starting in row ri at y and returns the row
+// height.
+func (t *tableLayout) placeRow(ri int, y float64) float64 {
+	c, r := t.c, t.g.rows[ri]
+	rowBg := -1
+	if r.b != nil && r.b.St.decorated() {
+		rowBg = len(c.items)
+		c.items = append(c.items, Item{})
+	}
+	h := 0.0
+	if r.b != nil && r.b.St.H.U == UPx {
+		h = r.b.St.H.V
+	}
+	for _, cell := range r.cells {
+		h = t.placeCell(cell, y, h)
+	}
+	// cells spanning down from earlier rows end here
+	for _, cell := range t.endsAt[ri] {
+		if cell.row < ri {
+			h = max(h, cell.h-(y-cell.y))
+		}
+	}
+	if rowBg >= 0 {
+		t.rowBackground(r, rowBg, y, h)
+	}
+	return h
+}
+
+// placeCell lays out cell at y and returns the row height h raised to fit
+// it if it spans only this row.
+func (t *tableLayout) placeCell(cell *tCell, y, h float64) float64 {
+	c, xs, hs := t.c, t.xs, t.hs
+	cw := xs[cell.col+cell.cs] - xs[cell.col] - hs
+	cell.y = y
+	cell.start = len(c.items)
+	cx := xs[cell.col]
+	if t.st.RTL { // columns run right to left
+		cx = xs[0] + (xs[t.g.ncols] - hs) - (xs[cell.col+cell.cs] - hs)
+	}
+	cell.h = c.layoutBlock(cell.b, cx, y, cw, max(cw-c.hExtra(cell.b, cw), 0))
+	cell.bg = cell.b.bgIdx
+	cell.end = len(c.items)
+	if cell.rs != 1 {
+		return h
+	}
+	h = max(h, cell.h)
+	if cs := cell.b.St; cs.H.U == UPx {
+		ch := cs.H.V
+		// QtWebKit takes a cell's height as its border box in quirks mode.
+		if !cs.BorderBox && c.strict {
+			ch += c.vExtra(cell.b, cw)
+		}
+		h = max(h, ch)
+	}
+	return h
+}
+
+// rowBackground fills in the background item of row r, of height h at y.
+func (t *tableLayout) rowBackground(r *tRow, rowBg int, y, h float64) {
+	c, xs, hs := t.c, t.xs, t.hs
+	it := c.boxItem(r.b.St, xs[0], y, xs[t.g.ncols]-hs-xs[0], h)
+	if it.Deco != nil && !t.st.Collapse {
+		it.Deco.BW = [4]float64{} // row borders only exist in the collapsing model
+	}
+	c.items[rowBg] = it
+}
+
+// finishRow stretches the cells ending in row ri, at y with height h, to
+// the bottom of the row and aligns their content vertically.
+func (t *tableLayout) finishRow(ri int, y, h float64) {
+	c := t.c
+	for _, cell := range t.endsAt[ri] {
+		full := y + h - cell.y
+		if cell.bg >= 0 && cell.bg < len(c.items) {
+			c.items[cell.bg].H = full
+		}
+		if d := full - cell.h; d > 0 && !c.straddles(cell.y, full) {
+			switch cell.b.St.VAlign {
+			case valignMiddle:
+				c.shift(cell.bg+1, cell.end, 0, d/2)
+			case valignBottom:
+				c.shift(cell.bg+1, cell.end, 0, d)
+			default: // the rest align cells at the top
+			}
+		}
+	}
 }

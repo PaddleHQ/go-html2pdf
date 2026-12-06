@@ -16,7 +16,7 @@ import (
 
 // run lays out HTML with the standard (metric-only) fonts so results do
 // not depend on the fonts installed on the machine.
-func run(t *testing.T, html string, width, pageH float64) *Result {
+func run(t testing.TB, html string, width, pageH float64) *Result {
 	t.Helper()
 	doc := dom.Parse(html)
 	cas := css.NewCascade()
@@ -147,6 +147,25 @@ func TestInlineBlockAndAbsolute(t *testing.T) {
 	assert.InDelta(t, r.Height-25, abs.Y, 0.01, "absolute box y")
 }
 
+func TestTable(t *testing.T) {
+	r := run(t, reset+`<style>table{border-spacing:0;width:300px} td{padding:0}</style>
+		<table><tr><td style="width:100px;background:red">a</td><td style="background:blue">b</td></tr>
+		<tr><td colspan="2" style="background:red;height:40px;vertical-align:bottom">wide</td></tr></table>`, 400, 0)
+	rd, bl := rects(r, red), rects(r, blue)
+	assert.InDelta(t, 100, rd[0].W, 0.01, "columns: red w")
+	assert.InDelta(t, 100, bl[0].X, 0.01, "columns: blue x")
+	assert.InDelta(t, 200, bl[0].W, 0.01, "columns: blue w")
+	assert.InDelta(t, 300, rd[1].W, 0.01, "spanning cell w")
+	assert.InDelta(t, 40, rd[1].H, 0.01, "spanning cell h")
+	assert.InDelta(t, 20, rd[1].Y, 0.01, "spanning cell y")
+	w := find(t, r, "wide")
+	assert.InDelta(t, 60, w.Y+w.H, 0.01, "bottom-aligned text end")
+	// auto table shrinks to its content
+	r = run(t, reset+`<style>table{border-spacing:0} td{padding:0;background:red}</style><table><tr><td>aaaa</td></tr></table>`, 400, 0)
+	// in Qt's hinted metrics, a's 5.56px advance is 6px
+	assert.InDelta(t, 24, rects(r, red)[0].W, 0.01, "auto table cell width")
+}
+
 func TestPaginationKeepsBoxesWhole(t *testing.T) {
 	// 5 lines of 20px on 50px pages: two lines per page, none straddling.
 	r := run(t, reset+`<p>l1<br>l2<br>l3<br>l4<br>l5</p>`, 400, 50)
@@ -161,6 +180,16 @@ func TestPaginationKeepsBoxesWhole(t *testing.T) {
 		<div style="height:30px;background:blue"></div>`, 400, 50)
 	assert.InDelta(t, 50, rects(r, red)[0].Y, 0.01, "avoid block y")
 	assert.InDelta(t, 90, rects(r, blue)[0].Y, 0.01, "following block y")
+	// table header rows repeat after a page break
+	r = run(t, reset+`<style>table{border-spacing:0} td,th{padding:0}</style><table><thead><tr><th>HEAD</th></tr></thead>
+		<tbody><tr><td>r1</td></tr><tr><td>r2</td></tr></tbody></table>`, 400, 50)
+	heads := 0
+	for _, it := range r.Items {
+		if it.Kind == IText && it.Text == "HEAD" {
+			heads++
+		}
+	}
+	assert.Equal(t, 2, heads, "header draw count")
 }
 
 func TestLinksAnchorsHeadings(t *testing.T) {
@@ -518,4 +547,68 @@ func TestBrokenImageOutline(t *testing.T) {
 	x0, _, x1, _ = outline(r)
 	assert.InDelta(t, 200, x1-x0, 0.01, "width")
 	assert.True(t, text(r), "alt text fits")
+}
+
+// QtWebKit's tables take no max-width or min-width (RenderTable sizes
+// itself from width and its columns only), so a table with width 100% and
+// max-width 300px fills the page in wkhtmltopdf.
+func TestTablesIgnoreMinAndMaxWidth(t *testing.T) {
+	for _, tc := range []struct{ style, inline string }{
+		{"max-width:300px", ""}, {"min-width:500px", ""}, {"max-width:300px", "display:inline-table;"},
+	} {
+		html := `<table width="100%" style="` + tc.inline + tc.style + `;background:red" cellspacing=0><tr><td>x</td></tr></table>`
+		rd := rects(run(t, reset+html, 400, 0), red)
+		require.NotEmpty(t, rd, tc.style)
+		assert.InDelta(t, 400, rd[0].W, 0.01, "%s%s", tc.inline, tc.style)
+	}
+	rd := rects(run(t, reset+`<div style="max-width:300px;background:red">x</div>`, 400, 0), red)
+	require.Len(t, rd, 1)
+	assert.InDelta(t, 300, rd[0].W, 0.01, "blocks keep max-width")
+}
+
+// A lone display: table-cell inside <td align=right> gets an anonymous
+// table, which shrinks to its content and takes the cell's -webkit-right
+// alignment as QtWebKit's anonymous tables do.
+func TestAnonymousTableTakesWebkitAlign(t *testing.T) {
+	html := `<table width="400" cellspacing=0 cellpadding=0><tr><td align=right>` +
+		`<div style="display:table-cell;background:red">Monthly Statement</div></td></tr></table>`
+	rd := rects(run(t, reset+html, 400, 0), red)
+	require.Len(t, rd, 1)
+	assert.Less(t, rd[0].W, 300.0, "shrinks to its content")
+	assert.InDelta(t, 400, rd[0].X+rd[0].W, 0.01, "right-aligned")
+}
+
+// QtWebKit takes a table cell's height as its border-box height in quirks
+// mode and as its content height in standards mode.
+func TestCellHeightIsTheBorderBoxInQuirksMode(t *testing.T) {
+	const body = `<table style="border-spacing:0"><tr><td style="height:30px;padding:5px;border:2px solid;background:red"></td></tr></table>`
+	rd := rects(run(t, reset+body, 400, 0), red)
+	require.Len(t, rd, 1)
+	assert.InDelta(t, 30, rd[0].H, 0.01, "quirks")
+	rd = rects(run(t, "<!DOCTYPE html>"+reset+body, 400, 0), red)
+	require.Len(t, rd, 1)
+	assert.InDelta(t, 44, rd[0].H, 0.01, "standards")
+}
+
+// QtWebKit moves a table row that would straddle a page to the next page,
+// the first row too, when it fits on one.
+func TestFirstTableRowMovesToTheNextPage(t *testing.T) {
+	r := run(t, reset+`<div style="height:80px"></div><table style="border-spacing:0"><tr><td style="padding:0">
+		<div style="height:40px;background:red"></div></td></tr></table>`, 400, 100)
+	rd := rects(r, red)
+	require.Len(t, rd, 1)
+	assert.InDelta(t, 100, rd[0].Y, 0.01, "the row starts the next page")
+}
+
+// When QtWebKit moves a row to the next page, the struts rows of a table
+// inside it got where it was first laid out stay, below the row.
+func TestMovedRowKeepsNestedRowStruts(t *testing.T) {
+	const row = `<tr><td style="padding:0"><div style="height:25px"></div></td></tr>`
+	r := run(t, reset+`<style>table{border-spacing:0} td{padding:0}</style><div style="height:45px"></div>
+		<table><tr><td><table>`+row+row+row+`</table></td></tr>
+		<tr><td><div style="height:5px;background:red"></div></td></tr></table>`, 400, 100)
+	rd := rects(r, red)
+	require.Len(t, rd, 1)
+	// the third inner row straddled at 95 and moved down 5px
+	assert.InDelta(t, 180, rd[0].Y, 0.01, "the next row")
 }
