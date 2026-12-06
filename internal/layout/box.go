@@ -42,6 +42,7 @@ type Box struct {
 	// layout scratch
 	bx, bw float64 // border box x and width of the last layout
 	bgIdx  int     // index of the background item of the last layout, or -1
+	mm     *[2]float64
 }
 
 func (b *Box) inlineLevel() bool {

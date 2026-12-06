@@ -134,6 +134,19 @@ func TestFloats(t *testing.T) {
 	assert.InDelta(t, 44, rects(r, red)[0].H, 0.01, "clearfix height")
 }
 
+func TestInlineBlockAndAbsolute(t *testing.T) {
+	r := run(t, reset+`<div><span style="display:inline-block;width:80px;height:40px;background:red"></span><span
+		style="display:inline-block;width:80px;height:40px;background:blue"></span></div>
+		<div style="position:relative;height:100px"><div style="position:absolute;right:10px;bottom:5px;width:20px;height:20px;background:red"></div></div>`, 400, 0)
+	a, b := rects(r, red)[0], rects(r, blue)[0]
+	assert.InDelta(t, 0, a.X, 0.01, "first inline-block x")
+	assert.InDelta(t, 80, b.X, 0.01, "second inline-block x")
+	assert.InDelta(t, a.Y, b.Y, 0.01, "inline-blocks y")
+	abs := rects(r, red)[1]
+	assert.InDelta(t, 370, abs.X, 0.01, "absolute box x")
+	assert.InDelta(t, r.Height-25, abs.Y, 0.01, "absolute box y")
+}
+
 func TestPaginationKeepsBoxesWhole(t *testing.T) {
 	// 5 lines of 20px on 50px pages: two lines per page, none straddling.
 	r := run(t, reset+`<p>l1<br>l2<br>l3<br>l4<br>l5</p>`, 400, 50)
@@ -247,6 +260,31 @@ func TestUnitlessLengthsOnlyInQuirksMode(t *testing.T) {
 	assert.InDelta(t, 400, strict[0].W, 0.01, "standards mode drops width: 200")
 }
 
+func TestMinContentBreaksLikeLines(t *testing.T) {
+	// no break opportunity in any of these, so the min-content width of a
+	// float in a 1px container equals its max-content width
+	for _, text := range []string{"aa\u00a0bb", "-abc", "a\u2002b", "中\u0301x"} {
+		width := func(cw float64) float64 {
+			html := fmt.Sprintf(`<div style="width:%gpx"><div style="float:left;background:red">%s</div></div>`, cw, text)
+			rd := rects(run(t, reset+html, 400, 0), red)
+			require.Len(t, rd, 1, "float in %gpx: %q", cw, text)
+			return rd[0].W
+		}
+		assert.InDelta(t, width(400), width(1), 0.01, "min-content of %q", text)
+	}
+}
+
+func TestMinContentBreaksAtZeroWidthSpace(t *testing.T) {
+	width := func(cw float64, text string) float64 {
+		html := fmt.Sprintf(`<div style="width:%gpx"><div style="float:left;background:red">%s</div></div>`, cw, text)
+		rd := rects(run(t, reset+html, 400, 1000), red)
+		require.Len(t, rd, 1, "float in %gpx: %q", cw, text)
+		return rd[0].W
+	}
+	assert.InDelta(t, width(400, "WWWW"), width(1, "WWWW\u200bWWWW"), 0.01, "min-content breaks at U+200B")
+	assert.InDelta(t, width(400, "WWWW"), width(1, "WW\u200bWWWW\u200b"), 0.01, "U+200B adds no width")
+}
+
 // In quirks mode QtWebKit drops the user-agent sheet's quirky margins (the
 // top margin of headings, paragraphs and lists, the bottom margin of
 // paragraphs) at the start and end of the body or a table cell. Author
@@ -347,4 +385,42 @@ func TestLineMetricsAreWholePixels(t *testing.T) {
 		assert.InDelta(t, tc.asc, asc, 0.001, "%s/%s ascent", tc.size, tc.lineHeight)
 		assert.InDelta(t, tc.desc, desc, 0.001, "%s/%s descent", tc.size, tc.lineHeight)
 	}
+}
+
+// In quirks mode a line of atoms with no text leaves out the block's strut,
+// so it is only as tall as the atoms; in standards mode the strut stays.
+func TestAtomOnlyLinesInQuirksMode(t *testing.T) {
+	const body = `<div><span style="display:inline-block;width:10px;height:10px;background:red"></span></div>` +
+		`<div style="height:5px;background:blue"></div>`
+	bl := rects(run(t, reset+body, 400, 0), blue)
+	require.Len(t, bl, 1)
+	assert.InDelta(t, 10, bl[0].Y, 0.01, "quirks: the line is the atom's height")
+	bl = rects(run(t, "<!DOCTYPE html>"+reset+body, 400, 0), blue)
+	require.Len(t, bl, 1)
+	assert.Greater(t, bl[0].Y, 10.0, "standards: the strut adds to the line")
+	bl = rects(run(t, reset+`<div><span style="display:inline-block;width:10px;height:10px"></span>x</div>`+
+		`<div style="height:5px;background:blue"></div>`, 400, 0), blue)
+	require.Len(t, bl, 1)
+	assert.InDelta(t, 20, bl[0].Y, 0.01, "quirks: text keeps the strut")
+}
+
+// QtWebKit measures intrinsic widths with Qt's hinted metrics, whole-pixel
+// advances, and breaks lines with the exact ones: text set at a max-content
+// width two or more pixels narrower than its exact width wraps.
+func TestIntrinsicWidthsUseHintedAdvances(t *testing.T) {
+	float := func(text string) *Result {
+		return run(t, reset+`<div style="float:left;background:red">`+text+`</div>`, 400, 0)
+	}
+	// W is 9.44px wide at 10px, 9 hinted; a space 2.78, 3 hinted.
+	rd := rects(float("WWWW"), red)
+	require.Len(t, rd, 1)
+	assert.InDelta(t, 37.76, rd[0].W, 0.01, "less than two pixels apart: the exact width")
+	rd = rects(float("WWWWW"), red)
+	require.Len(t, rd, 1)
+	assert.InDelta(t, 47.2, rd[0].W, 0.01, "a word's min-content width is never less than its exact width")
+	r := float("WWW WWW")
+	rd = rects(r, red)
+	require.Len(t, rd, 1)
+	assert.InDelta(t, 57, rd[0].W, 0.01, "hinted max-content width")
+	assert.InDelta(t, 40, rd[0].H, 0.01, "the exact text wraps at it")
 }

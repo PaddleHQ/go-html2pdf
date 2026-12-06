@@ -52,3 +52,27 @@ func keepRegional(r rune) rune {
 	}
 	return -1
 }
+
+// As in QtWebKit, a CJK line never starts with closing punctuation or a
+// small kana, nor ends with an opening bracket.
+func TestCJKLineBreakPunctuation(t *testing.T) {
+	text := strings.Repeat("日本語の文章です。「引用」とキャッシュ、句点ー々。", 6)
+	for width := 40.0; width < 200; width += 7 {
+		lines := map[float64]string{}
+		var ys []float64
+		for _, it := range texts(run(t, reset+`<p>`+text+`</p>`, width, 0)) {
+			if _, ok := lines[it.Y]; !ok {
+				ys = append(ys, it.Y)
+			}
+			lines[it.Y] += it.Text
+		}
+		require.Greater(t, len(ys), 1, "width %v: the text must wrap", width)
+		for i, y := range ys {
+			l := lines[y]
+			first, _ := utf8.DecodeRuneInString(l)
+			last, _ := utf8.DecodeLastRuneInString(l)
+			assert.NotContains(t, noLineStart, string(first), "width %v: line %d starts with %q: %q", width, i, first, l)
+			assert.NotContains(t, noLineEnd, string(last), "width %v: line %d ends with %q: %q", width, i, last, l)
+		}
+	}
+}
