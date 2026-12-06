@@ -1,0 +1,22 @@
+<!-- golden: width=500 -->
+<style>
+body{margin:0;font:13px/18px Helvetica}
+.f{display:flex;background:#eee;margin-bottom:10px}
+.f>div{background:#9bd;padding:4px;border:1px solid #036}
+</style>
+<div class="f"><div>One</div><div>Two two</div><div>Three three three</div></div>
+<div class="f" style="gap:12px;justify-content:space-between"><div>A</div><div>B</div><div>C</div></div>
+<div class="f" style="justify-content:center"><div>Centred</div><div>Pair</div></div>
+<div class="f" style="justify-content:flex-end"><div>End</div></div>
+<div class="f" style="justify-content:space-around"><div>A</div><div>B</div></div>
+<div class="f" style="justify-content:space-evenly"><div>A</div><div>B</div></div>
+<div class="f" style="height:80px;align-items:center"><div>Centre</div><div style="height:50px">Tall</div></div>
+<div class="f" style="height:80px;align-items:flex-end"><div>Bottom</div></div>
+<div class="f" style="height:80px"><div>Stretch default</div><div>Stretched</div></div>
+<div class="f"><div style="flex:1">Grow 1</div><div style="flex:2">Grow 2</div><div style="width:80px;flex:none">Fixed</div></div>
+<div class="f" style="width:240px"><div style="flex:0 1 200px">Shrink a</div><div style="flex:0 1 200px">Shrink b</div></div>
+<div class="f" style="flex-wrap:wrap;gap:6px 10px;width:300px"><div style="width:120px">w1</div><div style="width:120px">w2</div><div style="width:120px">w3</div><div style="width:80px">w4</div></div>
+<div class="f" style="flex-direction:column;height:160px;width:200px"><div>Col 1</div><div style="flex:1">Col grow</div><div>Col 3</div></div>
+<div class="f" style="flex-direction:row-reverse"><div>first</div><div>second</div></div>
+<div class="f" style="flex-direction:column;gap:8px"><div>Gap a</div><div>Gap b</div></div>
+<div class="f"><div style="order:2">order 2</div><div style="order:1">order 1</div><div style="margin-left:auto">auto margin</div></div>
