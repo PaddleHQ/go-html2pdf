@@ -1,0 +1,257 @@
+// Package pdf writes PDF 1.4 documents, or PDF 1.5 to 1.7 when PDF/A,
+// object streams or encryption need a later version.
+//
+// All page coordinates are in points with the origin at the top-left corner
+// of the page and y growing downwards; the package converts to PDF's native
+// bottom-left space.
+package pdf
+
+import (
+	"bufio"
+	"bytes"
+	"compress/zlib"
+	"crypto/md5" //nolint:gosec // MD5 digest for the trailer /ID, as ISO 32000-1 14.4 recommends; not used for security
+	"errors"
+	"fmt"
+	"hash"
+	"io"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Info is the document information dictionary. Empty fields are omitted, as
+// is a zero Created time. A zero Modified time defaults to Created.
+type Info struct {
+	Title, Author, Subject, Keywords, Creator, Producer string
+	Created, Modified                                   time.Time
+}
+
+// Document is a PDF under construction. It is not safe for concurrent use.
+type Document struct {
+	Info Info
+
+	compress bool
+	pages    []*Page
+
+	written bool
+}
+
+// New returns an empty document with stream compression enabled.
+func New() *Document {
+	return &Document{
+		compress: true,
+	}
+}
+
+// SetCompression turns Flate compression of content streams, fonts, images
+// and ToUnicode maps on or off. It is on by default.
+func (d *Document) SetCompression(on bool) { d.compress = on }
+
+// AddPage appends a page of the given size in points.
+func (d *Document) AddPage(width, height float64) *Page {
+	p := &Page{Width: width, Height: height, doc: d}
+	d.pages = append(d.pages, p)
+	return p
+}
+
+// NumPages returns the number of pages added so far.
+func (d *Document) NumPages() int { return len(d.pages) }
+
+// pdfWriter serializes indirect objects and records their offsets.
+type pdfWriter struct {
+	w        *bufio.Writer
+	n        int64
+	xref     []xrefEntry // indexed by object number; entry 0 unused
+	sum      hash.Hash
+	compress bool
+	err      error
+}
+
+// Write implements io.Writer for printf. The first error is kept in w.err,
+// which WriteTo returns, and is returned by every later call: the output
+// is unusable after a failed write, so callers need not check each one.
+func (w *pdfWriter) Write(b []byte) (int, error) {
+	if w.err != nil {
+		return 0, w.err
+	}
+	n, err := w.w.Write(b)
+	w.n += int64(n)
+	w.sum.Write(b[:n])
+	w.fail(err)
+	return n, w.err
+}
+
+// fail records err, if it is the first error, as the error of WriteTo.
+func (w *pdfWriter) fail(err error) {
+	if err != nil && w.err == nil {
+		w.err = err
+	}
+}
+
+// write writes b; an error is recorded in w.err (see Write).
+func (w *pdfWriter) write(b []byte) { _, _ = w.Write(b) }
+
+// printf writes formatted output; an error is recorded in w.err (see Write).
+func (w *pdfWriter) printf(format string, args ...any) { _, _ = fmt.Fprintf(w, format, args...) }
+
+// alloc reserves an object number.
+func (w *pdfWriter) alloc() int {
+	w.xref = append(w.xref, xrefEntry{})
+	return len(w.xref) - 1
+}
+
+// object writes a non-stream object with the given body. Strings in body
+// must come from w.str or w.text.
+func (w *pdfWriter) object(id int, body string) {
+	w.xref[id] = xrefEntry{off: w.n}
+	w.printf("%d 0 obj\n%s\nendobj\n", id, body)
+}
+
+// Flate compressors and their output buffers are reused across streams (and
+// documents): a zlib.Writer carries several hundred KB of state, so creating
+// one per stream dominated the allocations of writing a document.
+var (
+	zlibPool = sync.Pool{New: func() any { return zlib.NewWriter(nil) }}
+	bufPool  = sync.Pool{New: func() any { return new(bytes.Buffer) }}
+)
+
+// maxPooledBuf caps the buffers returned to bufPool, so one huge stream does
+// not pin its memory for the life of the process.
+const maxPooledBuf = 4 << 20
+
+// stream writes a stream object. dict holds extra dictionary entries (without
+// the enclosing brackets); flate requests compression when it is enabled.
+func (w *pdfWriter) stream(id int, dict string, data []byte, flate bool) {
+	if w.err != nil {
+		return // the output is already unusable: skip compression
+	}
+	if flate && w.compress {
+		buf := w.deflate(data)
+		defer putBuf(buf)
+		data = buf.Bytes()
+		dict += " /Filter /FlateDecode"
+	}
+	w.xref[id] = xrefEntry{off: w.n}
+	w.printf("%d 0 obj\n<< %s /Length %d >>\nstream\n", id, strings.TrimSpace(dict), len(data))
+	w.write(data)
+	w.printf("\nendstream\nendobj\n")
+}
+
+// deflate returns data Flate-compressed into a pooled buffer, which the
+// caller hands back with putBuf. Writing to a bytes.Buffer cannot fail, but
+// any error is recorded in w.err all the same.
+func (w *pdfWriter) deflate(data []byte) *bytes.Buffer {
+	buf, ok := bufPool.Get().(*bytes.Buffer)
+	if !ok {
+		buf = new(bytes.Buffer)
+	}
+	buf.Reset()
+	zw, ok := zlibPool.Get().(*zlib.Writer)
+	if !ok {
+		zw = zlib.NewWriter(nil)
+	}
+	zw.Reset(buf)
+	_, err := zw.Write(data)
+	w.fail(err)
+	w.fail(zw.Close())
+	zw.Reset(nil) // drop the reference to buf
+	zlibPool.Put(zw)
+	return buf
+}
+
+// putBuf returns a buffer from deflate to the pool unless it is too large.
+func putBuf(buf *bytes.Buffer) {
+	if buf.Cap() <= maxPooledBuf {
+		bufPool.Put(buf)
+	}
+}
+
+// Fixed object numbers of the catalog and the page tree root; WriteTo reserves
+// them first so pages can refer to their parent before it is written.
+const catalogObj, pagesObj = 1, 2
+
+func ref(id int) string { return fmt.Sprintf("%d 0 R", id) }
+
+// errWrittenTwice is returned by a second call of WriteTo.
+var errWrittenTwice = errors.New("pdf: WriteTo called twice")
+
+// WriteTo serializes the document. It may be called only once.
+func (d *Document) WriteTo(out io.Writer) (int64, error) {
+	if d.written {
+		return 0, errWrittenTwice
+	}
+	d.written = true
+
+	sum := md5.New() //nolint:gosec // trailer /ID digest, ISO 32000-1 14.4; changing it would change the output
+	w := &pdfWriter{w: bufio.NewWriterSize(out, 64<<10), sum: sum, compress: d.compress}
+	w.xref = make([]xrefEntry, pagesObj+1)
+	w.printf("%%PDF-1.4\n%%\xE2\xE3\xCF\xD3\n")
+
+	catalogID, pagesID := catalogObj, pagesObj
+	for _, p := range d.pages {
+		p.id = w.alloc()
+	}
+	d.writeBody(w)
+	d.writePageTree(w, pagesID)
+	w.object(catalogID, "<< /Type /Catalog /Pages "+ref(pagesID)+" >>")
+
+	infoID := w.alloc()
+	w.object(infoID, d.infoDict(w, infoID))
+
+	w.finish(catalogID, infoID)
+	w.fail(w.w.Flush())
+	return w.n, w.err
+}
+
+// writeBody writes the fonts, images, graphics states, shadings, form
+// fields and pages, in that order.
+func (d *Document) writeBody(w *pdfWriter) {
+	for _, p := range d.pages {
+		p.write(w)
+	}
+}
+
+// writePageTree writes the page tree root, object pagesID.
+func (d *Document) writePageTree(w *pdfWriter, pagesID int) {
+	var kids strings.Builder
+	for _, p := range d.pages {
+		kids.WriteString(ref(p.id))
+		kids.WriteByte(' ')
+	}
+	w.object(pagesID, fmt.Sprintf("<< /Type /Pages /Kids [%s] /Count %d >>", strings.TrimSpace(kids.String()), len(d.pages)))
+}
+
+func (d *Document) infoDict(w *pdfWriter, id int) string {
+	var b strings.Builder
+	b.WriteString("<<")
+	add := func(key, val string) {
+		if val != "" {
+			b.WriteString(" /" + key + " " + w.text(id, val))
+		}
+	}
+	add("Title", metaText(d.Info.Title))
+	add("Author", metaText(d.Info.Author))
+	add("Subject", metaText(d.Info.Subject))
+	add("Keywords", metaText(d.Info.Keywords))
+	add("Creator", metaText(d.Info.Creator))
+	add("Producer", metaText(d.Info.Producer))
+	if !d.Info.Created.IsZero() {
+		b.WriteString(" /CreationDate " + w.str(id, []byte(pdfDate(d.Info.Created))))
+	}
+	if m := d.modified(); !m.IsZero() {
+		b.WriteString(" /ModDate " + w.str(id, []byte(pdfDate(m))))
+	}
+	b.WriteString(" >>")
+	return b.String()
+}
+
+// pdfDate formats t as D:YYYYMMDDHHmmSS+HH'mm'.
+func pdfDate(t time.Time) string {
+	_, off := t.Zone()
+	sign := '+'
+	if off < 0 {
+		sign, off = '-', -off
+	}
+	return fmt.Sprintf("D:%s%c%02d'%02d'", t.Format("20060102150405"), sign, off/3600, off%3600/60)
+}
