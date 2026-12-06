@@ -174,6 +174,9 @@ func TestIsSVG(t *testing.T) {
 	} {
 		assert.Equal(t, want, IsSVG([]byte(in)), "IsSVG(%q)", in)
 	}
+	for name, src := range fixtures {
+		assert.True(t, IsSVG([]byte(src)), "fixture %s not recognized", name)
+	}
 }
 
 func TestParseErrors(t *testing.T) {
@@ -191,7 +194,11 @@ func TestParseErrors(t *testing.T) {
 	for _, src := range []string{`<svg/>`, `<svg viewBox="0 0 0 0"><rect width="1" height="1"/></svg>`, `<svg display="none"><rect width="1" height="1"/></svg>`} {
 		im := mustParse(t, src)
 		assert.Nil(t, im.root, "%s: has content", src)
+		doc := pdf.New()
+		im.Draw(doc, doc.AddPage(10, 10), 0, 0, 10, 10)
 	}
+	var nilImage *Image
+	nilImage.Draw(nil, nil, 0, 0, 1, 1)
 }
 
 func TestUseAndDefs(t *testing.T) {
@@ -248,6 +255,8 @@ func TestUseExpansionIsBounded(t *testing.T) {
 	b.WriteString(`</defs><use href="#l40"/></svg>`)
 	im := mustParse(t, b.String())
 	assert.LessOrEqual(t, im.nodes, maxNodes+100, "render tree nodes")
+	doc := pdf.New()
+	im.Draw(doc, doc.AddPage(100, 100), 0, 0, 100, 100)
 }
 
 func TestStylePrecedence(t *testing.T) {
