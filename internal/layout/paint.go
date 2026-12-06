@@ -79,6 +79,12 @@ type Item struct {
 	Deco       *Deco
 	// layer is the positioned box (see layers.go) the item belongs to.
 	layer int32
+	// Tag is the index in Result.Tags of the structure element owning the
+	// item, 0 or TagArtifact for none (see tags.go).
+	Tag int32
+	// RTL marks, in a tagged layout, an IText of right-to-left text stored
+	// in visual order.
+	RTL bool
 }
 
 // Painter draws display items onto a PDF page. The caller sets up the
