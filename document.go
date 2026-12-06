@@ -467,7 +467,7 @@ func (r *run) loadObjects() error {
 		if o.kind == kindTOC && o.toc.XSLStyleSheet != "" {
 			return ErrXSLNotSupported
 		}
-		ld, err := newLoader(r.ctx, &o.opts, &r.transports)
+		ld, err := newLoader(r.ctx, r.g, &o.opts, &r.transports)
 		if err != nil {
 			return err
 		}
@@ -538,12 +538,14 @@ func (r *run) load(st *objState) (bool, error) {
 }
 
 // setHTMLBase sets the URL of an object given as an HTML string: BaseURL,
-// or else the working directory.
+// or else the working directory (the root of the FileSystem).
 func (st *objState) setHTMLBase() {
 	o := st.o
 	st.url = o.opts.BaseURL
 	if st.url == "" {
-		if wd, err := os.Getwd(); err == nil {
+		if o.opts.FS != nil {
+			st.url = "file:///"
+		} else if wd, err := os.Getwd(); err == nil {
 			st.url = fileURL(wd) + "/"
 		}
 		return
@@ -552,7 +554,7 @@ func (st *objState) setHTMLBase() {
 		return
 	}
 	dir := strings.HasSuffix(st.url, "/") || strings.HasSuffix(st.url, string(os.PathSeparator))
-	st.url = inputURL(st.url)
+	st.url = st.ld.inputURL(st.url)
 	if dir && !strings.HasSuffix(st.url, "/") {
 		st.url += "/" // a directory base: relative references resolve inside it
 	}
@@ -564,7 +566,7 @@ func (st *objState) setHTMLBase() {
 // says.
 func (r *run) fetchDocument(st *objState, handling ErrorHandling) (src string, ok bool, err error) {
 	o := st.o
-	st.url = inputURL(o.input)
+	st.url = st.ld.inputURL(o.input)
 	st.ld.local = strings.HasPrefix(st.url, "file:")
 	r.log.InfoContext(r.ctx, "loading document", urlAttr(o.input))
 	res := st.ld.fetch(st.url, true)
@@ -752,7 +754,7 @@ type sheetBuilder struct {
 
 // addUserSheet adds the UserStyleSheet named by name.
 func (sb *sheetBuilder) addUserSheet(name string) {
-	u := inputURL(name)
+	u := sb.ld.inputURL(name)
 	if res := sb.ld.fetch(u, true); res.err == nil {
 		sb.add(decodeText(res.data, res.contentType, "", false), u, css.OriginUser, 0)
 	} else {

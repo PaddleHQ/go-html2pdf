@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -146,6 +147,21 @@ func TestAllowDirectoryCheck(t *testing.T) {
 	// Not local, or everything enabled.
 	assert.False(t, (&loader{opts: &pageOptions{Allow: []string{allowed}}}).localAllowed(filepath.Join(allowed, "a.png")), "allowed although the document is not local")
 	assert.True(t, (&loader{local: true, opts: &pageOptions{EnableLocalFileAccess: true}}).localAllowed(filepath.Join(root, "x")), "EnableLocalFileAccess does not allow everything")
+}
+
+// TestAllowInFileSystem checks Allow with a FileSystem, where folders are
+// slash-separated names whatever the OS.
+func TestAllowInFileSystem(t *testing.T) {
+	l := &loader{local: true, opts: &pageOptions{
+		FS:    fstest.MapFS{"assets/a.png": {}},
+		Allow: []string{"assets", filepath.FromSlash("deep/er")},
+	}}
+	for path, want := range map[string]bool{
+		"/assets/a.png": true, "/assets": true, "/assets-x/a.png": false, "/other/a.png": false,
+		"/deep/er/a.png": true, "/deep/a.png": false, "/assets/../other/a.png": false,
+	} {
+		assert.Equal(t, want, l.localAllowed(path), "localAllowed(%q)", path)
+	}
 }
 
 // TestLocalDocumentRoundTrip loads a local page with a relative image through
