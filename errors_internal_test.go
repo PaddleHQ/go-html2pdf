@@ -1,7 +1,10 @@
 package html2pdf
 
 import (
+	"context"
 	"math"
+	"net"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -23,6 +26,7 @@ func TestErrorText(t *testing.T) {
 	}
 	errOf := func(_ any, err error) error { return err }
 	errOf3 := func(_, _ any, err error) error { return err }
+	tr := &http.Transport{DialTLSContext: func(context.Context, string, string) (net.Conn, error) { return nil, nil }}
 	for _, c := range []struct {
 		name     string
 		err      error
@@ -53,6 +57,14 @@ func TestErrorText(t *testing.T) {
 			"page height", errOf3(pageGeometry(&globalOptions{PageWidth: "1cm", PageHeight: "1q"})), errUnknownUnit,
 			`html2pdf: invalid option PageHeight: unknown unit in "1q"`,
 		},
+		{
+			"transport", errOf(newTransport(&globalOptions{Transport: roundTripFunc(nil)}, &pageOptions{Proxy: "p"})), errNeedsHTTPTransport,
+			"html2pdf: invalid option HTTPTransport: Proxy, BypassProxyFor, SSLCrtPath, SSLKeyPath and BlockPrivateNetworks need an *http.Transport",
+		},
+		{
+			"dial hooks", errOf(newTransport(&globalOptions{Transport: tr, BlockPrivateNetworks: true}, &pageOptions{})), errGuardDialHooks,
+			"html2pdf: invalid option HTTPTransport: BlockPrivateNetworks cannot be enforced with Dial, DialTLS or DialTLSContext set",
+		},
 	} {
 		assert.EqualError(t, c.err, c.text, c.name)
 		assert.ErrorIs(t, c.err, c.sentinel, c.name)
@@ -70,12 +82,12 @@ func TestInvalidOptionsAreReportedEagerly(t *testing.T) {
 	assert.NoError(t, d.Err())
 
 	d = New(MarginTop("x"), Margins("1", "2", "3", "4furlong"), DPI(-1), Copies(-1), ImageDPI(-5), ImageQuality(101),
-		OutlineDepth(-1))
+		OutlineDepth(-1), MaxResourceSize(-1))
 	err := d.Err()
 	for _, want := range []error{ErrInvalidOption, errInvalidLength, errUnknownUnit, errOutOfRange} {
 		assert.ErrorIs(t, err, want)
 	}
-	for _, name := range []string{"MarginLeft", "Copies", "ImageDPI", "ImageQuality", "OutlineDepth"} {
+	for _, name := range []string{"MarginLeft", "Copies", "ImageDPI", "ImageQuality", "OutlineDepth", "MaxResourceSize"} {
 		assert.ErrorContains(t, err, name)
 	}
 	d.AddHTML("<p>x</p>")

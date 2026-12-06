@@ -3,8 +3,11 @@ package html2pdf
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"math"
+	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"time"
@@ -90,7 +93,16 @@ type globalOptions struct {
 	NoOutline    bool
 	OutlineDepth int
 
+	// The network policy, global so that no object can loosen it.
+	Transport            http.RoundTripper
+	BlockPrivateNetworks bool
+	MaxResourceSize      int64
+
 	Logger *slog.Logger
+
+	// BlockedAddr is a test seam: when set it decides which addresses
+	// BlockPrivateNetworks refuses, to let a loopback test server through.
+	BlockedAddr func(netip.AddrPort) bool
 
 	// PanicHook is a test seam: when set it runs at the start of every
 	// conversion, before each page is painted and after each write of the
@@ -137,6 +149,10 @@ type pageOptions struct {
 	ViewportSize            string
 	Zoom                    float64
 	LayoutMediaQueries      bool // no wkhtmltopdf equivalent
+
+	// Fetch controls without a wkhtmltopdf equivalent.
+	Timeout time.Duration // 0: default; < 0: none
+	FS      fs.FS
 
 	Header  headerFooter
 	Footer  headerFooter
@@ -423,6 +439,45 @@ func NoOutline(v bool) GlobalOption { return func(g *globalOptions) { g.NoOutlin
 func OutlineDepth(n int) GlobalOption {
 	err := checkNotNegative(float64(n))
 	return func(g *globalOptions) { g.OutlineDepth = n; g.fail("OutlineDepth", err) }
+}
+
+// The following global options set the network policy of a conversion,
+// for services that convert untrusted HTML. They have no wkhtmltopdf
+// equivalent, and are global so that no object can loosen them; see
+// "Converting untrusted HTML" in the README.
+
+// HTTPTransport sends HTTP requests through rt instead of
+// http.DefaultTransport. Timeout, CustomHeader, Username and Password still
+// apply, as they are handled above the transport. When rt
+// is an *http.Transport it is cloned and Proxy, BypassProxyFor, the SSL
+// client certificate options and BlockPrivateNetworks are applied to the
+// clone; any other RoundTripper is used unchanged and conversion fails if
+// one of those options is also set.
+func HTTPTransport(rt http.RoundTripper) GlobalOption {
+	return func(g *globalOptions) { g.Transport = rt }
+}
+
+// BlockPrivateNetworks refuses HTTP connections to addresses that are not
+// globally reachable: loopback, private (RFC 1918, RFC 6598 and IPv6 unique
+// local), link-local (including 169.254.169.254), unspecified, the rest of
+// the IANA special-purpose ranges, multicast and reserved addresses, and IPv6
+// addresses that embed such an IPv4 address (NAT64, 6to4, IPv4-mapped). This
+// protects services that convert untrusted HTML against server-side request
+// forgery. The check is made on the resolved address of every connection,
+// including those made for redirects. When a proxy is in use the proxy resolves and connects to
+// the destination, so only requests whose host is localhost or a blocked IP
+// literal are refused; the proxy must enforce the policy for host names.
+func BlockPrivateNetworks(v bool) GlobalOption {
+	return func(g *globalOptions) { g.BlockPrivateNetworks = v }
+}
+
+// MaxResourceSize sets the largest document or resource, in bytes, that is
+// read from the network or from a file (default 256 MiB). Loading a larger
+// one fails with an error wrapping ErrResourceTooLarge. Zero restores the
+// default.
+func MaxResourceSize(n int64) GlobalOption {
+	err := checkNotNegative(float64(n))
+	return func(g *globalOptions) { g.MaxResourceSize = n; g.fail("MaxResourceSize", err) }
 }
 
 // ---------------------------------------------------------------------------
@@ -713,6 +768,29 @@ func FooterSpacing(mm float64) PageOption {
 // documents written for browsers, whose responsive (max-width: …) rules
 // should not apply to a full-width page.
 func LayoutMediaQueries(v bool) PageOption { return func(p *pageOptions) { p.LayoutMediaQueries = v } }
+
+// The following page options control how a page's documents and resources
+// are fetched. They have no wkhtmltopdf equivalent.
+
+// Timeout limits the time taken by each HTTP request, from connecting to
+// reading the whole response body (default 30s). Zero restores the default,
+// as with the Max options; a negative duration disables the limit, leaving
+// only the context passed to WriteContext. Local files are not affected.
+func Timeout(d time.Duration) PageOption { return func(p *pageOptions) { p.Timeout = d } }
+
+// FileSystem reads local documents and resources from fsys instead of the
+// operating system's file system. Bare paths given to AddPage, AddCover,
+// HeaderHTML, FooterHTML, UserStyleSheet and BaseURL, and the paths of file:
+// URLs, name files relative to the root of fsys; no other file on disk can
+// be reached by a document. The local file access rules still apply:
+// EnableLocalFileAccess lets local documents read any file in fsys and Allow
+// takes folders of fsys, checked by name. PostFile, the SSL options,
+// DumpOutline and AddFont keep using the operating system's file system.
+//
+// fsys decides what its names lead to: an os.DirFS follows symbolic links
+// out of its directory, while the FS of an os.Root stays inside it. Pass
+// (*os.Root).FS to confine documents to a directory on disk.
+func FileSystem(fsys fs.FS) PageOption { return func(p *pageOptions) { p.FS = fsys } }
 
 // ---------------------------------------------------------------------------
 // TOC options

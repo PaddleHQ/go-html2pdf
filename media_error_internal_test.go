@@ -40,7 +40,7 @@ func TestImageSizeKeepsCachedResult(t *testing.T) {
 		_, _ = w.Write([]byte("not a png"))
 	}))
 	defer srv.Close()
-	ld, err := newLoader(t.Context(), &pageOptions{}, nil)
+	ld, err := newLoader(t.Context(), &globalOptions{}, &pageOptions{}, nil)
 	require.NoError(t, err)
 	r := &run{ctx: t.Context(), log: slog.New(slog.DiscardHandler), svgs: map[string]*svg.Image{}}
 	size := r.imageSize(ld, &pageOptions{})
