@@ -3,6 +3,7 @@ package layout
 import (
 	"strings"
 
+	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 	"github.com/PaddleHQ/go-html2pdf/internal/dom"
 )
 
@@ -31,6 +32,8 @@ type Box struct {
 	InlineKids bool    // block container holding only inline-level content
 	Shift      float64 // baseline shift of text (positive = up)
 	Center     bool    // centered by <center> / align=center
+	Anchor     string
+	Heading    int
 	flexItem   bool
 	// parentAlign is the parent's text-align when that was -webkit-left,
 	// -webkit-right or -webkit-center, which also align this block.
@@ -93,6 +96,12 @@ type buildEnv struct {
 	vars   *varEnv // custom properties of the parent element
 }
 
+func (c *ctx) anon(p *Style, display Display) *Box {
+	st := c.style(nil, p)
+	st.Display = display
+	return &Box{Kind: KBlock, St: st, bgIdx: -1}
+}
+
 // build creates the box (if any) for a DOM node.
 func (c *ctx) build(n *dom.Node, ps *Style, env buildEnv) *Box {
 	if c.tick() {
@@ -127,6 +136,7 @@ func (c *ctx) buildElement(n *dom.Node, ps *Style, env buildEnv) *Box {
 	if ps != nil && ps.WebkitAlign {
 		b.parentAlign = ps.TextAlign
 	}
+	b.Anchor = anchorOf(n)
 	if r, done := c.buildTag(b, ps, &env); done {
 		return r
 	}
@@ -142,6 +152,17 @@ func (c *ctx) buildElement(n *dom.Node, ps *Style, env buildEnv) *Box {
 	c.buildKids(b, env)
 	c.fixup(b)
 	return b
+}
+
+// anchorOf returns the name of the element as a link target.
+func anchorOf(n *dom.Node) string {
+	if id := n.Attr("id"); id != "" {
+		return id
+	}
+	if n.Tag == elemA && n.Attr("name") != "" {
+		return n.Attr("name")
+	}
+	return ""
 }
 
 // buildTag does what is particular to the element's tag; for the elements
@@ -160,6 +181,8 @@ func (c *ctx) buildTag(b *Box, ps *Style, env *buildEnv) (*Box, bool) {
 			b.Link = c.linkURL(href)
 			env.link = b.Link
 		}
+	case "h1", "h2", "h3", "h4", "h5", "h6":
+		b.Heading = int(n.Tag[1] - '0')
 	}
 	return nil, false
 }
@@ -204,15 +227,81 @@ func (c *ctx) buildKids(b *Box, env buildEnv) {
 // blocks, stray table parts get an anonymous table, and inline runs next to
 // block-level siblings are wrapped in anonymous blocks.
 func (c *ctx) fixup(b *Box) {
+	if b.Kind == KInline {
+		promoteInline(b)
+		if b.Kind == KInline {
+			return
+		}
+	}
 	if !hasBlockKid(b.Kids) {
 		b.InlineKids = true
 		return
+	}
+	b.Kids = c.wrapInlineRuns(b)
+}
+
+// promoteInline makes an inline box that contains a block-level child a
+// block.
+func promoteInline(b *Box) {
+	for _, k := range b.Kids {
+		if !k.inlineLevel() && !k.outOfFlow() {
+			b.Kind = KBlock
+			b.St.Display = displayBlock
+			return
+		}
 	}
 }
 
 func hasBlockKid(kids []*Box) bool {
 	for _, k := range kids {
 		if !k.inlineLevel() && !k.outOfFlow() {
+			return true
+		}
+	}
+	return false
+}
+
+// wrapInlineRuns returns the children of b with each run of inline-level
+// children wrapped in an anonymous block.
+func (c *ctx) wrapInlineRuns(b *Box) []*Box {
+	var kids []*Box
+	var run *Box
+	for _, k := range b.Kids {
+		if k.inlineLevel() || (k.outOfFlow() && run != nil) {
+			if run == nil {
+				run = c.anon(b.St, displayBlock)
+			}
+			run.Kids = append(run.Kids, k)
+			continue
+		}
+		kids = flushRun(kids, run)
+		run = nil
+		kids = append(kids, k)
+	}
+	return flushRun(kids, run)
+}
+
+// flushRun appends the anonymous block run to kids, or only its
+// out-of-flow children when it has no other content.
+func flushRun(kids []*Box, run *Box) []*Box {
+	if run == nil {
+		return kids
+	}
+	if runHasContent(run) {
+		run.InlineKids = true
+		return append(kids, run)
+	}
+	for _, k := range run.Kids {
+		if k.outOfFlow() {
+			kids = append(kids, k)
+		}
+	}
+	return kids
+}
+
+func runHasContent(run *Box) bool {
+	for _, k := range run.Kids {
+		if (k.Kind != KText || !ascii.IsAllSpace(k.Text)) && !k.outOfFlow() {
 			return true
 		}
 	}
