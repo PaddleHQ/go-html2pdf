@@ -64,10 +64,7 @@ const maxEnvs = 1 << 12
 
 // hasCustomProps reports whether decl declares any custom property.
 func hasCustomProps(decl *css.Computed) bool {
-	if decl == nil {
-		return false
-	}
-	for k := range decl.Decls {
+	for k := range decl.All() {
 		if css.IsCustomProp(k) {
 			return true
 		}
@@ -86,10 +83,10 @@ func hasCustomProps(decl *css.Computed) bool {
 // removed, so that var() references to them use their fallback).
 func (c *ctx) customEnv(decl *css.Computed, parent *varEnv) *varEnv {
 	r := &varResolver{
-		decl: decl.Decls, parent: parent, own: map[string]varValue{},
+		decl: decl, parent: parent, own: map[string]varValue{},
 		state: map[string]uint8{}, inCycle: map[string]bool{},
 	}
-	for k := range decl.Decls {
+	for k := range decl.All() {
 		if css.IsCustomProp(k) {
 			r.resolve(k)
 		}
@@ -107,7 +104,7 @@ const (
 // varResolver computes the custom properties of one element (see
 // customEnv) by a depth-first walk over their var() references.
 type varResolver struct {
-	decl    map[string]string // the element's declarations
+	decl    *css.Computed // the element's declarations
 	parent  *varEnv
 	own     map[string]varValue // the element's computed custom properties
 	state   map[string]uint8
@@ -117,7 +114,7 @@ type varResolver struct {
 
 // resolve returns the computed value of the custom property name.
 func (r *varResolver) resolve(name string) (string, bool) {
-	raw, own := r.decl[name]
+	raw, own := r.decl.Get(name)
 	if !own {
 		return r.parent.lookup(name)
 	}

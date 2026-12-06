@@ -38,7 +38,7 @@ func TestSiblingScanMemo(t *testing.T) {
 		doc.Walk(func(e *dom.Node) bool {
 			if e.Type == dom.ElementNode {
 				want := sel.match(&matchCtx{}, e, 0)
-				assert.Equal(t, want, c.Compute(e).Decls["color"] == "red", "%s on <%s>", src, e.Tag)
+				assert.Equal(t, want, c.Compute(e).decls["color"] == "red", "%s on <%s>", src, e.Tag)
 			}
 			return true
 		})
@@ -55,7 +55,7 @@ func TestQuirksUA(t *testing.T) {
 	c := NewCascade()
 	c.Add(DefaultUA(), OriginUA)
 	c.Add(QuirksUA(), OriginUA)
-	got := c.Compute(doc.FindAll("table")[0]).Decls
+	got := c.Compute(doc.FindAll("table")[0]).decls
 	assert.Equal(t, "medium", got["font-size"])
 	assert.Equal(t, "normal", got["font-weight"])
 	assert.Equal(t, "normal", got["line-height"])
@@ -101,7 +101,7 @@ func TestSiblingPseudosMixed(t *testing.T) {
 			if n.Type != dom.ElementNode || n.Parent.Type != dom.ElementNode {
 				return true
 			}
-			got := c.Compute(n).Decls["-x-test"] == "yes"
+			got := c.Compute(n).decls["-x-test"] == "yes"
 			if got {
 				matched++
 			}

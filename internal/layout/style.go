@@ -398,7 +398,7 @@ func (sc *styleComputer) wideKeywords() {
 	if sc.decl == nil {
 		return
 	}
-	for name := range sc.decl.Decls {
+	for name := range sc.decl.All() {
 		wp, ok := wideProps[name]
 		if !ok {
 			continue

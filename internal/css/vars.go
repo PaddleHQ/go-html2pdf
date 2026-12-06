@@ -24,48 +24,58 @@ const maxVarLength = 1 << 16
 // maxVarDepth bounds the nesting of var() fallbacks within one value.
 const maxVarDepth = 32
 
-// pending appends pending declarations for name: v.
+// VarDecl is a declaration of a standard property whose value holds var().
+type VarDecl struct {
+	// Prop is the property as declared, possibly a shorthand.
+	Prop string
+	// Value is the declared value, unsubstituted.
+	Value string
+}
+
+// pending appends pending declarations for name: v, one per longhand, all
+// sharing one VarDecl.
 func pending(dst []Declaration, name, v string, imp bool) []Declaration {
+	vd := &VarDecl{Prop: name, Value: v}
 	if longs, ok := shorthands[name]; ok {
 		for _, l := range longs {
-			dst = append(dst, Declaration{Name: l, Value: v, Important: imp, Pending: name})
+			dst = append(dst, Declaration{Name: l, Value: v, Important: imp, Pending: vd})
 		}
 		return dst
 	}
-	return append(dst, Declaration{Name: name, Value: v, Important: imp, Pending: name})
+	return append(dst, Declaration{Name: name, Value: v, Important: imp, Pending: vd})
 }
 
-// Resolve returns the cascaded value of longhand prop, with var()
-// substituted through lookup if the declaration is pending. ok is false
-// when prop is not declared, or when it is invalid at computed-value time:
-// a referenced variable is missing without a fallback, or the substituted
-// value is not valid for the property.
-func (c *Computed) Resolve(prop string, lookup func(name string) (string, bool)) (string, bool) {
-	v, ok := c.Decls[prop]
-	if !ok {
-		return "", false
-	}
-	declared, ok := c.Pending[prop]
-	if !ok {
-		return v, true
-	}
-	return resolvePending(prop, declared, v, lookup)
-}
-
-// resolvePending computes the value of longhand prop from a pending
-// declaration of the property declared with the raw value v.
-func resolvePending(prop, declared, v string, lookup func(name string) (string, bool)) (string, bool) {
-	sub, ok := Substitute(v, lookup)
+// Resolve returns the value of longhand, one of the properties v sets,
+// with var() substituted through lookup. ok is false when v is invalid at
+// computed-value time: a referenced variable is missing without a
+// fallback, or the substituted value is not valid for the property.
+func (v *VarDecl) Resolve(longhand string, lookup func(name string) (string, bool)) (string, bool) {
+	sub, ok := Substitute(v.Value, lookup)
 	if !ok || sub == "" {
 		return "", false
 	}
-	var buf [8]Declaration
-	for _, d := range expand(buf[:0], declared, sub, false) {
-		if d.Name == prop {
+	var buf [12]Declaration
+	for _, d := range expand(buf[:0], v.Prop, sub, false) {
+		if d.Name == longhand {
 			return d.Value, true
 		}
 	}
 	return "", false
+}
+
+// Resolve returns the cascaded value of longhand prop, with var()
+// substituted through lookup if the declaration is pending. ok is false
+// when prop is not declared, or when it is invalid at computed-value time
+// (see VarDecl.Resolve).
+func (c *Computed) Resolve(prop string, lookup func(name string) (string, bool)) (string, bool) {
+	v, ok := c.Get(prop)
+	if !ok {
+		return "", false
+	}
+	if vd := c.Pending(prop); vd != nil {
+		return vd.Resolve(prop, lookup)
+	}
+	return v, true
 }
 
 // Substitute replaces every var(--name) and var(--name, fallback) in v.
