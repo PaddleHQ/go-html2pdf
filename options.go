@@ -46,13 +46,35 @@ type globalOptions struct {
 	Err error // the invalid options given, joined
 }
 
+type nameValue struct{ Name, Value string }
+
 type pageOptions struct {
+	Allow                   []string
+	BypassProxyFor          []string
+	CustomHeaders           []nameValue
+	CustomHeaderPropagation bool
+	EnableLocalFileAccess   bool
+	HTTPPassword            string
+	Post                    []nameValue
+	PostFiles               []nameValue
+	Proxy                   string
+	SSLCrtPath              string
+	SSLKeyPassword          string
+	SSLKeyPath              string
+	HTTPUsername            string
+
 	Err error // the invalid options given, joined
 }
 
 func (g *globalOptions) fail(name string, err error) {
 	if err != nil {
 		g.Err = errors.Join(g.Err, optionError(name, err))
+	}
+}
+
+func (p *pageOptions) fail(name string, err error) {
+	if err != nil {
+		p.Err = errors.Join(p.Err, optionError(name, err))
 	}
 }
 
@@ -94,3 +116,77 @@ func PageHeight(s string) GlobalOption {
 	_, err := parseUnitReal(s)
 	return func(g *globalOptions) { g.PageHeight = s; g.fail("PageHeight", err) }
 }
+
+// ---------------------------------------------------------------------------
+// Page options
+
+// Allow (--allow) adds folders from which local files may be loaded.
+func Allow(paths ...string) PageOption {
+	return func(p *pageOptions) { p.Allow = append(p.Allow, paths...) }
+}
+
+// BypassProxyFor (--bypass-proxy-for) adds hosts that bypass the proxy.
+func BypassProxyFor(hosts ...string) PageOption {
+	return func(p *pageOptions) { p.BypassProxyFor = append(p.BypassProxyFor, hosts...) }
+}
+
+// CustomHeader (--custom-header) adds an HTTP header sent with the page
+// request. The name must be an HTTP token and the value must not contain a
+// line break or NUL.
+func CustomHeader(name, value string) PageOption {
+	err := checkHeader(name, value)
+	return func(p *pageOptions) {
+		p.CustomHeaders = append(p.CustomHeaders, nameValue{name, value})
+		p.fail("CustomHeader", err)
+	}
+}
+
+// CustomHeaderPropagation (--custom-header-propagation) sends custom
+// headers with every resource request.
+func CustomHeaderPropagation(v bool) PageOption {
+	return func(p *pageOptions) { p.CustomHeaderPropagation = v }
+}
+
+// EnableLocalFileAccess (--enable-local-file-access) allows local documents
+// to read other local files.
+func EnableLocalFileAccess(v bool) PageOption {
+	return func(p *pageOptions) { p.EnableLocalFileAccess = v }
+}
+
+// HTTPUsername (--username) sets the username of HTTP basic authentication.
+// The credentials are never sent unasked: they answer a 401 Basic challenge
+// from the host and port of the object's own page (the first document it
+// loads), and then go with every later request to that host. Other hosts
+// the document references never receive them.
+func HTTPUsername(u string) PageOption { return func(p *pageOptions) { p.HTTPUsername = u } }
+
+// HTTPPassword (--password) sets the password of HTTP basic authentication.
+// UserPassword and OwnerPassword are the passwords of an encrypted PDF.
+func HTTPPassword(pw string) PageOption { return func(p *pageOptions) { p.HTTPPassword = pw } }
+
+// Post (--post) adds a POST form field to the page request.
+func Post(name, value string) PageOption {
+	return func(p *pageOptions) { p.Post = append(p.Post, nameValue{name, value}) }
+}
+
+// PostFile (--post-file) adds a file upload to the page request.
+func PostFile(name, path string) PageOption {
+	return func(p *pageOptions) { p.PostFiles = append(p.PostFiles, nameValue{name, path}) }
+}
+
+// Proxy (--proxy) sets the proxy to use, as [http|https|socks5|socks5h]://
+// [user:password@]host[:port], with http:// when the scheme is left out;
+// "none" disables the environment's proxy.
+func Proxy(proxy string) PageOption {
+	_, err := parseProxy(proxy)
+	return func(p *pageOptions) { p.Proxy = proxy; p.fail("Proxy", err) }
+}
+
+// SSLCrtPath (--ssl-crt-path) sets the client certificate (PEM).
+func SSLCrtPath(path string) PageOption { return func(p *pageOptions) { p.SSLCrtPath = path } }
+
+// SSLKeyPath (--ssl-key-path) sets the client private key (PEM).
+func SSLKeyPath(path string) PageOption { return func(p *pageOptions) { p.SSLKeyPath = path } }
+
+// SSLKeyPassword (--ssl-key-password) sets the password of the client key.
+func SSLKeyPassword(pw string) PageOption { return func(p *pageOptions) { p.SSLKeyPassword = pw } }
