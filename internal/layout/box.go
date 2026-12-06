@@ -66,6 +66,7 @@ type Box struct {
 	bgIdx  int     // index of the background item of the last layout, or -1
 	mm     *[2]float64
 	grid   *grid
+	ord    int // position of the element in tree order (see layers.go)
 }
 
 func (b *Box) inlineLevel() bool {
@@ -160,6 +161,8 @@ func (c *ctx) buildElement(n *dom.Node, ps *Style, env buildEnv) *Box {
 	if ps != nil && ps.WebkitAlign {
 		b.parentAlign = ps.TextAlign
 	}
+	c.treeOrd++
+	b.ord = c.treeOrd
 	applyDir(b, decl)
 	if st.RTL {
 		mirrorIndent(st, n.Tag, decl)
@@ -390,6 +393,8 @@ func (c *ctx) pseudo(n *dom.Node, which string, ps *Style, env buildEnv) *Box {
 		return nil
 	}
 	b := &Box{St: st, Link: env.link, bgIdx: -1}
+	c.treeOrd++
+	b.ord = c.treeOrd
 	if st.Display == displayInline {
 		b.Kind = KInline
 	}

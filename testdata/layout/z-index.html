@@ -1,0 +1,18 @@
+<!-- golden: width=400 -->
+<style>
+body{margin:0;font:14px/20px Helvetica}
+.a{position:absolute;top:10px;left:10px;width:100px;height:100px;background:#c00;z-index:2}
+.b{position:absolute;top:50px;left:50px;width:100px;height:100px;background:#00c;z-index:1}
+.c{position:absolute;top:120px;left:10px;width:100px;height:60px;background:#0a0;z-index:-1}
+.d{position:relative;background:#ee0;height:40px;width:200px;margin-top:130px}
+.e{position:relative;z-index:1;width:300px;height:60px;background:#0cc}
+.e1{position:absolute;z-index:100;top:0;left:0;width:40px;height:120px;background:#c0c}
+.f{position:relative;z-index:2;width:100px;height:60px;margin-top:-30px;background:#888}
+</style>
+<div class="a">A z2</div>
+<div class="b">B z1</div>
+<div class="c">C z-1</div>
+<p>In-flow text</p>
+<div class="d">D relative</div>
+<div class="e">E z1<div class="e1">E1 z100</div></div>
+<div class="f">F z2</div>

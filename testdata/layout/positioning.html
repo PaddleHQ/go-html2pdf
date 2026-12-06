@@ -1,0 +1,19 @@
+<!-- golden: width=400 -->
+<style>
+body{margin:0;font:14px/20px Helvetica}
+.wrap{position:relative;width:300px;height:160px;margin:10px;border:2px solid #333;background:#f4f4f4}
+.abs{position:absolute;width:60px;height:40px;background:#c00}
+</style>
+<div class="wrap">
+  <div class="abs" style="top:10px;left:10px"></div>
+  <div class="abs" style="bottom:10px;right:10px;background:#00c"></div>
+  <div class="abs" style="top:50px;left:100px;width:auto;right:100px;background:#0a0">stretched</div>
+  <div class="abs" style="top:0;left:0;right:0;bottom:0;width:auto;height:auto;background:rgba(255,200,0,.3)"></div>
+</div>
+<div style="position:relative;top:10px;left:20px;background:#eef">Relatively offset block</div>
+<p>Static text after: <span style="position:relative;top:-4px;color:#c00">raised inline</span> text.</p>
+<div style="position:relative;height:60px;border:1px solid #999">
+  <div style="position:absolute;top:5px;left:5px">Static position child</div>
+  <div style="position:absolute;right:5px;bottom:5px;width:50%;background:#def">Percent width</div>
+</div>
+<div style="position:absolute;top:400px;left:50px;width:120px;background:#fdd">Absolute to the page</div>
