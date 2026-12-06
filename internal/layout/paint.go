@@ -27,6 +27,18 @@ const (
 	IClipPop
 )
 
+// Deco holds the less common decoration of a rectangle.
+type Deco struct {
+	BW     [4]float64
+	BS     [4]BorderStyle
+	BC     [4]Color
+	Radius [4][2]float64 // horizontal and vertical radius per corner, from the top left
+	Alpha  float64
+	// background image
+	Img, Repeat, Pos, Size string
+	IW, IH                 float64
+}
+
 // Item is one entry of the display list, in document pixel coordinates.
 type Item struct {
 	Kind       ItemKind
@@ -40,4 +52,5 @@ type Item struct {
 	URL        string
 	Level      int
 	Kern       bool // IText: apply the face's pair kerning
+	Deco       *Deco
 }
