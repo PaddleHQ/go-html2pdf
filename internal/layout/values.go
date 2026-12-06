@@ -1,0 +1,107 @@
+// Package layout turns a styled DOM into a paginated display list.
+//
+// All lengths are CSS pixels. Vertical positions are continuous document
+// coordinates: page k of a paginated layout covers [k*PageHeight,
+// (k+1)*PageHeight). Line boxes and other unbreakable boxes are pushed to
+// the next page boundary during layout, so the display list can simply be
+// sliced per page when painting.
+package layout
+
+import (
+	"math"
+	"strings"
+
+	"github.com/PaddleHQ/go-html2pdf/internal/css"
+)
+
+// Color is an sRGB color with components in 0..1, parsed by css.ParseColor.
+type Color = css.Color
+
+// Unit is the kind of a Length.
+type Unit uint8
+
+// The length units.
+const (
+	UPx   Unit = iota // pixels
+	UPct              // percent of the base
+	UAuto             // auto
+	UNone             // none
+)
+
+// Length is a resolved CSS length: pixels, a percentage, auto, none, or the
+// result of a math function that still depends on the percentage base.
+// It is kept to 16 bytes as every Style holds many.
+type Length struct {
+	V float64
+	U Unit
+}
+
+// lenCtx carries what is needed to resolve relative units.
+type lenCtx struct {
+	em, rem, vw, vh float64
+	// strict rejects a unitless non-zero length, as QtWebKit does outside
+	// quirks mode.
+	strict bool
+}
+
+// maxLength is QtWebKit's largest length (intMaxForLength, a 28-bit int).
+// Longer lengths clamp to it, so that the sums layout makes stay finite.
+const maxLength = 0x7ffffff
+
+// parseLength parses a length or percentage (not keywords), including the
+// math functions calc(), min(), max() and clamp().
+func parseLength(s string, lc lenCtx) (Length, bool) {
+	f, unit, ok := css.SplitDimension(strings.TrimSpace(s))
+	if !ok {
+		return Length{}, false
+	}
+	return unitLength(f, unit, lc)
+}
+
+// unitLength resolves f in the given unit ("" is taken as px, in quirks
+// mode or for zero), clamped to ±maxLength.
+func unitLength(f float64, unit string, lc lenCtx) (Length, bool) {
+	if unit == "" && f != 0 && lc.strict {
+		return Length{}, false
+	}
+	l, ok := convertLength(f, unit, lc)
+	if !ok || math.IsNaN(l.V) {
+		return Length{}, false
+	}
+	l.V = max(-maxLength, min(l.V, maxLength))
+	return l, true
+}
+
+func convertLength(f float64, unit string, lc lenCtx) (Length, bool) {
+	switch unit {
+	case "px", "":
+		return Length{V: f}, true
+	case "%":
+		return Length{V: f, U: UPct}, true
+	}
+	if px, ok := css.AbsoluteUnitPx(unit); ok {
+		return Length{V: f * px}, true
+	}
+	return relativeLength(f, unit, lc)
+}
+
+// relativeLength resolves f in a font- or viewport-relative unit.
+func relativeLength(f float64, unit string, lc lenCtx) (Length, bool) {
+	switch unit {
+	case "em":
+		return Length{V: f * lc.em}, true
+	case "rem":
+		return Length{V: f * lc.rem}, true
+	case "ex", "ch":
+		return Length{V: f * lc.em / 2}, true
+	case "vw":
+		return Length{V: f * lc.vw / 100}, true
+	case "vh":
+		return Length{V: f * lc.vh / 100}, true
+	case "vmin":
+		return Length{V: f * min(lc.vw, lc.vh) / 100}, true
+	case "vmax":
+		return Length{V: f * max(lc.vw, lc.vh) / 100}, true
+	}
+	return Length{}, false
+}
