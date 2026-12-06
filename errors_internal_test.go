@@ -1,6 +1,7 @@
 package html2pdf
 
 import (
+	"math"
 	"strings"
 	"testing"
 
@@ -52,11 +53,22 @@ func TestErrorText(t *testing.T) {
 // Options are checked when they are given, not when the document is
 // converted.
 func TestInvalidOptionsAreReportedEagerly(t *testing.T) {
-	d := New(PageSize("letter"), Orientation("LANDSCAPE"), PageWidth("10cm"), PageHeight("4in"))
+	d := New(PageSize("letter"), Orientation("LANDSCAPE"), PageWidth("10cm"), PageHeight("4in"),
+		Margins("", "1in", "0", "2"), DPI(0), DPI(300))
 	assert.NoError(t, d.Err())
 
-	d = New(PageSize("A11"), Orientation("sideways"), PageWidth("1e400"), PageHeight("NaN"))
+	d = New(MarginTop("x"), Margins("1", "2", "3", "4furlong"), DPI(-1))
 	err := d.Err()
+	for _, want := range []error{ErrInvalidOption, errInvalidLength, errUnknownUnit, errOutOfRange} {
+		assert.ErrorIs(t, err, want)
+	}
+	assert.ErrorContains(t, err, "MarginLeft")
+	d.AddHTML("<p>x</p>")
+	_, rerr := d.render(t.Context())
+	assert.Equal(t, err, rerr, "the conversion fails with Err before any work")
+
+	d = New(PageSize("A11"), Orientation("sideways"), PageWidth("1e400"), PageHeight("NaN"))
+	err = d.Err()
 	assert.ErrorIs(t, err, ErrInvalidOption)
 	for _, want := range []error{errUnknownPageSize, errUnknownOrientation, errInvalidLength} {
 		assert.ErrorIs(t, err, want)
@@ -68,15 +80,36 @@ func TestInvalidOptionsAreReportedEagerly(t *testing.T) {
 // object, and a default's error is reported once.
 func TestInvalidPageOptions(t *testing.T) {
 	d := New(Proxy("socks5://proxy:1080"), CustomHeader("X-Token", "a b"))
-	d.AddPage("a.html", Proxy("none"), Proxy("proxy.example:3128"))
+	d.AddPage("a.html", Proxy("none"), Proxy("proxy.example:3128"), LoadErrorHandling(LoadSkip), LoadMediaErrorHandling(LoadAbort),
+		Encoding("Latin1"), Zoom(1.5), MinimumFontSize(8))
 	assert.NoError(t, d.Err())
 
 	d = New(Proxy("ftp://proxy"))
 	d.AddPage("a.html")
-	d.AddPage("b.html", CustomHeader("Bad Name", "v"), CustomHeader("X", "a\r\nInjected: 1"), Proxy("http://"))
+	d.AddPage("b.html", CustomHeader("Bad Name", "v"), CustomHeader("X", "a\r\nInjected: 1"), Proxy("http://"),
+		LoadErrorHandling(LoadSkip+1), Encoding("klingon"), Zoom(math.NaN()), MinimumFontSize(-1))
 	err := d.Err()
-	for _, want := range []error{ErrInvalidOption, errProxyScheme, errHeaderName, errHeaderValue, errProxyHost} {
+	for _, want := range []error{
+		ErrInvalidOption, errProxyScheme, errHeaderName, errHeaderValue, errProxyHost, errUnknownErrorHandler,
+		errUnknownEncoding, errOutOfRange,
+	} {
 		assert.ErrorIs(t, err, want)
 	}
 	assert.Equal(t, 1, strings.Count(err.Error(), "ftp"), "the default's error is reported once")
+}
+
+func TestErrorHandlingString(t *testing.T) {
+	assert.Equal(t, []string{"", "abort", "ignore", "skip", "ErrorHandling(4)"},
+		[]string{ErrorHandling(0).String(), LoadAbort.String(), LoadIgnore.String(), LoadSkip.String(), (LoadSkip + 1).String()})
+}
+
+// A margin with a sign is not a <unitreal>, as in wkhtmltopdf, which
+// rejects "-5mm" and even "-0".
+func TestNegativeMargin(t *testing.T) {
+	for _, opt := range []GlobalOption{MarginTop("-50mm"), MarginLeft("-1"), Margins("0", "0", "-0.5in", "0"), MarginBottom("-0")} {
+		err := New(opt).Err()
+		assert.ErrorIs(t, err, ErrInvalidOption)
+		assert.ErrorIs(t, err, errInvalidLength)
+	}
+	assert.NoError(t, New(MarginTop("0"), MarginBottom("0mm")).Err())
 }
