@@ -858,6 +858,29 @@ func cssURL(v string) string {
 	return strings.TrimSpace(v[:j])
 }
 
+// cssString decodes the value of a `content` property (strings and attr()).
+func cssString(v string, attr func(string) string) string {
+	var b strings.Builder
+	for i := 0; i < len(v); {
+		switch {
+		case v[i] == '"' || v[i] == '\'':
+			var str string
+			str, i = css.ScanString(v, i)
+			b.WriteString(str)
+		case strings.HasPrefix(v[i:], "attr("):
+			j := strings.IndexByte(v[i:], ')')
+			if j < 0 {
+				return b.String()
+			}
+			b.WriteString(attr(strings.TrimSpace(v[i+5 : i+j])))
+			i += j + 1
+		default:
+			i++
+		}
+	}
+	return b.String()
+}
+
 // legacyBox lists the display values of the 2009 flexible box syntax.
 var legacyBox = ascii.Words("-webkit-box -webkit-inline-box -moz-box -moz-inline-box box")
 
