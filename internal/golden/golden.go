@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/layout"
+	"github.com/PaddleHQ/go-html2pdf/internal/pdf"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -110,6 +111,12 @@ func Item(it layout.Item) string {
 	if it.Deco != nil {
 		writeDeco(&b, it.Deco)
 	}
+	if it.Tag != 0 { // tagged layouts only
+		fmt.Fprintf(&b, " tag=%d", it.Tag)
+		if it.RTL {
+			b.WriteString(" rtl")
+		}
+	}
 	return b.String()
 }
 
@@ -198,6 +205,35 @@ func writeDeco(b *strings.Builder, d *layout.Deco) {
 		fmt.Fprintf(b, " bgimage=%q repeat=%s pos=%q size=%q", short(d.Img), d.Repeat, d.Pos, d.Size)
 	}
 }
+
+// Tags renders the logical structure of a tagged layout, one Tag a line.
+func Tags(tags []layout.Tag) string {
+	var b strings.Builder
+	for i := 1; i < len(tags); i++ {
+		t := tags[i]
+		typ := string(t.Type)
+		if t.Type == pdf.StructGroup {
+			typ = "(group)"
+		}
+		fmt.Fprintf(&b, "# tag %d parent=%d %s", i, t.Parent, typ)
+		if t.Alt != "" {
+			fmt.Fprintf(&b, " alt=%q", t.Alt)
+		}
+		if t.Lang != "" {
+			fmt.Fprintf(&b, " lang=%q", t.Lang)
+		}
+		if t.Scope != pdf.ScopeNone {
+			b.WriteString(" scope=" + scopeNames[t.Scope])
+		}
+		if t.RowSpan > 1 || t.ColSpan > 1 {
+			fmt.Fprintf(&b, " span=%dx%d", t.RowSpan, t.ColSpan)
+		}
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
+var scopeNames = [...]string{pdf.ScopeRow: "Row", pdf.ScopeColumn: "Column", pdf.ScopeBoth: "Both"}
 
 func short(u string) string {
 	if len(u) > 40 {
