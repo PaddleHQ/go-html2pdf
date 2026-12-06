@@ -65,6 +65,19 @@ func TestScaleMatchesWkhtmltopdf(t *testing.T) {
 
 func near(a, b float64) bool { return math.Abs(a-b) < 0.01 }
 
+// TestHeadersUseThePageScale checks that HTML headers are shrunk like the
+// page, while text headers keep their font size in points.
+func TestHeadersUseThePageScale(t *testing.T) {
+	d := New(NoPDFCompression(true))
+	d.AddHTML(`<p style="font-size:20px">body</p>`, HeaderCenter("Head"), HeaderFontSize(11))
+	r := render(t, d)
+	require.InDelta(t, 0.6, r.objs[0].scale, 0.001, "scale")
+	pdf, err := d.Bytes()
+	require.NoError(t, err)
+	assert.Contains(t, string(pdf), " 11 Tf", "text header is not drawn at 11pt")
+	assert.Contains(t, string(pdf), " 20 Tf", "body text is not drawn at 20px inside the page scale")
+}
+
 // TestCanvasBackground checks the canvas fill against wkhtmltopdf: across
 // the content area only, down to the end of the document, and at least one
 // page in quirks mode.
