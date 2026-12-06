@@ -40,6 +40,8 @@ type gstate struct {
 	font                   *fontRes // nil until the first Tf
 	fontSize               float64
 	fillAlpha, strokeAlpha float64
+	// A shading pattern, rather than fill/stroke, is the current paint.
+	fillPattern, strokePattern bool
 }
 
 var initialGState = gstate{ctm: Identity, lineWidth: 1, fillAlpha: 1, strokeAlpha: 1}
@@ -151,9 +153,11 @@ func Clamp01(v float64) float64 {
 	return v
 }
 
-func (p *Page) color(r, g, b float64) rgb {
+// color returns r, g, b clamped and, in grayscale documents, converted to
+// their luminance.
+func (d *Document) color(r, g, b float64) rgb {
 	c := rgb{Clamp01(r), Clamp01(g), Clamp01(b)}
-	if p.doc.gray {
+	if d.gray {
 		l := math.Round((0.299*c.r+0.587*c.g+0.114*c.b)*1000) / 1000
 		c = rgb{l, l, l}
 	}
@@ -174,16 +178,16 @@ func (p *Page) colorOp(c rgb, grayOp, rgbOp string) {
 
 // SetFillColor sets the fill color; components are in the range 0..1.
 func (p *Page) SetFillColor(r, g, b float64) {
-	if c := p.color(r, g, b); c != p.gs.fill {
-		p.gs.fill = c
+	if c := p.doc.color(r, g, b); c != p.gs.fill || p.gs.fillPattern {
+		p.gs.fill, p.gs.fillPattern = c, false
 		p.colorOp(c, "g", "rg")
 	}
 }
 
 // SetStrokeColor sets the stroke color; components are in the range 0..1.
 func (p *Page) SetStrokeColor(r, g, b float64) {
-	if c := p.color(r, g, b); c != p.gs.stroke {
-		p.gs.stroke = c
+	if c := p.doc.color(r, g, b); c != p.gs.stroke || p.gs.strokePattern {
+		p.gs.stroke, p.gs.strokePattern = c, false
 		p.colorOp(c, "G", "RG")
 	}
 }

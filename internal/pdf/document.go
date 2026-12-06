@@ -47,6 +47,10 @@ type Document struct {
 	decodedPixels                    int64
 	imageBudgetHit                   bool
 
+	shadings  registry[string, Shading]
+	patterns  registry[patternKey, pattern]
+	softMasks []*softMask
+
 	outlines []*OutlineItem
 	fields   []*field
 	// fieldNames holds the fully qualified names of the fields added so far.
@@ -251,6 +255,7 @@ func (d *Document) writeBody(w *pdfWriter) error {
 		g.id = w.alloc()
 		w.object(g.id, fmt.Sprintf("<< /Type /ExtGState /ca %s /CA %s >>", num(g.fill), num(g.stroke)))
 	}
+	d.writeShadings(w)
 	for _, f := range d.fields {
 		f.write(w, d)
 	}
