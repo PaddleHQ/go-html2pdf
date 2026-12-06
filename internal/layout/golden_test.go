@@ -35,7 +35,7 @@ import (
 //
 // After an intended layout change, regenerate the files with
 //
-//	go test ./internal/layout -run Golden -update
+//	go test . ./internal/layout -run Golden -update
 //
 // and review the diff of testdata/golden.
 var goldenCfgRE = regexp.MustCompile(`^\s*<!--\s*golden:([^>]*)-->`)
