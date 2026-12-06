@@ -462,3 +462,43 @@ func TestFaceRuleConcurrent(t *testing.T) {
 	assert.Equal(t, int32(1), latinLoads.Load(), "latin loads")
 	assert.Equal(t, int32(1), extLoads.Load(), "latin-ext loads")
 }
+
+// A Local rule's family is drawn with the installed family of that name,
+// matched by weight as usual, or else with the default sans-serif rather
+// than the next family in the list; its sources are never loaded.
+func TestFaceRuleLocal(t *testing.T) {
+	c := NewEmptyCollection()
+	// Installed faces: subsetFont names the family after its PostScript name.
+	for _, f := range []struct {
+		family string
+		weight int
+	}{{"Lato", 400}, {"Lato", 700}, {"Arial", 400}, {"Times New Roman", 400}} {
+		require.NoError(t, c.AddData(subsetFont(f.family, f.weight, false, latinChars, 800, 200, false), "", 400, false))
+	}
+	var loads atomic.Int32
+	for _, fam := range []string{"Lato", "Absent"} {
+		c.AddRule(FaceRule{Family: fam, Local: true}, static("https://fonts.example/"+fam, latinSubset(), &loads))
+	}
+	for _, tc := range []struct {
+		family string
+		weight int
+		want   string
+		bold   bool
+	}{
+		{"Lato", 400, "Lato", false},
+		{"Lato", 700, "Lato", true},
+		{"Absent", 400, "Arial", false},
+	} {
+		s := c.Select([]string{tc.family, "serif"}, tc.weight, false)
+		for _, f := range []*Face{s.Primary(), s.FaceFor('A')} {
+			assert.Equal(t, tc.want, psName(f), "%s %d", tc.family, tc.weight)
+			assert.Equal(t, tc.bold, f.Bold(), "%s %d: Bold", tc.family, tc.weight)
+		}
+	}
+	assert.Empty(t, c.Pending([]string{"Lato", "Absent"}, 400, false, "Tax"))
+	assert.Zero(t, loads.Load(), "sources of Local rules loaded")
+	// Without an installed sans-serif the standard sans stands in.
+	e := NewEmptyCollection()
+	e.AddRule(FaceRule{Family: "Absent", Local: true})
+	assert.Equal(t, "Helvetica", psName(e.Select([]string{"Absent", "serif"}, 400, false).Primary()))
+}
