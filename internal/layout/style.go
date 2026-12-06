@@ -161,11 +161,19 @@ func (c *ctx) computeStyle(decl *css.Computed, p *Style) *Style {
 // custom properties pv. It also returns the element's own custom
 // properties, which its children inherit.
 func (c *ctx) computeStyleEnv(decl *css.Computed, p *Style, pv *varEnv) (*Style, *varEnv) {
+	s, env, _ := c.computeStyleKeyed(decl, p, pv)
+	return s, env
+}
+
+// computeStyleKeyed is computeStyleEnv; keyed is false when the style read a
+// parent field that inheritedKey leaves out, through inherit on a property
+// that is not inherited.
+func (c *ctx) computeStyleKeyed(decl *css.Computed, p *Style, pv *varEnv) (s *Style, env *varEnv, keyed bool) {
 	if p == nil {
 		p = rootStyle()
 	}
-	s := initialStyle(p)
-	env := pv
+	s = initialStyle(p)
+	env = pv
 	if hasCustomProps(decl) {
 		env = c.customEnv(decl, pv)
 	}
@@ -194,7 +202,7 @@ func (c *ctx) computeStyleEnv(decl *css.Computed, p *Style, pv *varEnv) (*Style,
 	if s.Display == displayTableCell {
 		s.Margin = [4]Length{}
 	}
-	return s, env
+	return s, env, !sc.readParent
 }
 
 // initialStyle returns the style of a child of p before its declarations
@@ -224,6 +232,9 @@ type styleComputer struct {
 	s    *Style        // the style being computed
 	env  *varEnv       // the element's custom properties
 	lc   lenCtx
+	// readParent is set when a property took a parent field that is not
+	// inherited (see computeStyleKeyed).
+	readParent bool
 }
 
 // val returns the declared value of a property, or false if it is not
@@ -354,6 +365,7 @@ func (sc *styleComputer) wideKeywords() {
 		switch v, _ := sc.decl.Resolve(name, sc.env.lookup); {
 		case v == kwInherit && !wp.inherited:
 			wp.copy(sc.s, sc.p)
+			sc.readParent = true
 		case v == kwInitial && wp.inherited:
 			wp.copy(sc.s, initialValues)
 		}
@@ -471,7 +483,13 @@ func (sc *styleComputer) keywords() {
 	// wkhtmltopdf's WebKit ignores the modern flex keywords, so a box
 	// declared "display: -webkit-box; display: flex" is a 2009 box there.
 	s.Legacy = legacyBox.Has(display) || (strings.Contains(display, "flex") && legacyBox.Has(sc.decl.LegacyDisplay))
-	sc.flexStyle(s.Legacy, p.Legacy && (p.Display == displayFlex || p.Display == displayInlineFlex))
+	sc.flexStyle(s.Legacy, p.legacyContainer())
+}
+
+// legacyContainer reports whether s lays out its children as the items of a
+// 2009 box.
+func (s *Style) legacyContainer() bool {
+	return s.Legacy && (s.Display == displayFlex || s.Display == displayInlineFlex)
 }
 
 // colors computes the colors, background image and opacity.
