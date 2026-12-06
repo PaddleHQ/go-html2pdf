@@ -60,6 +60,7 @@ type Document struct {
 	// fieldNames holds the fully qualified names of the fields added so far.
 	fieldNames map[string]bool
 	meta       metaState
+	tags       tagState
 
 	encryption *encryption // see SetEncryption
 	objStreams bool        // see SetObjectStreams
@@ -247,6 +248,7 @@ func (d *Document) WriteTo(dst io.Writer) (int64, error) {
 	for _, p := range d.pages {
 		p.id = w.alloc()
 	}
+	d.prepareStructure(w)
 	if len(d.fields) > 0 {
 		d.fontFor(font.Standard("Helvetica")) // the form font, /Helv
 	}
@@ -310,6 +312,7 @@ func (d *Document) catalog(o *objBuf, pagesID int) string {
 	if len(d.fields) > 0 {
 		catalog += d.acroForm(o)
 	}
+	catalog += d.writeStructure(w)
 	catalog += d.writeMetadata(o)
 	catalog += w.catalogExtensions()
 	return catalog + " >>"
