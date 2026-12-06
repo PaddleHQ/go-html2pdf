@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
+	"github.com/PaddleHQ/go-html2pdf/internal/css"
 	"github.com/PaddleHQ/go-html2pdf/internal/dom"
 	"github.com/PaddleHQ/go-html2pdf/internal/pdf"
 )
@@ -29,6 +30,15 @@ type clip struct {
 	p path
 }
 
+type lineStyle struct {
+	width      float64
+	cap        pdf.LineCap
+	join       pdf.LineJoin
+	miterLimit float64
+	dash       []float64
+	dashOffset float64
+}
+
 // node is an element of the render tree: everything about it is resolved,
 // so drawing is a plain walk. A group has a nil leaf; any other node
 // carries exactly one leaf.
@@ -49,6 +59,8 @@ type leaf interface {
 // paintOps is the paint shared by the leaves that fill or stroke.
 type paintOps struct {
 	fill, stroke paint
+	line         *lineStyle
+	strokeFirst  bool
 }
 
 // shapeLeaf is a filled and stroked outline.
@@ -61,6 +73,7 @@ type shapeLeaf struct {
 func (*shapeLeaf) isLeaf() {}
 
 type compiler struct {
+	cascade *css.Cascade
 	initial *style
 	paths   map[*dom.Node]path
 }
@@ -70,8 +83,19 @@ func tagOf(n *dom.Node) string {
 	return strings.TrimPrefix(n.Tag, "svg:")
 }
 
-func (c *compiler) props(n *dom.Node) props {
-	p := props{n: n}
+// props gathers the properties of n; parent supplies the inherited custom
+// properties.
+func (c *compiler) props(n *dom.Node, parent *style) props {
+	p := props{n: n, vars: parent.vars}
+	// Compute also parses the style attribute, so it is needed even when
+	// there are no style sheets.
+	if c.cascade != nil || n.Attr("style") != "" {
+		if c.cascade == nil {
+			c.cascade = css.NewCascade()
+		}
+		p.css = c.cascade.Compute(n)
+		p.vars, p.ownVars = inheritVars(p.css.Decls, parent.vars)
+	}
 	return p
 }
 
@@ -105,7 +129,7 @@ func (c *compiler) element(n *dom.Node, parent *style, vp viewport, depth int) *
 	if skipped.Has(tag) {
 		return nil
 	}
-	p := c.props(n)
+	p := c.props(n, parent)
 	if strings.EqualFold(p.get("display"), keywordNone) {
 		return nil
 	}
@@ -113,7 +137,7 @@ func (c *compiler) element(n *dom.Node, parent *style, vp viewport, depth int) *
 	if opacity == 0 {
 		return nil
 	}
-	st := computeStyle(parent, p)
+	st := computeStyle(parent, p, vp)
 	out := c.content(n, tag, st, vp, depth)
 	if isEmpty(out) {
 		return nil
@@ -253,7 +277,7 @@ func (c *compiler) viewportElement(n *dom.Node, st *style, vp viewport, depth in
 	if len(inner.kids) == 0 {
 		return nil
 	}
-	if overflowVisible(c.props(n)) {
+	if overflowVisible(c.props(n, st)) {
 		return inner
 	}
 	outer := c.newNode()
@@ -358,6 +382,17 @@ func (c *compiler) shape(n *dom.Node, tag string, st *style, vp viewport) *node 
 		return nil
 	}
 	out := c.newNode()
-	out.leaf = &shapeLeaf{paintOps: paintOps{fill: fill, stroke: stroke}, path: geom, evenOdd: st.evenOdd}
+	sh := &shapeLeaf{paintOps: paintOps{fill: fill, stroke: stroke, strokeFirst: st.strokeFirst}, path: geom, evenOdd: st.evenOdd}
+	if stroke.kind != paintNone {
+		sh.line = st.line()
+	}
+	out.leaf = sh
 	return out
+}
+
+func (s *style) line() *lineStyle {
+	return &lineStyle{
+		width: s.strokeWidth, cap: s.lineCap, join: s.lineJoin,
+		miterLimit: s.miterLimit, dash: s.dash, dashOffset: s.dashOffset,
+	}
 }
