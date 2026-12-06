@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/PaddleHQ/go-html2pdf/internal/svg"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -40,7 +42,7 @@ func TestImageSizeKeepsCachedResult(t *testing.T) {
 	defer srv.Close()
 	ld, err := newLoader(t.Context(), &pageOptions{}, nil)
 	require.NoError(t, err)
-	r := &run{ctx: t.Context(), log: slog.New(slog.DiscardHandler)}
+	r := &run{ctx: t.Context(), log: slog.New(slog.DiscardHandler), svgs: map[string]*svg.Image{}}
 	size := r.imageSize(ld, &pageOptions{})
 	for range 2 {
 		_, _, ok := size(srv.URL + "/bad.png")

@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -17,6 +19,15 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+var pageObjRE = regexp.MustCompile(`/Type\s*/Page[^s]`)
+
+func pdfPages(t *testing.T, data []byte) int {
+	t.Helper()
+	require.True(t, bytes.HasPrefix(data, []byte("%PDF-")), "output lacks the PDF header")
+	require.True(t, bytes.Contains(data[max(0, len(data)-32):], []byte("%%EOF")), "output lacks the EOF marker")
+	return len(pageObjRE.FindAll(data, -1))
+}
 
 func render(t *testing.T, d *Document) *run {
 	t.Helper()
@@ -34,6 +45,12 @@ func texts(st *objState, page int) string {
 		}
 	}
 	return b.String()
+}
+
+func TestFromHTML(t *testing.T) {
+	data, err := FromHTML(t.Context(), "<h1>Hello</h1><p>World</p>")
+	require.NoError(t, err)
+	assert.Equal(t, 1, pdfPages(t, data))
 }
 
 func TestPagination(t *testing.T) {
@@ -62,6 +79,35 @@ func TestPagination(t *testing.T) {
 	assert.Equal(t, 400, seen, "lines across pages")
 }
 
+func TestCopies(t *testing.T) {
+	for _, noCollate := range []bool{false, true} {
+		d := New(Copies(3), NoCollate(noCollate))
+		d.AddHTML("<p>a</p><p style='page-break-before:always'>b</p>")
+		data, err := d.Bytes()
+		require.NoError(t, err)
+		assert.Equal(t, 6, pdfPages(t, data), "noCollate=%v", noCollate)
+	}
+}
+
+func TestLoadErrorHandling(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "nope.html")
+	d := New()
+	d.AddPage(missing)
+	_, err := d.Bytes()
+	assert.Error(t, err, "abort: missing file")
+	d = New()
+	d.AddPage(missing, LoadErrorHandling(LoadSkip))
+	d.AddHTML("ok")
+	assert.Len(t, render(t, d).objs, 1, "skip")
+	d = New()
+	d.AddPage(missing, LoadErrorHandling(LoadIgnore))
+	assert.Len(t, render(t, d).objs, 1, "ignore")
+	d = New()
+	d.AddPage(missing, LoadErrorHandling(LoadSkip+1))
+	_, err = d.Bytes()
+	assert.ErrorIs(t, err, ErrInvalidOption, "unknown handling")
+}
+
 func writePNG(t *testing.T, path string, w, h int) {
 	t.Helper()
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
@@ -81,6 +127,33 @@ func hasImage(st *objState) bool {
 		}
 	}
 	return false
+}
+
+func TestLocalFileAccess(t *testing.T) {
+	dir := t.TempDir()
+	writePNG(t, filepath.Join(dir, "i.png"), 40, 20)
+	page := filepath.Join(dir, "p.html")
+	require.NoError(t, os.WriteFile(page, []byte(`<img src="i.png">`), 0o644))
+
+	d := New()
+	d.AddPage(page)
+	o := d.objects[0]
+	assert.False(t, hasImage(render(t, d).objs[0]), "local image loaded although local file access is disabled by default")
+	o.opts.EnableLocalFileAccess = true
+	assert.True(t, hasImage(render(t, d).objs[0]), "image not loaded with EnableLocalFileAccess")
+	o.opts.EnableLocalFileAccess = false
+	o.opts.Allow = []string{dir}
+	assert.True(t, hasImage(render(t, d).objs[0]), "image not loaded with Allow")
+	_, err := d.Bytes()
+	require.NoError(t, err)
+	o.opts.Allow = nil
+	o.opts.LoadMediaErrorHandling = LoadAbort
+	_, err = d.Bytes()
+	assert.Error(t, err, "media abort")
+	// data: URLs need no file access
+	d = New()
+	d.AddHTML(`<img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7">`)
+	assert.True(t, hasImage(render(t, d).objs[0]), "data URL image not loaded")
 }
 
 func TestHTTP(t *testing.T) {
