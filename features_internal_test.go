@@ -154,6 +154,31 @@ func TestMediaQueryViewport(t *testing.T) {
 	}
 }
 
+func TestRGBA(t *testing.T) {
+	d := New()
+	d.AddHTML(`<p style="color:rgba(255,0,0,0.5)">half</p><p style="color:rgba(0, 0, 255, 0.25)">quarter</p>
+		<div style="background:rgba(0,128,0,.2);border:2px solid rgba(0,0,0,0.1);height:10px"></div>
+		<p style="color:#f00;color:#ff000080">hex</p><p style="color:hsla(120,100%,50%,0.3)">hsl</p>`)
+	st := render(t, d).objs[0]
+	check := func(sub string, r, g, b, a float64) {
+		c := textItem(t, st, sub).Color
+		assert.LessOrEqual(t, math.Abs(c.R-r)+math.Abs(c.G-g)+math.Abs(c.B-b)+math.Abs(c.A-a), 0.02, "%s: %+v", sub, c)
+	}
+	check("half", 1, 0, 0, 0.5)
+	check("quarter", 0, 0, 1, 0.25)
+	check("hex", 1, 0, 0, 1) // #rrggbbaa is dropped, as in QtWebKit
+	check("hsl", 0, 1, 0, 0.3)
+	found := false
+	for _, it := range st.res.Items {
+		if it.Kind == layout.IRect && math.Abs(it.Color.A-0.2) < 0.01 && it.Deco != nil && math.Abs(it.Deco.BC[0].A-0.1) < 0.01 {
+			found = true
+		}
+	}
+	assert.True(t, found, "rgba background/border not found")
+	_, err := d.Bytes()
+	require.NoError(t, err)
+}
+
 func TestFlexEndToEnd(t *testing.T) {
 	d := New()
 	// without -webkit-box: the modern model, where flex:1 is a zero basis
@@ -163,6 +188,90 @@ func TestFlexEndToEnd(t *testing.T) {
 	l, r := textItem(t, st, "left"), textItem(t, st, "right")
 	assert.InDelta(t, l.Y, r.Y, 1e-9, "flex columns share a row")
 	assert.InDelta(t, st.vw/2, r.X, 0.5, "right column starts at half the viewport")
+}
+
+const testSVG = `<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" width="120" height="60" viewBox="0 0 120 60">
+	<rect width="120" height="60" fill="#369"/><circle cx="60" cy="30" r="20" fill="url(#g)"/>
+	<defs><linearGradient id="g"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#f00"/></linearGradient></defs>
+	<path d="M10 50 L30 10 A10 10 0 0 1 50 50 Z" stroke="black" fill="none"/><text x="60" y="55" text-anchor="middle">hi</text></svg>`
+
+func TestSVG(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "a.svg"), []byte(testSVG), 0o644))
+	d := New()
+	d.AddHTML(`<body style="margin:0"><img src="a.svg"><img src="a.svg" width="240">
+		<svg width="50" height="40" viewBox="0 0 10 8"><rect width="10" height="8" fill="currentColor"/></svg>
+		<svg viewBox="0 0 20 10" style="width:100px"><circle cx="5" cy="5" r="5"/></svg>
+		<div style="background:url(a.svg) no-repeat;height:60px"></div>
+		<img src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10'%3E%3Crect width='10' height='10'/%3E%3C/svg%3E">`,
+		BaseURL(dir+"/"), EnableLocalFileAccess(true))
+	r := render(t, d)
+	var sizes [][2]float64
+	for _, it := range r.objs[0].res.Items {
+		if it.Kind == layout.IImage {
+			sizes = append(sizes, [2]float64{it.W, it.H})
+		}
+	}
+	want := [][2]float64{{120, 60}, {240, 120}, {50, 40}, {100, 50}, {10, 10}}
+	require.Len(t, sizes, len(want), "image items")
+	for i := range want {
+		assert.InDelta(t, want[i][0], sizes[i][0], 0.5, "svg %d width", i)
+		assert.InDelta(t, want[i][1], sizes[i][1], 0.5, "svg %d height", i)
+	}
+	d.opts.NoPDFCompression = true
+	data, err := d.Bytes()
+	require.NoError(t, err)
+	pdfPages(t, data)
+	// vector output: no raster image objects, but path operators and a shading
+	assert.NotContains(t, string(data), "/Subtype /Image", "SVG was rasterised")
+	assert.Contains(t, string(data), "/ShadingType", "gradient not written as a PDF shading")
+}
+
+func TestBidi(t *testing.T) {
+	d := New()
+	d.AddHTML(`<body style="margin:0;font-family:Arial">
+		<p dir="rtl">שלום עולם</p>
+		<p>abc אבג def</p>
+		<p dir="rtl" id="mixed">אבג abc 123</p>
+		<p style="direction:rtl;text-align:left">שמאל</p>
+		<p dir="rtl">(דה)</p>`)
+	st := render(t, d).objs[0]
+	vw := st.vw
+
+	// pure RTL paragraph: drawn in visual order and aligned to the right
+	it := textItem(t, st, "םולש")
+	assert.Equal(t, "םלוע םולש", it.Text, "RTL text")
+	assert.InDelta(t, vw, it.X+it.W, 0.5, "RTL paragraph right edge")
+	// Hebrew embedded in an LTR paragraph keeps its place but is reversed
+	a, heb, def := textItem(t, st, "abc"), textItem(t, st, "גבא"), textItem(t, st, "def")
+	assert.Less(t, a.X, heb.X, "LTR mixed order: abc before hebrew")
+	assert.Less(t, heb.X, def.X, "LTR mixed order: hebrew before def")
+	assert.InDelta(t, 0, a.X, 1e-9, "abc starts at the left edge")
+	// RTL paragraph with embedded LTR text; the number after Latin text
+	// continues the left-to-right run (UAX #9 rule W7): "abc 123 גבא"
+	var mixed []layout.Item
+	for _, m := range st.res.Items {
+		if m.Kind == layout.IText && m.Y > def.Y && m.Y < textItem(t, st, "לאמש").Y {
+			mixed = append(mixed, m)
+		}
+	}
+	var visual []string
+	for len(mixed) > 0 {
+		lo := 0
+		for i := range mixed {
+			if mixed[i].X < mixed[lo].X {
+				lo = i
+			}
+		}
+		visual = append(visual, strings.TrimSpace(mixed[lo].Text))
+		mixed = append(mixed[:lo], mixed[lo+1:]...)
+	}
+	assert.Equal(t, "abc 123 גבא", strings.Join(strings.Fields(strings.Join(visual, " ")), " "), "RTL mixed visual order")
+	assert.InDelta(t, 0, textItem(t, st, "לאמש").X, 1e-9, "text-align:left in RTL starts at the left edge")
+	// brackets are mirrored
+	assert.Equal(t, "(הד)", textItem(t, st, "הד").Text, "mirrored brackets")
+	_, err := d.Bytes()
+	require.NoError(t, err)
 }
 
 func TestBidiArabicShaping(t *testing.T) {

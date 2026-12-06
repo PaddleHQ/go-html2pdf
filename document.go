@@ -15,29 +15,55 @@
 package html2pdf
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"math"
 	"net/url"
 	"os"
+	"runtime/debug"
 	"strconv"
 	"strings"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 	"github.com/PaddleHQ/go-html2pdf/internal/css"
+	"github.com/PaddleHQ/go-html2pdf/internal/datauri"
 	"github.com/PaddleHQ/go-html2pdf/internal/dom"
 	"github.com/PaddleHQ/go-html2pdf/internal/font"
 	"github.com/PaddleHQ/go-html2pdf/internal/layout"
 	"github.com/PaddleHQ/go-html2pdf/internal/pdf"
+	"github.com/PaddleHQ/go-html2pdf/internal/svg"
 )
+
+// PanicError is returned when the conversion panics, which is a bug in the
+// package. The panic is contained so that a malformed document cannot crash
+// the caller's goroutine; the error carries the panic value and the stack
+// of the panicking goroutine for reporting. Test for it with errors.As.
+type PanicError struct {
+	Value any    // the value passed to panic
+	Stack []byte // the stack trace at the point of the panic
+}
+
+func (e *PanicError) Error() string {
+	return fmt.Sprintf("html2pdf: internal error (panic): %v", e.Value)
+}
+
+// Unwrap returns the panic value if it is an error (such as a
+// runtime.Error), so that errors.Is and errors.As can look into it.
+func (e *PanicError) Unwrap() error {
+	err, _ := e.Value.(error)
+	return err
+}
 
 // Errors of invalid documents and options. Their text is part of the
 // behavior callers see; the variables only let them be wrapped.
 var (
 	errNoObjects     = errors.New("html2pdf: document has no objects")
 	errNothingLoaded = errors.New("html2pdf: no document could be loaded")
-	errNoContentArea = errors.New("html2pdf: margins leave no room for content")
+	errNoContentArea = fmt.Errorf("%w: margins leave no room for content", ErrInvalidOption)
 )
 
 type objectKind uint8
@@ -118,6 +144,38 @@ func (d *Document) AddCoverHTML(html string, opts ...PageOption) {
 	d.add(kindCover, "", html, true, opts)
 }
 
+// Write converts the document and writes the PDF to w.
+func (d *Document) Write(w io.Writer) error { return d.WriteContext(context.Background(), w) }
+
+// Bytes converts the document and returns the PDF.
+func (d *Document) Bytes() ([]byte, error) { return d.BytesContext(context.Background()) }
+
+// BytesContext converts the document within ctx, as WriteContext does, and
+// returns the PDF.
+func (d *Document) BytesContext(ctx context.Context) ([]byte, error) {
+	var buf bytes.Buffer
+	if err := d.WriteContext(ctx, &buf); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// FromHTML converts a single HTML string within ctx. opts are the options of
+// New: global options, and page options for the page.
+func FromHTML(ctx context.Context, html string, opts ...Option) ([]byte, error) {
+	d := New(opts...)
+	d.AddHTML(html)
+	return d.BytesContext(ctx)
+}
+
+// FromURL converts a single URL or local file within ctx. opts are the
+// options of New: global options, and page options for the page.
+func FromURL(ctx context.Context, input string, opts ...Option) ([]byte, error) {
+	d := New(opts...)
+	d.AddPage(input)
+	return d.BytesContext(ctx)
+}
+
 // The attributes of log messages.
 const (
 	logURL   = "url.full"
@@ -140,6 +198,8 @@ type objState struct {
 	pages   int
 	buckets [][]layout.Item
 	anchors map[string]float64 // name → document y in px
+	svgIDs  func(id string) *dom.Node
+	first   int // index of the object's first page in the document
 }
 
 type run struct {
@@ -153,8 +213,77 @@ type run struct {
 	pw, ph         float64 // page size, points
 	mt, mr, mb, ml float64 // margins, points
 	fonts          *font.Collection
+	pdf            *pdf.Document
 	objs           []*objState
+	total          int
 	mediaErr       error
+	err            error                 // first limit or cancellation error raised inside a callback
+	svgs           map[string]*svg.Image // by resource URL or inline key; nil entries are known non-SVG
+}
+
+// stop returns the error that ends the conversion early, if any: a
+// recorded limit error or the cancellation of the context.
+func (r *run) stop() error {
+	if r.err != nil {
+		return r.err
+	}
+	if err := r.ctx.Err(); err != nil {
+		r.err = fmt.Errorf("html2pdf: conversion stopped: %w", err)
+	}
+	return r.err
+}
+
+// WriteContext converts the document and writes the PDF to w. Canceling
+// the context, or reaching its deadline, stops network loads, layout,
+// painting and writing, and WriteContext then returns an error wrapping
+// the context's error.
+//
+// Every conversion entry point (Write, Bytes, WriteFile, WriteFileContext,
+// BytesContext, FromHTML, FromURL) runs through WriteContext. A panic during the conversion is returned as a
+// *PanicError instead of crashing the caller's goroutine.
+func (d *Document) WriteContext(ctx context.Context, w io.Writer) (err error) {
+	defer func() {
+		// runtime.Goexit is not a panic: recover returns nil and it goes on.
+		if v := recover(); v != nil {
+			err = &PanicError{Value: v, Stack: debug.Stack()}
+		}
+	}()
+	return d.writeContext(ctx, w)
+}
+
+// ctxWriter fails writes once its context is done, which stops PDF
+// serialization promptly.
+type ctxWriter struct {
+	ctx  context.Context //nolint:containedctx // the writer exists to fail writes once this context is done
+	w    io.Writer
+	hook func(stage string) // globalOptions.PanicHook
+}
+
+func (c ctxWriter) Write(p []byte) (int, error) {
+	if err := c.ctx.Err(); err != nil {
+		return 0, err //nolint:wrapcheck // an io.Writer returns the error that stopped it; writeContext adds the context
+	}
+	n, err := c.w.Write(p)
+	if c.hook != nil {
+		c.hook("write")
+	}
+	return n, err //nolint:wrapcheck // an io.Writer passes on its destination's error; writeContext adds the context
+}
+
+func (d *Document) writeContext(ctx context.Context, w io.Writer) error {
+	r, err := d.render(ctx)
+	if err != nil {
+		return err
+	}
+	defer r.transports.close()
+	if _, err := r.pdf.WriteTo(ctxWriter{ctx, w, d.opts.PanicHook}); err != nil {
+		if ctx.Err() != nil {
+			return fmt.Errorf("html2pdf: conversion stopped: %w", ctx.Err())
+		}
+		return fmt.Errorf("html2pdf: writing PDF: %w", err)
+	}
+	r.log.InfoContext(r.ctx, "Done")
+	return nil
 }
 
 // render runs the conversion up to, but not including, PDF serialization.
@@ -165,14 +294,25 @@ func (d *Document) render(ctx context.Context) (*run, error) {
 	if len(d.objects) == 0 {
 		return nil, errNoObjects
 	}
-	r := &run{d: d, ctx: ctx, g: &d.opts, log: d.opts.Logger}
+	if d.opts.PanicHook != nil {
+		d.opts.PanicHook("render")
+	}
+	r := &run{d: d, ctx: ctx, g: &d.opts, log: d.opts.Logger, svgs: map[string]*svg.Image{}}
 	if r.log == nil {
 		r.log = slog.New(slog.DiscardHandler)
 	}
-	defer r.transports.close()
+	done := false
+	defer func() {
+		// On an error or a panic nothing writes the PDF, so release the
+		// connections here; writeContext closes them after a success.
+		if !done {
+			r.transports.close()
+		}
+	}()
 	if err := r.convert(); err != nil {
 		return nil, err
 	}
+	done = true
 	return r, nil
 }
 
@@ -202,7 +342,11 @@ func (r *run) convert() error {
 	if r.pw-r.ml-r.mr <= 1 || r.ph-r.mt-r.mb <= 1 {
 		return errNoContentArea
 	}
-	return r.layoutAll()
+	if err := r.layoutAll(); err != nil {
+		return err
+	}
+	r.log.InfoContext(r.ctx, "Printing pages (3/3)")
+	return r.paint()
 }
 
 // setup checks the global options and sets up what every object shares:
@@ -279,6 +423,8 @@ func (r *run) layoutAll() error {
 	if r.mediaErr != nil {
 		return r.mediaErr
 	}
+	r.log.InfoContext(r.ctx, "Resolving links and table of contents (2/3)")
+	r.number()
 	return nil
 }
 
@@ -613,6 +759,9 @@ func resolver(o *pageOptions, base string) func(string) string {
 // imageSize reports the pixel size of an image resource.
 func (r *run) imageSize(ld *loader, o *pageOptions) func(string) (int, int, bool) {
 	return func(u string) (int, int, bool) {
+		if im := r.svgImage(ld, u); im != nil {
+			return int(math.Ceil(im.Width)), int(math.Ceil(im.Height)), true
+		}
 		res := ld.fetch(u, false)
 		err := res.err // res is shared through the cache: never set its error
 		if err == nil {
@@ -643,11 +792,28 @@ func (r *run) layoutConfig(st *objState, base string, vw, pageH float64) layout.
 	return layout.Config{
 		Width: vw, PageHeight: pageH, ViewportHeight: vh,
 		Fonts: r.fonts, Cascade: st.cascade,
-		ResolveURL:   resolver(o, base),
-		ImageSize:    r.imageSize(st.ld, o),
+		ResolveURL: resolver(o, base),
+		ImageSize:  r.imageSize(st.ld, o),
+		InlineSVG: func(n *dom.Node, inherited map[string]string, rootFontSize float64) (string, float64, float64, bool) {
+			if st.svgIDs == nil {
+				st.svgIDs = svg.NewIDIndex(n)
+			}
+			so := r.svgOptions(st.ld, base)
+			so.Cascade, so.Inherited, so.IDs, so.RootFontSize = st.cascade, inherited, st.svgIDs, rootFontSize
+			im, err := svg.Parse(n, so)
+			if err != nil {
+				r.log.WarnContext(r.ctx, "invalid inline SVG", slog.Any(logError, err))
+				return "", 0, 0, false
+			}
+			key := fmt.Sprintf("inline-svg:%p", n)
+			r.svgs[key] = im
+			return key, im.Width, im.Height, true
+		},
 		MinFontSize:  float64(o.MinimumFontSize),
 		NoImages:     o.NoImages,
 		NoBackground: o.NoBackground,
+		Forms:        o.EnableForms,
+		Check:        func(int) error { return r.stop() },
 	}
 }
 
@@ -696,4 +862,285 @@ func (r *run) slice(st *objState) {
 	}
 	pager.Close()
 	st.buckets = pager.Pages
+}
+
+// svgOptions returns the options for parsing SVG whose own references
+// resolve against base.
+func (r *run) svgOptions(ld *loader, base string) svg.Options {
+	return svg.Options{
+		Fonts: r.fonts,
+		LoadImage: func(ref svg.ImageRef) ([]byte, error) {
+			from := ref.Base
+			if from == "" {
+				from = base
+			}
+			res := ld.fetch(css.ResolveURL(from, ref.Href), false)
+			return res.data, res.err
+		},
+		Warn: func(err error) {
+			if ie, ok := errors.AsType[*svg.ImageError](err); ok {
+				r.log.WarnContext(r.ctx, "failed to load SVG image", failure(ie.Ref.Href, ie.Err)...)
+				return
+			}
+			r.log.WarnContext(r.ctx, "problem in SVG", slog.Any(logError, err))
+		},
+	}
+}
+
+// svgImage returns the parsed SVG behind a URL, or nil if the resource is
+// not an SVG document.
+func (r *run) svgImage(ld *loader, u string) *svg.Image {
+	if im, ok := r.svgs[u]; ok {
+		return im
+	}
+	var im *svg.Image
+	if res := ld.fetch(u, false); res.err == nil && svg.IsSVG(res.data) {
+		parsed, err := svg.ParseBytes(res.data, r.svgOptions(ld, res.url))
+		if err != nil {
+			r.log.WarnContext(r.ctx, "failed to parse SVG image", failure(u, err)...)
+		} else {
+			im = parsed
+		}
+	}
+	if !datauri.Is(u) || len(u) < 4096 {
+		r.svgs[u] = im
+	}
+	return im
+}
+
+// vector returns the painter callback that draws SVG images.
+func (r *run) vector(ld *loader, pg *pdf.Page) func(string) func(x, y, w, h float64) {
+	return func(u string) func(x, y, w, h float64) {
+		im := r.svgs[u]
+		if im == nil && !strings.HasPrefix(u, "inline-svg:") {
+			im = r.svgImage(ld, u)
+		}
+		if im == nil {
+			return nil
+		}
+		return func(x, y, w, h float64) {
+			im.Draw(r.pdf, pg, x, y, w, h)
+		}
+	}
+}
+
+// pdfImage returns the PDF image for a resource drawn at w×h points.
+func (r *run) pdfImage(ld *loader, u string, wPt, hPt float64) *pdf.Image {
+	res := ld.fetch(u, false)
+	if res.err != nil {
+		return nil
+	}
+	dpi, quality := float64(or(r.g.ImageDPI, 600)), or(r.g.ImageQuality, 94)
+	if r.g.LowQuality {
+		dpi, quality = min(dpi, 150), min(quality, 60)
+	}
+	opts := pdf.ImageOptions{
+		Gray: r.g.Grayscale, JPEGQuality: quality,
+		MaxWidth: int(math.Ceil(wPt / 72 * dpi)), MaxHeight: int(math.Ceil(hPt / 72 * dpi)),
+	}
+	img, err := r.pdf.AddImage(res.data, opts)
+	if err != nil {
+		return nil
+	}
+	return img
+}
+
+// paint writes every page of every object to the PDF.
+func (r *run) paint() error {
+	g := r.g
+	r.pdf = pdf.New()
+	r.pdf.SetCompression(!g.NoPDFCompression)
+	r.pdf.SetGrayscale(g.Grayscale)
+
+	if err := r.paintPages(max(g.Copies, 1)); err != nil {
+		return err
+	}
+	if err := r.stop(); err != nil {
+		return err
+	}
+	return nil
+}
+
+// pageIndex maps a document page to its (first) index in the PDF.
+func (r *run) pageIndex(p int) int {
+	if r.g.NoCollate {
+		return p * max(r.g.Copies, 1)
+	}
+	return p
+}
+
+// pageJob is a page of an object to paint.
+type pageJob struct {
+	st    *objState
+	local int
+}
+
+// paintPages paints every page of every object, copies times, in the
+// order collation asks for.
+func (r *run) paintPages(copies int) error {
+	var jobs []pageJob
+	for _, st := range r.objs {
+		for p := range st.pages {
+			jobs = append(jobs, pageJob{st, p})
+		}
+	}
+	if r.g.NoCollate {
+		for _, j := range jobs {
+			for c := range copies {
+				if err := r.drawJob(j, c); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	for c := range copies {
+		for _, j := range jobs {
+			if err := r.drawJob(j, c); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// drawJob adds a PDF page and paints copy c of a page on it.
+func (r *run) drawJob(j pageJob, c int) error {
+	if err := r.stop(); err != nil {
+		return err
+	}
+	if r.g.PanicHook != nil {
+		r.g.PanicHook("paint")
+	}
+	pg := r.pdf.AddPage(r.pw, r.ph)
+	r.paintPage(pg, j.st, j.local, c == 0)
+	return nil
+}
+
+// dest resolves an internal link target to a document page and a y
+// position in points.
+func (r *run) dest(st *objState, name string) (page int, y float64, ok bool) {
+	if dy, found := st.anchors[name]; found {
+		p := min(int(math.Floor((dy+0.01)/st.pageH)), st.pages-1)
+		return st.first + p, r.mt + (dy-float64(p)*st.pageH)*st.scale, true
+	}
+	return 0, 0, false
+}
+
+func (r *run) paintPage(pg *pdf.Page, st *objState, local int, first bool) {
+	cw, ch := r.pw-r.ml-r.mr, r.ph-r.mt-r.mb
+	yOff := float64(local) * st.pageH
+	items := st.buckets[local]
+
+	pg.Save()
+	pg.ClipRect(r.ml, r.mt, cw, ch)
+	pg.Translate(r.ml, r.mt-yOff*st.scale)
+	pg.Scale(st.scale, st.scale)
+	painter := &layout.Painter{Page: pg, Vector: r.vector(st.ld, pg), Image: func(u string, w, h float64) *pdf.Image {
+		return r.pdfImage(st.ld, u, w*st.scale, h*st.scale)
+	}, Stop: func() bool { return r.stop() != nil }}
+	painter.Draw(items)
+	pg.Restore()
+
+	a := annotPainter{r: r, pg: pg, st: st, local: local, yOff: yOff}
+	a.paint(items, first)
+}
+
+// annotPainter adds the link and form field annotations of a page of an
+// object.
+type annotPainter struct {
+	r     *run
+	pg    *pdf.Page
+	st    *objState
+	local int
+	yOff  float64 // the top of the page in document px
+}
+
+// paint adds the annotations of the page's items; form fields only on
+// the first copy of a page.
+func (a *annotPainter) paint(items []layout.Item, first bool) {
+	r := a.r
+	cw, ch := r.pw-r.ml-r.mr, r.ph-r.mt-r.mb
+	// The content area and the overflow clips enclosing an item, in points.
+	clips := [][4]float64{{r.ml, r.mt, r.ml + cw, r.mt + ch}}
+	for i := range items {
+		it := &items[i]
+		clip := clips[len(clips)-1]
+		switch it.Kind {
+		case layout.IClipPush:
+			x, y, w, h, _ := a.rect(it, clip)
+			clips = append(clips, [4]float64{x, y, max(x+w, x), max(y+h, y)})
+		case layout.IClipPop:
+			if len(clips) > 1 {
+				clips = clips[:len(clips)-1]
+			}
+		case layout.ILink:
+			a.link(it, clip)
+		case layout.IField:
+			if first {
+				a.field(it, clip, i)
+			}
+		default: // painted by the Painter
+		}
+	}
+}
+
+// rect converts an item's box to page points, clipped to c, the content
+// area and the overflow clips enclosing the item.
+func (a *annotPainter) rect(it *layout.Item, c [4]float64) (x, y, w, h float64, ok bool) {
+	r, st := a.r, a.st
+	x0 := max(r.ml+it.X*st.scale, c[0])
+	y0 := max(r.mt+(it.Y-a.yOff)*st.scale, c[1])
+	x1 := min(r.ml+(it.X+it.W)*st.scale, c[2])
+	y1 := min(r.mt+(it.Y+it.H-a.yOff)*st.scale, c[3])
+	return x0, y0, x1 - x0, y1 - y0, x1 > x0 && y1 > y0
+}
+
+// link adds the annotation of a link, clipped to clip: to a destination
+// in the document, or to a URI.
+func (a *annotPainter) link(it *layout.Item, clip [4]float64) {
+	x, y, w, h, ok := a.rect(it, clip)
+	if !ok {
+		return
+	}
+	r, st, pg, o := a.r, a.st, a.pg, &a.st.o.opts
+	href := it.URL
+	if isSelfLink(href, st.url) {
+		href = href[len(st.url):]
+	}
+	if strings.HasPrefix(href, "#") {
+		if o.DisableInternalLinks {
+			return
+		}
+		if p, dy, found := r.dest(st, href[1:]); found {
+			pg.LinkGoTo(x, y, w, h, r.pageIndex(p), dy)
+		}
+	} else if !o.DisableExternalLinks {
+		pg.LinkURI(x, y, w, h, href)
+	}
+}
+
+// isSelfLink reports whether href is a link to a fragment of the document
+// at doc, which is not empty: whether it starts with doc + "#".
+func isSelfLink(href, doc string) bool {
+	return doc != "" && len(href) > len(doc) && href[len(doc)] == '#' && strings.HasPrefix(href, doc)
+}
+
+// field adds the widget annotation, clipped to clip, of the form field at
+// index i of the page's items.
+func (a *annotPainter) field(it *layout.Item, clip [4]float64, i int) {
+	x, y, w, h, ok := a.rect(it, clip)
+	if !ok {
+		return
+	}
+	st, pg := a.st, a.pg
+	name := it.Name
+	if name == "" {
+		name = fmt.Sprintf("field%d_%d", st.first+a.local, i)
+	}
+	if it.Field == layout.FieldCheckbox {
+		pg.Checkbox(name, it.On, x, y, w, h)
+	} else {
+		pg.TextField(name, it.Text, x, y, w, h, it.Size*st.scale, it.Field == layout.FieldMultiline)
+	}
 }
