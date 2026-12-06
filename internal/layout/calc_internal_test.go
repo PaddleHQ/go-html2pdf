@@ -116,3 +116,50 @@ func TestOverflowingMathLengthsAreClamped(t *testing.T) {
 		}
 	}
 }
+
+func TestCalcInComputedStyle(t *testing.T) {
+	c := &ctx{cfg: Config{Width: 800, ViewportHeight: 600}, remSize: 16}
+	p := rootStyle()
+	p.FontSize = 20
+	s := c.computeStyle(cascaded(map[string]string{
+		"font-size":           "calc(1em + 2px)", // em of the parent
+		"margin-left":         "calc(1em + 10%)", // em of the element
+		"padding-top":         "max(1px, 2px)",
+		"line-height":         "calc(1 + 0.5)",
+		"border-top-style":    "solid",
+		"border-top-width":    "calc(1px + 1px)",
+		"opacity":             "calc(0.25 * 2)",
+		"flex":                "calc(1 + 1) 0 calc(10px * 3)",
+		"gap":                 "calc(2px + 3px) calc(1em)",
+		"letter-spacing":      "calc(1px / 2)",
+		"background-position": "calc(1em + 10%) center",
+		"background-size":     "calc(2em) min(10%, 5px)",
+		"top":                 "clamp(10px, 50%, 100px)",
+		"width":               "calc(100% - 2 * 1rem)",
+	}), p)
+	checks := []struct {
+		name      string
+		got, want float64
+	}{
+		{"font-size", s.FontSize, 22},
+		{"margin-left", s.Margin[left].px(100), 32},
+		{"padding-top", s.Padding[top].px(0), 2},
+		{"line-height", s.LH.V, 1.5},
+		{"border-top-width", s.BorderW[top], 2},
+		{"opacity", s.Alpha, 0.5},
+		{"flex-grow", s.Grow, 2},
+		{"flex-shrink", s.Shrink, 0},
+		{"flex-basis", s.Basis.px(0), 30},
+		{"row-gap", s.Gap[0], 5},
+		{"column-gap", s.Gap[1], 22},
+		{"letter-spacing", s.LetterSp, 0.5},
+		{"top", s.Top.px(400), 100},
+		{"width", s.W.px(500), 468},
+	}
+	for _, ch := range checks {
+		assert.InDelta(t, ch.want, ch.got, 0.01, ch.name)
+	}
+	assert.EqualValues(t, 1, s.LH.Kind, "line-height kind, want number")
+	assert.Equal(t, "calc(22px + 10%) center", s.BgPos, "background-position")
+	assert.Equal(t, "44px min(10%, 5px)", s.BgSize, "background-size")
+}

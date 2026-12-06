@@ -2,6 +2,8 @@ package layout
 
 import (
 	"math"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
@@ -68,6 +70,10 @@ type Style struct {
 	BorderW         [4]float64
 	BorderS         [4]BorderStyle
 	BorderC         [4]Color
+	borderCSet      [4]bool
+	// Radius holds the horizontal and vertical radius of each corner, top
+	// left first; percentages refer to the border box (see radii).
+	Radius [4][2]Length
 
 	W, H, MinW, MaxW, MinH, MaxH Length
 	BorderBox                    bool
@@ -77,10 +83,35 @@ type Style struct {
 	Collapse bool
 	Spacing  [2]float64
 
+	BreakBefore, BreakAfter, AvoidInside bool
+	Clip                                 bool // overflow other than visible
+
+	// flexbox
+	FlexDir                        FlexDirection
+	FlexWrap                       bool
+	Justify, AlignItems, AlignSelf FlexAlign
+	Grow, Shrink                   float64
+	Basis                          Length
+	Order                          int
+	Gap                            [2]float64 // row gap, column gap
+	// Legacy marks a 2009-syntax box (display: -webkit-box), laid out the
+	// way wkhtmltopdf's WebKit lays it out; see flexStyle.
+	Legacy bool
+
 	RTL     bool    // direction: rtl
 	Alpha   float64 // opacity times the ancestors' opacities
 	Opacity float64 // the element's own opacity, which opacity: inherit takes
 	Content string
+
+	// Fixed marks position: fixed (Position is then posAbsolute): the box is
+	// positioned against the initial containing block instead of its
+	// nearest positioned ancestor.
+	Fixed bool
+	// Z is the z-index of a positioned box when ZSet (z-index other than
+	// auto); such a box establishes a stacking context.
+	Z        int
+	ZSet     bool
+	Ellipsis bool // text-overflow: ellipsis
 }
 
 // FontWeight returns the font-weight, from 1 to 1000.
@@ -90,6 +121,13 @@ func (s *Style) FontWeight() int {
 	}
 	return int(s.Weight)
 }
+
+const (
+	top = iota
+	right
+	bottom
+	left
+)
 
 // Kerning reports whether text in the style is kerned. wkhtmltopdf's
 // WebKit kerns (and would form ligatures) only under text-rendering:
@@ -108,6 +146,8 @@ func rootStyle() *Style {
 		Display: displayBlock, Color: Color{A: 1}, Family: []string{"serif"}, FontSize: 16, Weight: 400, Alpha: 1, Opacity: 1,
 	}
 }
+
+var borderWidthKeywords = map[string]float64{"thin": 1, "medium": 3, "thick": 5}
 
 // computeStyle derives an element's computed style from its cascaded
 // declarations and its parent's computed style, with no custom properties
@@ -136,6 +176,18 @@ func (c *ctx) computeStyleEnv(decl *css.Computed, p *Style, pv *varEnv) (*Style,
 	sc.colors()
 	sc.font()
 	sc.text()
+	for i, side := range css.Sides {
+		sc.side(i, side)
+	}
+	for i, name := range css.RadiusLonghands {
+		sc.radius(name, &s.Radius[i])
+	}
+	sc.sizes()
+	sc.table()
+	sc.paging()
+	sc.misc()
+	sc.wideKeywords()
+	blockify(s)
 	if s.Display == displayTableCell {
 		s.Margin = [4]Length{}
 	}
@@ -148,6 +200,7 @@ func initialStyle(p *Style) *Style {
 	s := &Style{
 		W: autoLen, H: autoLen, MinW: autoLen, MaxW: noneLen, MaxH: noneLen,
 		Top: autoLen, Right: autoLen, Bottom: autoLen, Left: autoLen,
+		AlignItems: flexStretch, AlignSelf: flexAuto, Shrink: 1, Basis: autoLen,
 		RTL: p.RTL, Opacity: 1,
 		// inherited
 		Visibility: p.Visibility, Color: p.Color, Family: p.Family, FontSize: p.FontSize,
@@ -192,34 +245,87 @@ type wideProp struct {
 }
 
 // wideProps lists the properties that inherit and initial copy.
-var wideProps = map[string]wideProp{
-	"font-size":        {true, func(d, s *Style) { d.FontSize = s.FontSize }},
-	"display":          {false, func(d, s *Style) { d.Display = s.Display }},
-	"position":         {false, func(d, s *Style) { d.Position = s.Position }},
-	"float":            {false, func(d, s *Style) { d.Float = s.Float }},
-	"clear":            {false, func(d, s *Style) { d.Clear = s.Clear }},
-	"visibility":       {true, func(d, s *Style) { d.Visibility = s.Visibility }},
-	"text-align":       {true, func(d, s *Style) { d.TextAlign, d.WebkitAlign = s.TextAlign, s.WebkitAlign }},
-	"white-space":      {true, func(d, s *Style) { d.WhiteSpace = s.WhiteSpace }},
-	"text-transform":   {true, func(d, s *Style) { d.TextTransform = s.TextTransform }},
-	"list-style-type":  {true, func(d, s *Style) { d.ListType = s.ListType }},
-	"direction":        {true, func(d, s *Style) { d.RTL = s.RTL }},
-	"color":            {true, func(d, s *Style) { d.Color = s.Color }},
-	"opacity":          {false, func(d, s *Style) { d.Opacity = s.Opacity }},
-	"background-color": {false, func(d, s *Style) { d.BgColor = s.BgColor }},
-	"font-family":      {true, func(d, s *Style) { d.Family = s.Family }},
-	"font-weight":      {true, func(d, s *Style) { d.Weight = s.Weight }},
-	"font-style":       {true, func(d, s *Style) { d.Italic = s.Italic }},
-	"line-height":      {true, func(d, s *Style) { d.LH = s.LH }},
-	"letter-spacing":   {true, func(d, s *Style) { d.LetterSp = s.LetterSp }},
-	"word-spacing":     {true, func(d, s *Style) { d.WordSp = s.WordSp }},
-	"text-indent":      {true, func(d, s *Style) { d.TextIndent = s.TextIndent }},
-	"word-wrap":        {true, func(d, s *Style) { d.BreakWord = s.BreakWord }},
-	"overflow-wrap":    {true, func(d, s *Style) { d.BreakWord = s.BreakWord }},
-	"word-break":       {true, func(d, s *Style) { d.BreakWord = s.BreakWord }},
-	"text-rendering":   {true, func(d, s *Style) { d.TextRendering = s.TextRendering }},
-	"font-kerning":     {true, func(d, s *Style) { d.FontKerning = s.FontKerning }},
-	"vertical-align":   {false, func(d, s *Style) { d.VAlign, d.VAlignLen = s.VAlign, s.VAlignLen }},
+var wideProps = boxWideProps(map[string]wideProp{
+	"font-size":           {true, func(d, s *Style) { d.FontSize = s.FontSize }},
+	"display":             {false, func(d, s *Style) { d.Display = s.Display }},
+	"position":            {false, func(d, s *Style) { d.Position = s.Position }},
+	"float":               {false, func(d, s *Style) { d.Float = s.Float }},
+	"clear":               {false, func(d, s *Style) { d.Clear = s.Clear }},
+	"visibility":          {true, func(d, s *Style) { d.Visibility = s.Visibility }},
+	"text-align":          {true, func(d, s *Style) { d.TextAlign, d.WebkitAlign = s.TextAlign, s.WebkitAlign }},
+	"white-space":         {true, func(d, s *Style) { d.WhiteSpace = s.WhiteSpace }},
+	"text-transform":      {true, func(d, s *Style) { d.TextTransform = s.TextTransform }},
+	"list-style-type":     {true, func(d, s *Style) { d.ListType = s.ListType }},
+	"direction":           {true, func(d, s *Style) { d.RTL = s.RTL }},
+	"color":               {true, func(d, s *Style) { d.Color = s.Color }},
+	"opacity":             {false, func(d, s *Style) { d.Opacity = s.Opacity }},
+	"background-color":    {false, func(d, s *Style) { d.BgColor = s.BgColor }},
+	"font-family":         {true, func(d, s *Style) { d.Family = s.Family }},
+	"font-weight":         {true, func(d, s *Style) { d.Weight = s.Weight }},
+	"font-style":          {true, func(d, s *Style) { d.Italic = s.Italic }},
+	"line-height":         {true, func(d, s *Style) { d.LH = s.LH }},
+	"letter-spacing":      {true, func(d, s *Style) { d.LetterSp = s.LetterSp }},
+	"word-spacing":        {true, func(d, s *Style) { d.WordSp = s.WordSp }},
+	"text-indent":         {true, func(d, s *Style) { d.TextIndent = s.TextIndent }},
+	"word-wrap":           {true, func(d, s *Style) { d.BreakWord = s.BreakWord }},
+	"overflow-wrap":       {true, func(d, s *Style) { d.BreakWord = s.BreakWord }},
+	"word-break":          {true, func(d, s *Style) { d.BreakWord = s.BreakWord }},
+	"text-rendering":      {true, func(d, s *Style) { d.TextRendering = s.TextRendering }},
+	"font-kerning":        {true, func(d, s *Style) { d.FontKerning = s.FontKerning }},
+	"vertical-align":      {false, func(d, s *Style) { d.VAlign, d.VAlignLen = s.VAlign, s.VAlignLen }},
+	"background-image":    {false, func(d, s *Style) { d.BgImage = s.BgImage }},
+	"background-repeat":   {false, func(d, s *Style) { d.BgRepeat = s.BgRepeat }},
+	"background-position": {false, func(d, s *Style) { d.BgPos = s.BgPos }},
+	"background-size":     {false, func(d, s *Style) { d.BgSize = s.BgSize }},
+	"width":               {false, func(d, s *Style) { d.W = s.W }},
+	"height":              {false, func(d, s *Style) { d.H = s.H }},
+	"min-width":           {false, func(d, s *Style) { d.MinW = s.MinW }},
+	"min-height":          {false, func(d, s *Style) { d.MinH = s.MinH }},
+	"max-width":           {false, func(d, s *Style) { d.MaxW = s.MaxW }},
+	"max-height":          {false, func(d, s *Style) { d.MaxH = s.MaxH }},
+	"top":                 {false, func(d, s *Style) { d.Top = s.Top }},
+	"right":               {false, func(d, s *Style) { d.Right = s.Right }},
+	"bottom":              {false, func(d, s *Style) { d.Bottom = s.Bottom }},
+	"left":                {false, func(d, s *Style) { d.Left = s.Left }},
+	"box-sizing":          {false, func(d, s *Style) { d.BorderBox = s.BorderBox }},
+	"border-collapse":     {true, func(d, s *Style) { d.Collapse = s.Collapse }},
+	"border-spacing":      {true, func(d, s *Style) { d.Spacing = s.Spacing }},
+	"page-break-before":   {false, func(d, s *Style) { d.BreakBefore = s.BreakBefore }},
+	"page-break-after":    {false, func(d, s *Style) { d.BreakAfter = s.BreakAfter }},
+	"page-break-inside":   {false, func(d, s *Style) { d.AvoidInside = s.AvoidInside }},
+	"overflow-x":          {false, func(d, s *Style) { d.Clip = s.Clip }},
+	"overflow-y":          {false, func(d, s *Style) { d.Clip = s.Clip }},
+	"content":             {false, func(d, s *Style) { d.Content = s.Content }},
+	"z-index":             {false, func(d, s *Style) { d.Z, d.ZSet = s.Z, s.ZSet }},
+	"text-overflow":       {false, func(d, s *Style) { d.Ellipsis = s.Ellipsis }},
+	"flex-direction":      {false, func(d, s *Style) { d.FlexDir = s.FlexDir }},
+	"flex-wrap":           {false, func(d, s *Style) { d.FlexWrap = s.FlexWrap }},
+	"justify-content":     {false, func(d, s *Style) { d.Justify = s.Justify }},
+	"align-items":         {false, func(d, s *Style) { d.AlignItems = s.AlignItems }},
+	"align-self":          {false, func(d, s *Style) { d.AlignSelf = s.AlignSelf }},
+	"flex-grow":           {false, func(d, s *Style) { d.Grow = s.Grow }},
+	"flex-shrink":         {false, func(d, s *Style) { d.Shrink = s.Shrink }},
+	"flex-basis":          {false, func(d, s *Style) { d.Basis = s.Basis }},
+	"order":               {false, func(d, s *Style) { d.Order = s.Order }},
+	"row-gap":             {false, func(d, s *Style) { d.Gap[0] = s.Gap[0] }},
+	"column-gap":          {false, func(d, s *Style) { d.Gap[1] = s.Gap[1] }},
+})
+
+// boxWideProps adds the per-side and per-corner properties to m.
+func boxWideProps(m map[string]wideProp) map[string]wideProp {
+	for i, side := range css.Sides {
+		m["margin-"+side] = wideProp{false, func(d, s *Style) { d.Margin[i] = s.Margin[i] }}
+		m["padding-"+side] = wideProp{false, func(d, s *Style) { d.Padding[i] = s.Padding[i] }}
+		m["border-"+side+"-width"] = wideProp{false, func(d, s *Style) { d.BorderW[i] = s.BorderW[i] }}
+		m["border-"+side+"-style"] = wideProp{false, func(d, s *Style) { d.BorderS[i] = s.BorderS[i] }}
+		m["border-"+side+"-color"] = wideProp{false, func(d, s *Style) {
+			d.BorderC[i], d.borderCSet[i] = s.BorderC[i], s.borderCSet[i]
+		}}
+	}
+	for i, name := range css.RadiusLonghands {
+		m[name] = wideProp{false, func(d, s *Style) { d.Radius[i] = s.Radius[i] }}
+	}
+	return m
 }
 
 // initialValues holds the initial value of every property.
@@ -229,7 +335,10 @@ var initialValues = initialStyle(rootStyle())
 // as undeclared. initialStyle already gives an inherited property the
 // parent's value and any other its initial value, so only inherit on a
 // property that is not inherited and initial on one that is copy fields.
-// revert is taken as unset: author styles cannot see the UA's.
+// revert is taken as unset: author styles cannot see the UA's. It runs
+// before the declarations are read, for the values they depend on (em,
+// currentColor), and again after, over defaults derived from other
+// properties (a border's width from its style, its color from color).
 func (sc *styleComputer) wideKeywords() {
 	if sc.decl == nil {
 		return
@@ -248,6 +357,24 @@ func (sc *styleComputer) wideKeywords() {
 	}
 }
 
+// length reads a length property into dst.
+func (sc *styleComputer) length(name string, dst *Length, allowAuto, allowNone bool) {
+	v, ok := sc.val(name)
+	if !ok {
+		return
+	}
+	switch {
+	case v == kwAuto && allowAuto:
+		*dst = autoLen
+	case v == kwNone && allowNone:
+		*dst = noneLen
+	default:
+		if l, ok := parseLength(v, sc.lc); ok {
+			*dst = l
+		}
+	}
+}
+
 // px reads a pixel length property, where normal is 0, into dst.
 func (sc *styleComputer) px(name string, dst *float64) {
 	if v, ok := sc.val(name); ok {
@@ -259,13 +386,25 @@ func (sc *styleComputer) px(name string, dst *float64) {
 	}
 }
 
+// kw reads a property whose value is kept as written into dst.
+func (sc *styleComputer) kw(name string, dst *string) {
+	if v, ok := sc.val(name); ok {
+		*dst = v
+	}
+}
+
 // keyword reads the keyword property name into dst; a value not in table
 // is invalid and leaves dst unchanged.
 func keyword[T ~uint8](sc *styleComputer, name string, table keywordTable[T], dst *T) {
 	if v, ok := sc.val(name); ok {
-		if k, ok := table[v]; ok {
-			*dst = k
-		}
+		setKeyword(table, v, dst)
+	}
+}
+
+// setKeyword sets dst to the value of keyword v, if table has it.
+func setKeyword[T ~uint8](table keywordTable[T], v string, dst *T) {
+	if k, ok := table[v]; ok {
+		*dst = k
 	}
 }
 
@@ -300,8 +439,11 @@ func (sc *styleComputer) fontSizeValue(v string) (float64, bool) {
 
 // keywords computes the keyword properties, direction and flexbox.
 func (sc *styleComputer) keywords() {
-	s := sc.s
-	keyword(sc, "display", displayKeywords, &s.Display)
+	s, p := sc.s, sc.p
+	display, _ := sc.val("display")
+	if d, ok := displayKeywords[display]; ok {
+		s.Display = d
+	}
 	keyword(sc, "position", positionKeywords, &s.Position)
 	keyword(sc, "float", floatKeywords, &s.Float)
 	keyword(sc, "clear", clearKeywords, &s.Clear)
@@ -315,9 +457,18 @@ func (sc *styleComputer) keywords() {
 	keyword(sc, "white-space", whiteSpaceKeywords, &s.WhiteSpace)
 	keyword(sc, "text-transform", textTransformKeywords, &s.TextTransform)
 	keyword(sc, "list-style-type", listStyleKeywords, &s.ListType)
+	sc.kw("background-repeat", &s.BgRepeat)
+	sc.kw("background-position", &s.BgPos)
+	sc.kw("background-size", &s.BgSize)
+	s.BgPos = resolveMathTokens(s.BgPos, sc.lc)
+	s.BgSize = resolveMathTokens(s.BgSize, sc.lc)
 	if v, ok := sc.val("direction"); ok {
 		s.RTL = v == kwRTL
 	}
+	// wkhtmltopdf's WebKit ignores the modern flex keywords, so a box
+	// declared "display: -webkit-box; display: flex" is a 2009 box there.
+	s.Legacy = legacyBox.Has(display) || (strings.Contains(display, "flex") && legacyBox.Has(sc.decl.LegacyDisplay))
+	sc.flexStyle(s.Legacy, p.Legacy && (p.Display == displayFlex || p.Display == displayInlineFlex))
 }
 
 // colors computes the colors, background image and opacity.
@@ -332,6 +483,9 @@ func (sc *styleComputer) colors() {
 		if col, ok := css.ParseColor(v); ok {
 			s.BgColor = col
 		}
+	}
+	if v, ok := sc.val("background-image"); ok {
+		s.BgImage = cssURL(v)
 	}
 	if v, ok := sc.val("opacity"); ok {
 		if f, ok := numberValue(v); ok {
@@ -455,4 +609,463 @@ func (sc *styleComputer) verticalAlign() {
 			s.VAlignLen = l.px(s.FontSize)
 		}
 	}
+}
+
+// side computes the margin, padding and border of side i.
+func (sc *styleComputer) side(i int, side string) {
+	s := sc.s
+	sc.length("margin-"+side, &s.Margin[i], true, false)
+	sc.length("padding-"+side, &s.Padding[i], false, false)
+	if s.Padding[i].V < 0 && (s.Padding[i].U == UPx || s.Padding[i].U == UPct) {
+		s.Padding[i].V = 0
+	}
+	s.BorderC[i] = s.Color
+	if v, ok := sc.val("border-" + side + "-color"); ok {
+		if col, ok := css.ParseColor(v); ok {
+			s.BorderC[i] = col
+			s.borderCSet[i] = true
+		}
+	}
+	keyword(sc, "border-"+side+"-style", borderStyleKeywords, &s.BorderS[i])
+	w := sc.borderWidth(side)
+	if s.BorderS[i] != borderNone && s.BorderS[i] != borderHidden {
+		s.BorderW[i] = w
+	}
+}
+
+// borderWidth returns the border width of a side, if it has a border.
+func (sc *styleComputer) borderWidth(side string) float64 {
+	w := 3.0
+	if v, ok := sc.val("border-" + side + "-width"); ok {
+		if k, ok := borderWidthKeywords[v]; ok {
+			w = k
+		} else if l, ok := parseLength(v, sc.lc); ok && l.U == UPx && l.V >= 0 {
+			w = l.V
+		}
+	}
+	return w
+}
+
+// radius reads a corner radius: one length-percentage for both axes, or a
+// horizontal and a vertical one.
+func (sc *styleComputer) radius(name string, dst *[2]Length) {
+	v, ok := sc.val(name)
+	if !ok {
+		return
+	}
+	parts := valueFields(v)
+	if len(parts) == 0 || len(parts) > 2 {
+		return
+	}
+	var r [2]Length
+	for i := range r {
+		l, ok := parseLength(parts[min(i, len(parts)-1)], sc.lc)
+		if !ok || l.U != UPx && l.U != UPct || l.V < 0 {
+			return
+		}
+		r[i] = l
+	}
+	*dst = r
+}
+
+// rounded reports whether any corner of the box has a radius.
+func (s *Style) rounded() bool { return s.Radius != [4][2]Length{} }
+
+// radii resolves the corner radii for a border box of w × h: horizontal
+// radii against the width, vertical ones against the height.
+func (s *Style) radii(w, h float64) [4][2]float64 {
+	var r [4][2]float64
+	for i, c := range s.Radius {
+		r[i] = [2]float64{c[0].px(w), c[1].px(h)}
+	}
+	return r
+}
+
+// sizes computes the box sizes and offsets.
+func (sc *styleComputer) sizes() {
+	s := sc.s
+	sc.length("width", &s.W, true, false)
+	sc.length("height", &s.H, true, false)
+	sc.length("min-width", &s.MinW, true, false)
+	sc.length("min-height", &s.MinH, false, false)
+	sc.length("max-width", &s.MaxW, false, true)
+	sc.length("max-height", &s.MaxH, false, true)
+	sc.length("top", &s.Top, true, false)
+	sc.length("right", &s.Right, true, false)
+	sc.length("bottom", &s.Bottom, true, false)
+	sc.length("left", &s.Left, true, false)
+	if v, ok := sc.val("box-sizing"); ok {
+		s.BorderBox = v == "border-box"
+	}
+}
+
+// table computes the table properties.
+func (sc *styleComputer) table() {
+	s := sc.s
+	if v, ok := sc.val("border-collapse"); ok {
+		s.Collapse = v == "collapse"
+	}
+	if v, ok := sc.val("border-spacing"); ok {
+		sc.borderSpacing(v)
+	}
+}
+
+// borderSpacing applies a border-spacing value.
+func (sc *styleComputer) borderSpacing(v string) {
+	s := sc.s
+	parts := valueFields(v)
+	if len(parts) > 0 {
+		if l, ok := parseLength(parts[0], sc.lc); ok {
+			s.Spacing = [2]float64{l.V, l.V}
+		}
+	}
+	if len(parts) > 1 {
+		if l, ok := parseLength(parts[1], sc.lc); ok {
+			s.Spacing[1] = l.V
+		}
+	}
+}
+
+// paging computes the page break properties.
+func (sc *styleComputer) paging() {
+	s := sc.s
+	if v, ok := sc.val("page-break-before"); ok {
+		s.BreakBefore = v == "always" || v == kwLeft || v == kwRight
+	}
+	if v, ok := sc.val("page-break-after"); ok {
+		s.BreakAfter = v == "always" || v == kwLeft || v == kwRight
+	}
+	if v, ok := sc.val("page-break-inside"); ok {
+		s.AvoidInside = v == "avoid"
+	}
+}
+
+// misc computes overflow, content, z-index and text-overflow.
+func (sc *styleComputer) misc() {
+	s := sc.s
+	for _, name := range []string{"overflow-x", "overflow-y"} {
+		if v, ok := sc.val(name); ok && v != "visible" {
+			s.Clip = true
+		}
+	}
+	if v, ok := sc.val("content"); ok {
+		s.Content = v
+	}
+	if v, ok := sc.val("z-index"); ok && v != kwAuto {
+		if z, err := strconv.Atoi(v); err == nil {
+			s.Z, s.ZSet = z, true
+		}
+	}
+	if v, ok := sc.val("text-overflow"); ok {
+		s.Ellipsis = v == "ellipsis"
+	}
+}
+
+// blockify makes out-of-flow boxes block-level.
+func blockify(s *Style) {
+	if s.Position == posFixed {
+		s.Position = posAbsolute
+		s.Fixed = true
+	}
+	if s.Position == posAbsolute {
+		s.Float = floatNone
+	}
+	if s.Float == floatNone && s.Position != posAbsolute {
+		return
+	}
+	switch s.Display {
+	case displayInlineFlex:
+		s.Display = displayFlex
+	case displayInline, displayInlineBlock, displayTableCell, displayTableRow, displayTableRowGroup,
+		displayTableHeaderGroup, displayTableFooterGroup, displayTableCaption:
+		s.Display = displayBlock
+	case displayInlineTable:
+		s.Display = displayTable
+	case displayBlock, displayListItem, displayFlex, displayTable, displayNone:
+	}
+}
+
+// cssURL extracts the address from url("...").
+func cssURL(v string) string {
+	i := strings.Index(v, "url(")
+	if i < 0 {
+		return ""
+	}
+	v = v[i+4:]
+	j := strings.IndexByte(v, ')')
+	if v != "" && (v[0] == '"' || v[0] == '\'') {
+		j = strings.IndexByte(v[1:], v[0])
+		if j < 0 {
+			return ""
+		}
+		return v[1 : j+1]
+	}
+	if j < 0 {
+		return ""
+	}
+	return strings.TrimSpace(v[:j])
+}
+
+// legacyBox lists the display values of the 2009 flexible box syntax.
+var legacyBox = ascii.Words("-webkit-box -webkit-inline-box -moz-box -moz-inline-box box")
+
+// flexStyle reads the flexbox properties, accepting the standard names as
+// well as the 2009 (-webkit-box-*) and 2012 (-ms-flex-*) spellings.
+//
+// A legacy container (Style.Legacy) and the items of one read only the
+// 2009 properties, as wkhtmltopdf does: justify-content, flex and friends
+// are ignored there, and an item's -webkit-box-flex sets both how much it
+// grows and how much it shrinks (see flexRowLayout).
+func (sc *styleComputer) flexStyle(legacy, legacyItem bool) {
+	r := flexReader{sc: sc}
+	r.box2009(legacy)
+	// the rest are container properties of the newer syntaxes
+	r.only2009 = legacy
+	r.flexFlow()
+	if v, ok := r.first("justify-content", "-ms-flex-pack", "-webkit-box-pack", "-moz-box-pack", "box-pack"); ok {
+		setKeyword(flexAlignKeywords, v, &sc.s.Justify)
+	}
+	if v, ok := r.first("align-items", "-ms-flex-align", "-webkit-box-align", "-moz-box-align", "box-align"); ok {
+		setKeyword(flexAlignKeywords, v, &sc.s.AlignItems)
+	}
+	r.gaps()
+	// item properties of the newer syntaxes
+	r.only2009 = legacyItem
+	r.item()
+}
+
+// flexReader reads flexbox properties, all of them or only the 2009 ones.
+type flexReader struct {
+	sc       *styleComputer
+	only2009 bool
+}
+
+// val is styleComputer.val, limited to the 2009 properties if only2009.
+func (r *flexReader) val(name string) (string, bool) {
+	if r.only2009 && !strings.HasPrefix(name, "-webkit-box-") && !strings.HasPrefix(name, "-moz-box-") &&
+		!strings.HasPrefix(name, "box-") {
+		return "", false
+	}
+	return r.sc.val(name)
+}
+
+// first returns the value of the first of names that is set.
+func (r *flexReader) first(names ...string) (string, bool) {
+	for _, n := range names {
+		if v, ok := r.val(n); ok {
+			return v, true
+		}
+	}
+	return "", false
+}
+
+// num reads a non-negative number from the first of names that is set.
+func (r *flexReader) num(dst *float64, names ...string) {
+	if v, ok := r.first(names...); ok {
+		if f, ok := numberValue(v); ok && f >= 0 {
+			*dst = f
+		}
+	}
+}
+
+// gap reads a pixel gap from the first of names that is set into gap i.
+func (r *flexReader) gap(i int, names ...string) {
+	if v, ok := r.first(names...); ok {
+		if l, ok := parseLength(v, r.sc.lc); ok && l.U == UPx {
+			r.sc.s.Gap[i] = l.V
+		}
+	}
+}
+
+// box2009 reads the 2009 syntax.
+func (r *flexReader) box2009(legacy bool) {
+	s := r.sc.s
+	if v, ok := r.first("-webkit-box-orient", "-moz-box-orient", "box-orient"); ok && (v == "vertical" || v == "block-axis") {
+		s.FlexDir = flexColumn
+	}
+	if v, ok := r.first("-webkit-box-direction", "-moz-box-direction", "box-direction"); ok && v == "reverse" {
+		s.FlexDir = reversed(s.FlexDir)
+	}
+	if v, ok := r.first("-webkit-box-lines", "box-lines"); ok && !legacy {
+		s.FlexWrap = v == "multiple" // WebKit never implemented multiple lines
+	}
+	r.num(&s.Grow, "-webkit-box-flex", "-moz-box-flex", "box-flex")
+	if v, ok := r.first("-webkit-box-ordinal-group", "-moz-box-ordinal-group", "box-ordinal-group"); ok {
+		s.Order, _ = strconv.Atoi(v)
+	}
+}
+
+// flexFlow reads flex-flow, flex-direction and flex-wrap.
+func (r *flexReader) flexFlow() {
+	s := r.sc.s
+	for _, name := range []string{"-ms-flex-flow", "flex-flow", "-ms-flex-direction", "flex-direction", "-ms-flex-wrap", "flex-wrap"} {
+		v, ok := r.val(name)
+		if !ok {
+			continue
+		}
+		for part := range ascii.Fields(v) {
+			if d, ok := flexDirectionKeywords[part]; ok {
+				s.FlexDir = d
+			}
+			switch part {
+			case "wrap", "wrap-reverse":
+				s.FlexWrap = true
+			case kwNowrap:
+				s.FlexWrap = false
+			}
+		}
+	}
+}
+
+// gaps reads the gap shorthand and longhands.
+func (r *flexReader) gaps() {
+	s := r.sc.s
+	if v, ok := r.first("gap", "grid-gap"); ok {
+		parts := valueFields(v)
+		for i := 0; i < 2 && len(parts) > 0; i++ {
+			if l, ok := parseLength(parts[min(i, len(parts)-1)], r.sc.lc); ok && l.U == UPx {
+				s.Gap[i] = l.V
+			}
+		}
+	}
+	r.gap(0, "row-gap", "grid-row-gap")
+	r.gap(1, "column-gap", "grid-column-gap")
+}
+
+// item reads the flex item properties.
+func (r *flexReader) item() {
+	s := r.sc.s
+	if v, ok := r.first("align-self", "-ms-flex-item-align"); ok {
+		if v == kwAuto {
+			s.AlignSelf = flexAuto
+		} else {
+			setKeyword(flexAlignKeywords, v, &s.AlignSelf)
+		}
+	}
+	// flex shorthand, then longhands
+	if v, ok := r.first("flex", "-ms-flex"); ok {
+		r.flex(v)
+	}
+	r.num(&s.Grow, "flex-grow", "-ms-flex-positive")
+	r.num(&s.Shrink, "flex-shrink", "-ms-flex-negative")
+	if v, ok := r.first("flex-basis", "-ms-flex-preferred-size"); ok {
+		if v == kwAuto || v == "content" {
+			s.Basis = autoLen
+		} else if l, ok := parseLength(v, r.sc.lc); ok {
+			s.Basis = l
+		}
+	}
+	if v, ok := r.first("order", "-ms-flex-order"); ok {
+		s.Order, _ = strconv.Atoi(v)
+	}
+}
+
+// flex applies a flex shorthand value.
+func (r *flexReader) flex(v string) {
+	s := r.sc.s
+	switch v {
+	case kwNone:
+		s.Grow, s.Shrink, s.Basis = 0, 0, autoLen
+	case kwAuto:
+		s.Grow, s.Shrink, s.Basis = 1, 1, autoLen
+	default:
+		s.Grow, s.Shrink, s.Basis = 1, 1, Length{}
+		r.flexParts(v)
+	}
+}
+
+// flexParts applies the numbers and basis of a flex shorthand value.
+func (r *flexReader) flexParts(v string) {
+	s := r.sc.s
+	nums := 0
+	for _, part := range valueFields(v) {
+		if f, ok := flexNumber(part); ok && nums < 2 {
+			if nums == 0 {
+				s.Grow = f
+			} else {
+				s.Shrink = f
+			}
+			nums++
+		} else if part == kwAuto {
+			s.Basis = autoLen
+		} else if l, ok := parseLength(part, r.sc.lc); ok {
+			s.Basis = l
+		}
+	}
+}
+
+// valueFields splits a value on whitespace outside parentheses, so that
+// math functions stay whole.
+func valueFields(v string) []string {
+	if strings.IndexByte(v, '(') < 0 {
+		return slices.Collect(ascii.Fields(v))
+	}
+	var out []string
+	depth, start := 0, -1
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		if depth == 0 && ascii.IsSpace(c) {
+			if start >= 0 {
+				out = append(out, v[start:i])
+				start = -1
+			}
+			continue
+		}
+		depth = nestDepth(depth, c)
+		if start < 0 {
+			start = i
+		}
+	}
+	if start >= 0 {
+		out = append(out, v[start:])
+	}
+	return out
+}
+
+// nestDepth returns the parenthesis depth after c.
+func nestDepth(depth int, c byte) int {
+	switch {
+	case c == '(':
+		return depth + 1
+	case c == ')' && depth > 0:
+		return depth - 1
+	}
+	return depth
+}
+
+// flexNumber parses a unitless number in the flex shorthand.
+func flexNumber(part string) (float64, bool) {
+	if f, unit, ok := css.SplitDimension(part); ok {
+		return f, unit == ""
+	}
+	return mathNumber(part)
+}
+
+// resolveMathTokens rewrites the math functions in a space-separated list
+// of lengths (background-position, background-size), which is only parsed
+// when painting, so that relative units in them resolve against this
+// element: calc(1em + 10%) becomes calc(16px + 10%). Values without
+// functions are returned unchanged.
+func resolveMathTokens(v string, lc lenCtx) string {
+	if strings.IndexByte(v, '(') < 0 {
+		return v
+	}
+	f := valueFields(v)
+	for i, t := range f {
+		if !isMathFunc(t) {
+			continue
+		}
+		l, ok := mathLength(t, lc)
+		switch {
+		case !ok:
+		case l.U == UPx:
+			f[i] = strconv.FormatFloat(l.V, 'f', -1, 64) + "px"
+		case l.U == UPct:
+			f[i] = strconv.FormatFloat(l.V, 'f', -1, 64) + "%"
+		case l.U == UCalc:
+			f[i] = "calc(" + strconv.FormatFloat(l.V, 'f', -1, 64) + "px + " +
+				strconv.FormatFloat(float64(l.P), 'f', -1, 32) + "%)"
+		}
+	}
+	return strings.Join(f, " ")
 }
