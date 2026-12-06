@@ -137,9 +137,14 @@ func (d *Document) stopSegments(stops []GradientStop) []stopSegment {
 // patternFor returns the shading pattern that places s with matrix m, which
 // maps shading space to the current (top-left, y-down) user space.
 func (p *Page) patternFor(s *Shading, m Matrix) *pattern {
-	// A pattern's matrix is relative to the page's default space, not to the
-	// CTM in force when it is used, so fold in the CTM and the y flip.
+	// A pattern's matrix is relative to the default space of the page or, in
+	// a group, of the group's form (the CTM at its BeginGroup), not to the
+	// CTM in force when it is used (ISO 32000-1 §8.7.3.1).
 	full := m.Mul(p.gs.ctm).Mul(Matrix{1, 0, 0, -1, 0, p.height})
+	if n := len(p.groups); n > 0 {
+		inv, _ := p.groups[n-1].gs.ctm.Invert() // a singular group is not drawn
+		full = m.Mul(p.gs.ctm).Mul(inv)
+	}
 	d := p.doc
 	key := patternKey{s, nums6(full[:]...)}
 	pt := d.patterns.get(key)

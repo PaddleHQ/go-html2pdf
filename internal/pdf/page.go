@@ -28,6 +28,18 @@ func (m Matrix) Apply(x, y float64) (ax, ay float64) {
 	return m[0]*x + m[2]*y + m[4], m[1]*x + m[3]*y + m[5]
 }
 
+// Invert returns the inverse of m; ok is false when m is singular.
+func (m Matrix) Invert() (inv Matrix, ok bool) {
+	det := m[0]*m[3] - m[1]*m[2]
+	if det == 0 || math.IsNaN(det) || math.IsInf(det, 0) {
+		return Identity, false
+	}
+	return Matrix{
+		m[3] / det, -m[1] / det, -m[2] / det, m[0] / det,
+		(m[2]*m[5] - m[3]*m[4]) / det, (m[1]*m[4] - m[0]*m[5]) / det,
+	}, true
+}
+
 type rgb struct{ r, g, b float64 }
 
 // gstate mirrors the part of the PDF graphics state the page tracks, so that
@@ -62,6 +74,7 @@ type Page struct {
 	stack []gstate
 
 	used         map[*resource]bool
+	groups       []*groupFrame // transparency groups being recorded, innermost last
 	links        []link
 	transparency bool
 
@@ -442,12 +455,16 @@ func (p *Page) writeAnnots(w *pdfWriter) []string {
 }
 
 // resources returns the contents of the page's resource dictionary.
-func (p *Page) resources() string {
+func (p *Page) resources() string { return p.doc.resourceDict(p.used) }
+
+// resourceDict returns the contents of a resource dictionary that lists the
+// resources in used.
+func (d *Document) resourceDict(used map[*resource]bool) string {
 	var res strings.Builder
 	res.WriteString("/ProcSet [/PDF /Text /ImageB /ImageC]")
 	var byKind [len(resKinds)][]*resource
-	for _, r := range p.doc.resources {
-		if p.used[r] {
+	for _, r := range d.resources {
+		if used[r] {
 			byKind[r.kind] = append(byKind[r.kind], r)
 		}
 	}

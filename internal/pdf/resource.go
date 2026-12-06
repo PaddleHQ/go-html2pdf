@@ -61,4 +61,7 @@ func (p *Page) use(r *resource) {
 		p.used = map[*resource]bool{}
 	}
 	p.used[r] = true
+	for _, g := range p.groups {
+		g.used[r] = true
+	}
 }
