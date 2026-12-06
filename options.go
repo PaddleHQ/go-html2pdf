@@ -7,6 +7,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"time"
 
 	"golang.org/x/text/encoding/htmlindex"
 )
@@ -63,6 +64,11 @@ type globalOptions struct {
 	PageSize         string
 	PageWidth        string
 	NoPDFCompression bool
+	Title            string
+	DateFormat       string
+	TimeFormat       string
+	Location         *time.Location
+	Now              time.Time
 
 	Logger *slog.Logger
 
@@ -83,6 +89,7 @@ type pageOptions struct {
 	BypassProxyFor          []string
 	CustomHeaders           []nameValue
 	CustomHeaderPropagation bool
+	DefaultHeader           bool
 	Encoding                string
 	DisableExternalLinks    bool
 	EnableForms             bool
@@ -94,6 +101,7 @@ type pageOptions struct {
 	EnableLocalFileAccess   bool
 	MinimumFontSize         int
 	HTTPPassword            string
+	PageOffset              int
 	Post                    []nameValue
 	PostFiles               []nameValue
 	PrintMediaType          bool
@@ -108,7 +116,26 @@ type pageOptions struct {
 	Zoom                    float64
 	LayoutMediaQueries      bool // no wkhtmltopdf equivalent
 
+	Header  headerFooter
+	Footer  headerFooter
+	Replace []nameValue
+
 	Err error // the invalid options given, joined
+}
+
+type headerFooter struct {
+	Left     string
+	Center   string
+	Right    string
+	FontName string
+	FontSize float64
+	HTML     string
+	Line     bool
+	Spacing  float64
+}
+
+func (h *headerFooter) active() bool {
+	return h.Left != "" || h.Center != "" || h.Right != "" || h.HTML != "" || h.Line
 }
 
 func (g *globalOptions) fail(name string, err error) {
@@ -126,6 +153,14 @@ func (p *pageOptions) fail(name string, err error) {
 // checkNotNegative checks a number whose zero value is the default.
 func checkNotNegative(v float64) error {
 	if v < 0 || math.IsNaN(v) || math.IsInf(v, 0) {
+		return fmt.Errorf("%w: %v", errOutOfRange, v)
+	}
+	return nil
+}
+
+// checkFinite checks a number that may be negative.
+func checkFinite(v float64) error {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
 		return fmt.Errorf("%w: %v", errOutOfRange, v)
 	}
 	return nil
@@ -283,6 +318,38 @@ func PageHeight(s string) GlobalOption {
 // NoPDFCompression (--no-pdf-compression) does not compress PDF objects.
 func NoPDFCompression(v bool) GlobalOption { return func(g *globalOptions) { g.NoPDFCompression = v } }
 
+// Title (--title) sets the document title (default: the title of the first
+// document).
+func Title(t string) GlobalOption { return func(g *globalOptions) { g.Title = t } }
+
+// DateFormat sets the Go time layout (for example "02/01/2006") of the
+// [date] header and footer variable. The default, "1/2/06", is used when
+// layout is empty. It is a global option because [date], [time], [isodate]
+// and the PDF creation date all come from one clock reading per conversion.
+func DateFormat(layout string) GlobalOption {
+	return func(g *globalOptions) { g.DateFormat = layout }
+}
+
+// TimeFormat sets the Go time layout (for example "15:04") of the [time]
+// header and footer variable. The default, "3:04 PM", is used when layout is
+// empty.
+func TimeFormat(layout string) GlobalOption {
+	return func(g *globalOptions) { g.TimeFormat = layout }
+}
+
+// Location renders the [date], [time] and [isodate] variables, and the PDF
+// creation date, in the time zone loc. A nil loc (the default) keeps the
+// zone of the clock, which is the process's local zone unless Now says
+// otherwise.
+func Location(loc *time.Location) GlobalOption {
+	return func(g *globalOptions) { g.Location = loc }
+}
+
+// Now fixes the clock of the conversion to t instead of the current time.
+// Together with the rest of the input being unchanged it makes the output
+// byte-for-byte reproducible. The zero time restores the real clock.
+func Now(t time.Time) GlobalOption { return func(g *globalOptions) { g.Now = t } }
+
 // ---------------------------------------------------------------------------
 // Page options
 
@@ -319,6 +386,10 @@ func CustomHeader(name, value string) PageOption {
 func CustomHeaderPropagation(v bool) PageOption {
 	return func(p *pageOptions) { p.CustomHeaderPropagation = v }
 }
+
+// DefaultHeader (--default-header) adds a header with the page URL on the
+// left and [page]/[toPage] on the right, with a header line.
+func DefaultHeader(v bool) PageOption { return func(p *pageOptions) { p.DefaultHeader = v } }
 
 // Encoding (--encoding) sets the default text encoding of the input.
 // The label is a WHATWG encoding label such as utf-8, latin1 or shift_jis.
@@ -409,6 +480,9 @@ func MinimumFontSize(n int) PageOption {
 	return func(p *pageOptions) { p.MinimumFontSize = n; p.fail("MinimumFontSize", err) }
 }
 
+// PageOffset (--page-offset) sets the starting page number offset (default 0).
+func PageOffset(n int) PageOption { return func(p *pageOptions) { p.PageOffset = n } }
+
 // HTTPUsername (--username) sets the username of HTTP basic authentication.
 // The credentials are never sent unasked: they answer a 401 Basic challenge
 // from the host and port of the object's own page (the first document it
@@ -477,6 +551,75 @@ func ViewportSize(size string) PageOption { return func(p *pageOptions) { p.View
 func Zoom(f float64) PageOption {
 	err := checkNotNegative(f)
 	return func(p *pageOptions) { p.Zoom = f; p.fail("Zoom", err) }
+}
+
+// Replace (--replace) replaces [name] with value in headers and footers.
+func Replace(name, value string) PageOption {
+	return func(p *pageOptions) { p.Replace = append(p.Replace, nameValue{name, value}) }
+}
+
+// HeaderLeft (--header-left) sets the left header text.
+func HeaderLeft(s string) PageOption { return func(p *pageOptions) { p.Header.Left = s } }
+
+// HeaderCenter (--header-center) sets the centered header text.
+func HeaderCenter(s string) PageOption { return func(p *pageOptions) { p.Header.Center = s } }
+
+// HeaderRight (--header-right) sets the right header text.
+func HeaderRight(s string) PageOption { return func(p *pageOptions) { p.Header.Right = s } }
+
+// HeaderFontName (--header-font-name) sets the header font (default Arial).
+func HeaderFontName(name string) PageOption { return func(p *pageOptions) { p.Header.FontName = name } }
+
+// HeaderFontSize (--header-font-size) sets the header font size in points
+// (default 12). Zero restores the default.
+func HeaderFontSize(pt float64) PageOption {
+	err := checkNotNegative(pt)
+	return func(p *pageOptions) { p.Header.FontSize = pt; p.fail("HeaderFontSize", err) }
+}
+
+// HeaderHTML (--header-html) uses an HTML document (URL or file) as header.
+func HeaderHTML(url string) PageOption { return func(p *pageOptions) { p.Header.HTML = url } }
+
+// HeaderLine (--header-line) draws a line between the header and the content.
+func HeaderLine(v bool) PageOption { return func(p *pageOptions) { p.Header.Line = v } }
+
+// HeaderSpacing (--header-spacing) sets the space between header and content
+// in mm (default 0).
+func HeaderSpacing(mm float64) PageOption {
+	err := checkFinite(mm)
+	return func(p *pageOptions) { p.Header.Spacing = mm; p.fail("HeaderSpacing", err) }
+}
+
+// FooterLeft (--footer-left) sets the left footer text.
+func FooterLeft(s string) PageOption { return func(p *pageOptions) { p.Footer.Left = s } }
+
+// FooterCenter (--footer-center) sets the centered footer text.
+func FooterCenter(s string) PageOption { return func(p *pageOptions) { p.Footer.Center = s } }
+
+// FooterRight (--footer-right) sets the right footer text.
+func FooterRight(s string) PageOption { return func(p *pageOptions) { p.Footer.Right = s } }
+
+// FooterFontName (--footer-font-name) sets the footer font (default Arial).
+func FooterFontName(name string) PageOption { return func(p *pageOptions) { p.Footer.FontName = name } }
+
+// FooterFontSize (--footer-font-size) sets the footer font size in points
+// (default 12). Zero restores the default.
+func FooterFontSize(pt float64) PageOption {
+	err := checkNotNegative(pt)
+	return func(p *pageOptions) { p.Footer.FontSize = pt; p.fail("FooterFontSize", err) }
+}
+
+// FooterHTML (--footer-html) uses an HTML document (URL or file) as footer.
+func FooterHTML(url string) PageOption { return func(p *pageOptions) { p.Footer.HTML = url } }
+
+// FooterLine (--footer-line) draws a line between the footer and the content.
+func FooterLine(v bool) PageOption { return func(p *pageOptions) { p.Footer.Line = v } }
+
+// FooterSpacing (--footer-spacing) sets the space between footer and content
+// in mm (default 0).
+func FooterSpacing(mm float64) PageOption {
+	err := checkFinite(mm)
+	return func(p *pageOptions) { p.Footer.Spacing = mm; p.fail("FooterSpacing", err) }
 }
 
 // LayoutMediaQueries evaluates width, height, aspect-ratio and orientation

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // The error values below wrap unexported sentinels; their text is what
@@ -94,19 +95,23 @@ func TestInvalidOptionsAreReportedEagerly(t *testing.T) {
 func TestInvalidPageOptions(t *testing.T) {
 	d := New(Proxy("socks5://proxy:1080"), CustomHeader("X-Token", "a b"))
 	d.AddPage("a.html", Proxy("none"), Proxy("proxy.example:3128"), LoadErrorHandling(LoadSkip), LoadMediaErrorHandling(LoadAbort),
-		Encoding("Latin1"), Zoom(1.5), MinimumFontSize(8))
+		Encoding("Latin1"), Zoom(1.5), MinimumFontSize(8), HeaderFontSize(9), FooterSpacing(-2))
 	assert.NoError(t, d.Err())
 
 	d = New(Proxy("ftp://proxy"))
 	d.AddPage("a.html")
 	d.AddPage("b.html", CustomHeader("Bad Name", "v"), CustomHeader("X", "a\r\nInjected: 1"), Proxy("http://"),
-		LoadErrorHandling(LoadSkip+1), Encoding("klingon"), Zoom(math.NaN()), MinimumFontSize(-1))
+		LoadErrorHandling(LoadSkip+1), Encoding("klingon"), Zoom(math.NaN()), MinimumFontSize(-1),
+		HeaderFontSize(-1), FooterFontSize(math.Inf(1)), HeaderSpacing(math.NaN()), FooterSpacing(math.Inf(-1)))
 	err := d.Err()
 	for _, want := range []error{
 		ErrInvalidOption, errProxyScheme, errHeaderName, errHeaderValue, errProxyHost, errUnknownErrorHandler,
 		errUnknownEncoding, errOutOfRange,
 	} {
 		assert.ErrorIs(t, err, want)
+	}
+	for _, name := range []string{"HeaderFontSize", "FooterFontSize", "HeaderSpacing", "FooterSpacing"} {
+		assert.ErrorContains(t, err, name)
 	}
 	assert.Equal(t, 1, strings.Count(err.Error(), "ftp"), "the default's error is reported once")
 }
@@ -125,4 +130,14 @@ func TestNegativeMargin(t *testing.T) {
 		assert.ErrorIs(t, err, errInvalidLength)
 	}
 	assert.NoError(t, New(MarginTop("0"), MarginBottom("0mm")).Err())
+}
+
+// Margins grown by the document's headers are not an invalid option.
+func TestHeadersLeaveNoRoom(t *testing.T) {
+	d := New()
+	d.AddHTML("<p>x</p>", HeaderCenter("x"), HeaderSpacing(300))
+	require.NoError(t, d.Err())
+	_, err := d.Bytes()
+	require.ErrorIs(t, err, errHeadersNoRoom)
+	assert.NotErrorIs(t, err, ErrInvalidOption)
 }
