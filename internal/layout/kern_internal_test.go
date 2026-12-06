@@ -3,6 +3,7 @@ package layout
 import (
 	"path/filepath"
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/css"
@@ -193,4 +194,12 @@ func TestKerningApplied(t *testing.T) {
 	require.Len(t, items, 2, "want two lines")
 	assert.NotEqual(t, items[0].Base, items[1].Base, "want two lines")
 	assert.InDelta(t, 24, items[1].W, 0.01, "second line width")
+}
+
+// Right-to-left runs are drawn reversed and are not kerned.
+func TestKerningSkipsRTL(t *testing.T) {
+	r := runKern(t, `<p style="text-rendering:optimizeLegibility">ABAB אבאב</p>`, 500)
+	for _, it := range texts(r) {
+		assert.Equal(t, !strings.ContainsRune(it.Text, 'א'), it.Kern, "item %q Kern", it.Text)
+	}
 }
