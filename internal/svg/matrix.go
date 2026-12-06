@@ -18,6 +18,13 @@ func finite(m pdf.Matrix) bool {
 	return true
 }
 
+// singular reports whether m has no inverse, so that it collapses what it
+// transforms.
+func singular(m pdf.Matrix) bool {
+	_, ok := m.Invert()
+	return !ok
+}
+
 // similarity reports whether m scales uniformly (possibly with rotation or
 // reflection), and by how much. Strokes keep their shape under such a
 // transform, so they can be drawn with a scaled line width.

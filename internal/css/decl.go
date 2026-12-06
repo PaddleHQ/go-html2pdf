@@ -405,11 +405,11 @@ func setOnce(dst *string, seen *bool, t string) bool {
 }
 
 func isBorderWidth(t string) bool {
-	return t == "thin" || t == "medium" || t == "thick" || isLength(t)
+	return t == "thin" || t == kwMedium || t == "thick" || isLength(t)
 }
 
 func borderParts(v string) (w, s, c string, ok bool) {
-	w, s, c = "medium", kwNone, "currentcolor"
+	w, s, c = kwMedium, kwNone, "currentcolor"
 	var hw, hs, hc bool
 	f := fields(v)
 	if len(f) == 0 || len(f) > 3 {

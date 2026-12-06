@@ -10,6 +10,7 @@ const (
 	kwCenter = "center"
 	kwDisc   = "disc"
 	kwLeft   = "left"
+	kwMedium = "medium"
 	kwMiddle = "middle"
 	kwNone   = "none"
 	kwNormal = "normal"

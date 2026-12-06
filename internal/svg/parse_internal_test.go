@@ -4,6 +4,7 @@ import (
 	"math"
 	"testing"
 
+	"github.com/PaddleHQ/go-html2pdf/internal/css"
 	"github.com/PaddleHQ/go-html2pdf/internal/pdf"
 
 	"github.com/stretchr/testify/assert"
@@ -88,6 +89,24 @@ func TestParseLength(t *testing.T) {
 			got := l.resolve(200, base)
 			assert.True(t, near(got, tc.want), "parseLength(%q) = %v, want %v", tc.in, got, tc.want)
 		}
+	}
+}
+
+func TestParsePaint(t *testing.T) {
+	for _, tc := range []struct {
+		in   string
+		want paintSpec
+		ok   bool
+	}{
+		{"none", paintSpec{}, true},
+		{"currentColor", paintSpec{kind: paintCurrent}, true},
+		{"#00f", paintSpec{kind: paintColor, c: css.Color{B: 1, A: 1}}, true},
+		{"context-fill", paintSpec{}, false},
+		{"", paintSpec{}, false},
+	} {
+		got, ok := parsePaint(tc.in)
+		assert.Equal(t, tc.ok, ok, "parsePaint(%q) ok", tc.in)
+		assert.Equal(t, tc.want, got, "parsePaint(%q)", tc.in)
 	}
 }
 
