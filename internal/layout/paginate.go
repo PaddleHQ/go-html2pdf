@@ -38,6 +38,14 @@ func (c *ctx) straddles(y, h float64) bool {
 	return math.Floor((y+eps)/ph) != math.Floor((y+h-eps)/ph)
 }
 
+// fit returns y, moved to the top of the next page if the box would straddle.
+func (c *ctx) fit(y, h float64) float64 {
+	if c.straddles(y, h) {
+		return c.nextPage(y)
+	}
+	return y
+}
+
 // truncateMargin returns where a block whose margin starts at y and ends at
 // top is placed: a margin that starts at a page top or crosses into the
 // next page is truncated there, as WebKit does (RenderBlock::collapseMargins).
