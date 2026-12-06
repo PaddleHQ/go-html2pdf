@@ -342,6 +342,8 @@ type run struct {
 	missingScripts map[string]bool              // scripts already warned about by missingGlyph
 	fontFaces      map[string]bool              // @font-face rules declared, see addFontFace
 	objFonts       map[*loader]*font.Collection // the fonts of objects that declare @font-face rules, by loader
+	copy           int                          // the copy being painted
+	tagElems       map[tagKey][]*pdf.StructElem
 }
 
 const missingGlyphMsg = "no installed font has a glyph for a character, so text in its script cannot be drawn"
@@ -1132,6 +1134,7 @@ func (r *run) layoutConfig(st *objState, base string, vw, pageH float64) layout.
 		NoImages:     o.NoImages,
 		NoBackground: o.NoBackground,
 		Forms:        o.EnableForms,
+		Tagged:       r.g.tagged,
 		Check: func(boxes int) error {
 			if err := r.stop(); err != nil {
 				return err
@@ -1305,6 +1308,9 @@ func (r *run) paint() error {
 	if err := r.setSecurity(); err != nil {
 		return err
 	}
+	if err := r.startTagging(); err != nil {
+		return err
+	}
 
 	if err := r.paintPages(max(g.Copies, 1)); err != nil {
 		return err
@@ -1370,6 +1376,7 @@ func (r *run) drawJob(j pageJob, c int) error {
 		r.g.PanicHook("paint")
 	}
 	pg := r.pdf.AddPage(r.pw, r.ph)
+	r.copy = c
 	r.paintPage(pg, j.st, j.local, c == 0)
 	return nil
 }
@@ -1425,19 +1432,22 @@ func (r *run) paintPage(pg *pdf.Page, st *objState, local int, first bool) {
 	pg.Save()
 	pg.ClipRect(r.ml, r.mt, cw, ch)
 	if bg := st.res.Background; bg.A > 0 && !o.NoBackground {
+		pg.BeginArtifact(pdf.ArtifactPlain) // with TaggedPDF
 		pg.SetFillColor(bg.R, bg.G, bg.B)
 		pg.FillRect(r.ml, r.mt, cw, r.canvasHeight(st, local))
+		pg.EndMarked()
 	}
 	pg.Translate(r.ml, r.mt-yOff*st.scale)
 	pg.Scale(st.scale, st.scale)
 	painter := &layout.Painter{Page: pg, Vector: r.vector(st.ld, pg), Image: func(u string, w, h float64) *pdf.Image {
 		return r.pdfImage(st.ld, u, w*st.scale, h*st.scale)
-	}, Stop: func() bool { return r.stop() != nil }}
+	}, Stop: func() bool { return r.stop() != nil }, Struct: r.structFunc(st)}
 	painter.Draw(items)
 	pg.Restore()
 
 	a := annotPainter{r: r, pg: pg, st: st, local: local, yOff: yOff}
 	a.paint(items, first)
+	pg.SetAnnotTag(nil, "")
 	// back links from headings to their table of contents entry
 	if o.EnableTOCBackLinks && st.o.kind == kindPage {
 		r.paintBackLinks(pg, st, local)
@@ -1522,6 +1532,7 @@ func (a *annotPainter) link(it *layout.Item, clip [4]float64) {
 		return
 	}
 	r, st, pg, o := a.r, a.st, a.pg, &a.st.o.opts
+	pg.SetAnnotTag(r.annotElem(st, it.Tag, pdf.StructLink))
 	href := it.URL
 	if isSelfLink(href, st.url) {
 		href = href[len(st.url):]
@@ -1551,7 +1562,8 @@ func (a *annotPainter) field(it *layout.Item, clip [4]float64, i int) {
 	if !ok {
 		return
 	}
-	st, pg := a.st, a.pg
+	r, st, pg := a.r, a.st, a.pg
+	pg.SetAnnotTag(r.annotElem(st, it.Tag, pdf.StructForm))
 	name := it.Name
 	if name == "" {
 		name = fmt.Sprintf("field%d_%d", st.first+a.local, i)
