@@ -49,7 +49,7 @@ func TestQuirksClassAndIDCase(t *testing.T) {
 		c := NewCascade()
 		c.SetQuirks(quirks)
 		c.Add(Parse(author, Options{}), OriginAuthor)
-		return c.Compute(findID(t, dom.Parse(html), "t")).decls[prop]
+		return c.Compute(findID(t, dom.Parse(html), "t")).strs()[prop]
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -60,7 +60,7 @@ func TestQuirksClassAndIDCase(t *testing.T) {
 	c := NewCascade()
 	c.SetQuirks(true)
 	c.Add(Parse(author, Options{}), OriginAuthor)
-	assert.Equal(t, "1px", c.Compute(findID(t, dom.Parse(`<p id=MAIN>`), "MAIN")).decls["width"], "id")
+	assert.Equal(t, "1px", c.Compute(findID(t, dom.Parse(`<p id=MAIN>`), "MAIN")).strs()["width"], "id")
 
 	long := `<p id=t class="` + strings.Repeat("x ", manyClassBytes) + `TOTAL">`
 	assert.Equal(t, "red", run(t, long, "color", true), "long class list")

@@ -421,7 +421,7 @@ func (c *Cascade) Page(pseudos ...string) map[string]string {
 			}
 			r := [2]int{precedence(e.origin, d.Important), spec}
 			if old, ok := rank[d.Name]; !ok || cmp.Or(cmp.Compare(r[0], old[0]), cmp.Compare(r[1], old[1])) >= 0 {
-				out[d.Name], rank[d.Name] = d.Value, r
+				out[d.Name], rank[d.Name] = d.Value.s, r
 			}
 		}
 	}
@@ -448,7 +448,7 @@ func precedence(o Origin, important bool) int {
 type Computed struct {
 	// decls maps every longhand declared for the element to its cascaded
 	// value. Values are neither inherited nor resolved.
-	decls map[string]string
+	decls map[string]Value
 	// pending holds the var() declaration behind each longhand of decls
 	// whose value awaits substitution (see Resolve).
 	pending map[string]*VarDecl
@@ -461,17 +461,20 @@ type Computed struct {
 }
 
 // NewComputed returns a result that declares decls, with nothing pending.
-// It keeps decls, which the caller must not modify afterwards.
 func NewComputed(decls map[string]string) *Computed {
-	return &Computed{decls: decls}
+	out := &Computed{decls: make(map[string]Value, len(decls))}
+	for k, v := range decls {
+		out.decls[k] = ValueOf(v)
+	}
+	return out
 }
 
 // Get returns the cascaded value of prop as declared, without var()
 // substitution; ok is false if prop is not declared. A nil result declares
 // nothing.
-func (c *Computed) Get(prop string) (v string, ok bool) {
+func (c *Computed) Get(prop string) (v Value, ok bool) {
 	if c == nil {
-		return "", false
+		return Value{}, false
 	}
 	v, ok = c.decls[prop]
 	return v, ok
@@ -485,9 +488,9 @@ func (c *Computed) Has(prop string) bool {
 
 // All yields every declared property and its value as Get returns it, in
 // no particular order.
-func (c *Computed) All() iter.Seq2[string, string] {
+func (c *Computed) All() iter.Seq2[string, Value] {
 	if c == nil {
-		return func(func(string, string) bool) {}
+		return func(func(string, Value) bool) {}
 	}
 	return maps.All(c.decls)
 }
@@ -520,7 +523,7 @@ func (c *Cascade) Compute(n *dom.Node) *Computed {
 	if style != "" {
 		inline = ParseDeclarations(style, c.base)
 	}
-	out := &Computed{decls: make(map[string]string, declCount(ms)+len(hints)+len(inline))}
+	out := &Computed{decls: make(map[string]Value, declCount(ms)+len(hints)+len(inline))}
 	apply(out, ms, hints, inline, c.strictValues)
 	c.results.put(key, out)
 	return out
@@ -553,7 +556,7 @@ func (c *Cascade) ComputePseudo(n *dom.Node, pseudo string) *Computed {
 	if out, ok := c.results.get(key); ok {
 		return out
 	}
-	out := &Computed{decls: make(map[string]string, declCount(ms))}
+	out := &Computed{decls: make(map[string]Value, declCount(ms))}
 	apply(out, ms, nil, nil, c.strictValues)
 	if !out.Has("content") {
 		out = nil
@@ -576,8 +579,8 @@ func setDecls(out *Computed, ds []Declaration, important, strict bool) {
 		out.decls[d.Name] = d.Value
 		if d.Pending == nil {
 			delete(out.pending, d.Name)
-			if d.Name == "display" && !modernDisplay.Has(d.Value) {
-				out.LegacyDisplay = d.Value
+			if d.Name == "display" && !modernDisplay.Has(d.Value.s) {
+				out.LegacyDisplay = d.Value.s
 			}
 			continue
 		}

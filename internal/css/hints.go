@@ -100,7 +100,7 @@ func tableBorder(t *dom.Node) int {
 type hintList []Declaration
 
 func (h *hintList) add(name, value string) {
-	*h = append(*h, Declaration{Name: name, Value: value})
+	*h = append(*h, Declaration{Name: name, Value: Value{value}})
 }
 
 // box adds prefix+side+suffix: value for each of the four sides.

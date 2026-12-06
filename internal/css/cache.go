@@ -46,8 +46,8 @@ func resultKey(buf []byte, kind byte, ms []*entry, hints []Declaration, style st
 	for _, d := range hints {
 		buf = binary.AppendUvarint(buf, uint64(len(d.Name)))
 		buf = append(buf, d.Name...)
-		buf = binary.AppendUvarint(buf, uint64(len(d.Value)))
-		buf = append(buf, d.Value...)
+		buf = binary.AppendUvarint(buf, uint64(len(d.Value.s)))
+		buf = append(buf, d.Value.s...)
 		if d.Important {
 			buf = append(buf, 1)
 		} else {

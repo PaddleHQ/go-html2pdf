@@ -29,30 +29,30 @@ type VarDecl struct {
 	// Prop is the property as declared, possibly a shorthand.
 	Prop string
 	// Value is the declared value, unsubstituted.
-	Value string
+	Value Value
 }
 
 // pending appends pending declarations for name: v, one per longhand, all
 // sharing one VarDecl.
 func pending(dst []Declaration, name, v string, imp bool) []Declaration {
-	vd := &VarDecl{Prop: name, Value: v}
+	vd := &VarDecl{Prop: name, Value: Value{v}}
 	if longs, ok := shorthands[name]; ok {
 		for _, l := range longs {
-			dst = append(dst, Declaration{Name: l, Value: v, Important: imp, Pending: vd})
+			dst = append(dst, Declaration{Name: l, Value: Value{v}, Important: imp, Pending: vd})
 		}
 		return dst
 	}
-	return append(dst, Declaration{Name: name, Value: v, Important: imp, Pending: vd})
+	return append(dst, Declaration{Name: name, Value: Value{v}, Important: imp, Pending: vd})
 }
 
 // Resolve returns the value of longhand, one of the properties v sets,
 // with var() substituted through lookup. ok is false when v is invalid at
 // computed-value time: a referenced variable is missing without a
 // fallback, or the substituted value is not valid for the property.
-func (v *VarDecl) Resolve(longhand string, lookup func(name string) (string, bool)) (string, bool) {
-	sub, ok := Substitute(v.Value, lookup)
+func (v *VarDecl) Resolve(longhand string, lookup func(name string) (string, bool)) (Value, bool) {
+	sub, ok := Substitute(v.Value.s, lookup)
 	if !ok || sub == "" {
-		return "", false
+		return Value{}, false
 	}
 	var buf [12]Declaration
 	for _, d := range expand(buf[:0], v.Prop, sub, false) {
@@ -60,17 +60,17 @@ func (v *VarDecl) Resolve(longhand string, lookup func(name string) (string, boo
 			return d.Value, true
 		}
 	}
-	return "", false
+	return Value{}, false
 }
 
 // Resolve returns the cascaded value of longhand prop, with var()
 // substituted through lookup if the declaration is pending. ok is false
 // when prop is not declared, or when it is invalid at computed-value time
 // (see VarDecl.Resolve).
-func (c *Computed) Resolve(prop string, lookup func(name string) (string, bool)) (string, bool) {
+func (c *Computed) Resolve(prop string, lookup func(name string) (string, bool)) (Value, bool) {
 	v, ok := c.Get(prop)
 	if !ok {
-		return "", false
+		return Value{}, false
 	}
 	if vd := c.Pending(prop); vd != nil {
 		return vd.Resolve(prop, lookup)

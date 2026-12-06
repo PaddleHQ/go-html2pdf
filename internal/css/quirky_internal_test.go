@@ -15,7 +15,7 @@ func cascadeMode(t *testing.T, author, html string, quirks bool) map[string]stri
 	c := NewCascade()
 	c.SetQuirks(quirks)
 	c.Add(Parse(author, Options{}), OriginAuthor)
-	return c.Compute(findID(t, dom.Parse(html), "t")).decls
+	return c.Compute(findID(t, dom.Parse(html), "t")).strs()
 }
 
 // QtWebKit's parser accepts a unitless length only in quirks mode. In a
@@ -59,7 +59,7 @@ func TestUnitlessLengthsByMode(t *testing.T) {
 
 	c := NewCascade() // a cascade whose mode is never set accepts both
 	c.Add(Parse(`#t{width:10}`, Options{}), OriginAuthor)
-	assert.Equal(t, "10", c.Compute(findID(t, dom.Parse(`<p id=t>`), "t")).decls["width"], "mode unset")
+	assert.Equal(t, "10", c.Compute(findID(t, dom.Parse(`<p id=t>`), "t")).strs()["width"], "mode unset")
 }
 
 func TestUnitlessPageDeclarationsByMode(t *testing.T) {

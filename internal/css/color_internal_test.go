@@ -108,12 +108,12 @@ func TestInvalidColorDropped(t *testing.T) {
 		ds := ParseDeclarations(tt.in, "")
 		require.NotEmpty(t, ds, tt.in)
 		last := ds[len(ds)-1]
-		assert.Equal(t, tt.want, last.Name+":"+last.Value, tt.in)
+		assert.Equal(t, tt.want, last.Name+":"+last.Value.s, tt.in)
 	}
 	got := ParseDeclarations("border: 1px solid red; border: 2px solid notacolor", "")
 	for _, d := range got {
 		if d.Name == "border-top-width" {
-			assert.Equal(t, "1px", d.Value, "an invalid color drops the whole border shorthand")
+			assert.Equal(t, "1px", d.Value.s, "an invalid color drops the whole border shorthand")
 		}
 	}
 }

@@ -28,7 +28,7 @@ func TestQuirksUARules(t *testing.T) {
 			c.SetQuirks(true)
 			c.Add(DefaultUA(), OriginUA)
 			c.Add(QuirksUA(), OriginUA)
-			assert.Equal(t, tt.want, c.Compute(findID(t, dom.Parse(tt.html), "t")).decls[tt.prop])
+			assert.Equal(t, tt.want, c.Compute(findID(t, dom.Parse(tt.html), "t")).strs()[tt.prop])
 		})
 	}
 }

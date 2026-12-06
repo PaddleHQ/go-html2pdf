@@ -270,6 +270,13 @@ type styleComputer struct {
 	readBody bool
 }
 
+// resolve returns the cascaded value of a property with var() substituted;
+// ok is false if it is not declared or invalid at computed-value time.
+func (sc *styleComputer) resolve(name string) (string, bool) {
+	v, ok := sc.decl.Resolve(name, sc.env.lookup)
+	return v.String(), ok
+}
+
 // val returns the declared value of a property, or false if it is not
 // declared or takes the inherited or initial value.
 func (sc *styleComputer) val(name string) (string, bool) {
@@ -277,7 +284,7 @@ func (sc *styleComputer) val(name string) (string, bool) {
 		return "", false
 	}
 	// Invalid at computed-value time leaves ok false: the property is unset.
-	v, ok := sc.decl.Resolve(name, sc.env.lookup)
+	v, ok := sc.resolve(name)
 	if !ok || v == kwInherit || v == kwInitial || v == kwUnset || v == kwRevert {
 		return "", false
 	}
@@ -403,7 +410,7 @@ func (sc *styleComputer) wideKeywords() {
 		if !ok {
 			continue
 		}
-		switch v, _ := sc.decl.Resolve(name, sc.env.lookup); {
+		switch v, _ := sc.resolve(name); {
 		case v == kwInherit && !wp.inherited:
 			wp.copy(sc.s, sc.p)
 			sc.readParent = sc.readParent || !keyedWide[name]
@@ -830,7 +837,7 @@ func (sc *styleComputer) lineCount(name string, dst *int) {
 	if sc.decl == nil {
 		return
 	}
-	v, ok := sc.decl.Resolve(name, sc.env.lookup)
+	v, ok := sc.resolve(name)
 	switch {
 	case !ok:
 	case v == kwInitial || v == kwAuto:
