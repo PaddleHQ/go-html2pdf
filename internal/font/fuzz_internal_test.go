@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 // systemFontSeed returns a small real font from the machine, if one is found.
@@ -109,8 +111,31 @@ func FuzzAddData(f *testing.F) {
 			}
 			face.GlyphAdvance(0xFFFF)
 			// Only panics matter: a malformed font may fail to subset.
-			_, _ = face.Subset(used)
-			_, _ = face.Subset(map[uint16]bool{0xFFFF: true, 1: true, 2: true, 3: true, 4: true})
+			_, _ = face.Subset(gidList(used))
+			_, _ = face.Subset([]uint16{0xFFFF, 1, 2, 3, 4})
 		}
+	})
+}
+
+// FuzzCFF checks that a CFF table that parses also subsets into one that
+// parses.
+func FuzzCFF(f *testing.F) {
+	f.Add(testCFF(false))
+	f.Add(testCFF(true))
+	if c, err := parseCFF(testCFF(true)); err == nil {
+		f.Add(c.subset(subsetKeep(c, 1, 3)))
+	}
+	f.Fuzz(func(t *testing.T, b []byte) {
+		c, err := parseCFF(b)
+		if err != nil {
+			return
+		}
+		all := make([]int, len(c.charStrings))
+		for i := range all {
+			all[i] = i
+		}
+		sub := c.subset(all)
+		_, err = parseCFF(sub)
+		require.NoError(t, err, "subset of a valid font does not parse")
 	})
 }
