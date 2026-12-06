@@ -1,0 +1,21 @@
+<!-- golden: width=500 -->
+<style>
+body{margin:0;font:14px/20px Helvetica}
+h1{font-size:24px;margin:20px 0 10px}
+p{margin:12px 0}
+.a{margin-bottom:30px;height:10px;background:#c00}
+.b{margin-top:20px;height:10px;background:#00c}
+.pad{padding:8px 12px;border:2px solid #333;margin:10px auto;width:300px;background:#eee}
+.neg{margin-top:-5px;height:10px;background:#0a0}
+.empty{margin:25px 0}
+</style>
+<h1>Block flow</h1>
+<p>First paragraph collapses its top margin with the heading's bottom margin.</p>
+<div class="a"></div>
+<div class="b"></div>
+<div><div style="margin-top:15px;height:5px;background:#c00"></div></div>
+<div class="empty"></div>
+<div class="pad">Padded and bordered box, centred with auto margins.</div>
+<div class="neg"></div>
+<p style="max-width:240px;min-height:60px;background:#ffe">Constrained width and a minimum height on a paragraph.</p>
+<div style="overflow:hidden;height:30px;background:#def"><div style="margin-top:20px">BFC contains margin</div></div>
