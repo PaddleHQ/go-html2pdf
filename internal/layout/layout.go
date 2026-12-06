@@ -41,6 +41,9 @@ type Config struct {
 	// Tagged builds the logical structure for tagged PDF: Result.Tags and
 	// Item.Tag (see tags.go).
 	Tagged bool
+	// Prior is the Result.Prior of a paginated layout of the same document
+	// at another width, which this one follows.
+	Prior *Prior
 }
 
 // Result is a laid-out document.
@@ -54,6 +57,9 @@ type Result struct {
 	Err error
 	// Tags is the logical structure, in document order, with Config.Tagged.
 	Tags []Tag
+	// Prior is set by a paginated layout without Config.Prior, for
+	// Config.Prior.
+	Prior *Prior
 }
 
 type faceKey struct {
@@ -120,6 +126,10 @@ type ctx struct {
 	// screen holds, by table element, the offsets of the table's rows in
 	// the screen layout (see screenRows); rowsOut collects them there.
 	screen, rowsOut map[*dom.Node][]float64
+	// prior is Config.Prior; priorOut collects Result.Prior; openCells are
+	// the table cells being laid out, innermost last.
+	prior, priorOut *Prior
+	openCells       []cellPos
 	tags            []Tag  // see tags.go
 	cellTags        []*Box // table cells with a Tag; see fixCellSpans
 
@@ -151,6 +161,7 @@ func Layout(doc *dom.Node, cfg Config) *Result {
 		c.cfg.InlineSVG = onceSVG(cfg.InlineSVG)
 		c.cfg.ImageSize, screenCfg.ImageSize = shareImageSize(cfg.ImageSize)
 		screenCfg.InlineSVG = c.cfg.InlineSVG
+		c.prior, c.priorOut = cfg.Prior, newPriorFor(cfg.Prior)
 	}
 	res := &Result{}
 	root := c.buildRoot(doc)
@@ -174,6 +185,7 @@ func Layout(doc *dom.Node, cfg Config) *Result {
 	res.Items = c.paintOrder()
 	c.fixCellSpans()
 	res.Tags = c.tags
+	res.Prior = c.priorOut
 	return res
 }
 

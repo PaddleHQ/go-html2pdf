@@ -1213,11 +1213,14 @@ func (r *run) layoutObject(st *objState) error {
 		// smart shrinking: widen the viewport to the content and scale down
 		st.scale, st.vw = pageScale(o, cw, over)
 		st.pageH = pageHeight(ch, st.scale)
-		st.res = layout.Layout(st.doc, r.layoutConfig(st, base, st.vw, st.pageH))
+		cfg := r.layoutConfig(st, base, st.vw, st.pageH)
+		cfg.Prior = st.res.Prior
+		st.res = layout.Layout(st.doc, cfg)
 		if st.res.Err != nil {
 			return st.res.Err
 		}
 	}
+	st.res.Prior = nil // only a smart-shrink relayout uses it
 	return r.slice(st)
 }
 
