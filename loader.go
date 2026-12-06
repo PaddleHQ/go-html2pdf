@@ -11,6 +11,7 @@ import (
 	"io"
 	"io/fs"
 	"iter"
+	"maps"
 	"mime"
 	"mime/multipart"
 	"net/http"
@@ -95,6 +96,12 @@ type loader struct {
 	cache map[string]*cacheEntry
 
 	fetched *atomic.Int64 // bytes fetched by the conversion, against MaxTotalResourceSize
+	// shared is the Cache given with ResourceCache, nil when there is none
+	// or this loader cannot use it; part is the partition it reads and
+	// writes.
+	shared *Cache
+	part   cachePartition
+	creds  bool // requests carry credentials (see hasCredentials)
 
 	// authHost is the host and port of the first main document fetched, the
 	// only one that may receive the basic-auth credentials; authSet says it
@@ -136,6 +143,11 @@ func newLoader(ctx context.Context, g *globalOptions, opts *pageOptions, sh *net
 		l.client.Timeout = 0
 	} else if opts.Timeout > 0 {
 		l.client.Timeout = opts.Timeout
+	}
+	if g.Cache != nil {
+		if part, ok := cachePartitionOf(g, opts); ok {
+			l.shared, l.part, l.creds = g.Cache, part, hasCredentials(g, opts)
+		}
 	}
 	return l, nil
 }
@@ -658,7 +670,18 @@ func regularFile(f *os.File, err error) (fs.File, error) {
 // Results are cached by URL (without fragment), errors included, and
 // concurrent calls for the same URL share one load.
 func (l *loader) fetch(rawURL string, main bool) *resource {
-	return l.load(cacheKey(rawURL), main)
+	return l.load(cacheKey(rawURL), main, 0)
+}
+
+// fetchKind is fetch (with main=false) for a sub-resource of the given kind,
+// which may come from, and is offered to, the shared Cache.
+func (l *loader) fetchKind(rawURL string, kind CacheKind) *resource {
+	return l.load(cacheKey(rawURL), false, kind)
+}
+
+// fetchFont is fetchKind for an @font-face source.
+func (l *loader) fetchFont(rawURL string) *resource {
+	return l.fetchKind(rawURL, CacheFonts)
 }
 
 // cacheKey is the URL a fetch of rawURL loads and caches under.
@@ -670,7 +693,8 @@ func cacheKey(rawURL string) string {
 }
 
 // load is fetch for a URL without fragment.
-func (l *loader) load(rawURL string, main bool) *resource {
+// kind is the kind of a cacheable sub-resource (see fetchKind), or 0.
+func (l *loader) load(rawURL string, main bool, kind CacheKind) *resource {
 	l.mu.Lock()
 	if e, ok := l.cache[rawURL]; ok {
 		l.mu.Unlock()
@@ -695,7 +719,7 @@ func (l *loader) load(rawURL string, main bool) *resource {
 			panic(p)
 		}
 	}()
-	r := l.fetchUncached(rawURL, main)
+	r := l.fetchUncached(rawURL, main, kind)
 	if r.url == "" {
 		r.url = rawURL
 	}
@@ -703,7 +727,7 @@ func (l *loader) load(rawURL string, main bool) *resource {
 	return r
 }
 
-func (l *loader) fetchUncached(rawURL string, main bool) *resource {
+func (l *loader) fetchUncached(rawURL string, main bool, kind CacheKind) *resource {
 	if err := l.ctx.Err(); err != nil {
 		return &resource{err: err}
 	}
@@ -721,7 +745,11 @@ func (l *loader) fetchUncached(rawURL string, main bool) *resource {
 	case schemeFile, "":
 		return l.fetchFile(u, rawURL, main)
 	case schemeHTTP, schemeHTTPS:
-		return l.fetchHTTP(u, main)
+		if kind != 0 && l.shared != nil && l.shared.kinds&kind != 0 {
+			return l.fetchCached(u)
+		}
+		r, _ := l.fetchHTTP(u, main, nil)
+		return r
 	}
 	return &resource{err: fmt.Errorf("%w %q", errUnsupportedScheme, u.Scheme)}
 }
@@ -745,38 +773,49 @@ func (l *loader) fetchFile(u *url.URL, rawURL string, main bool) *resource {
 	return &resource{data: data, err: err, contentType: mime.TypeByExtension(filepath.Ext(name))}
 }
 
-// fetchHTTP makes the request for u.
-func (l *loader) fetchHTTP(u *url.URL, main bool) *resource {
-	resp, failed := l.do(u, main, l.challenged.Load() && l.isAuthHost(u))
+// httpReply is what is kept of a response once its body has been read and
+// closed. The zero value stands for no response.
+type httpReply struct {
+	received      bool
+	status        int
+	header        http.Header
+	contentLength int64
+}
+
+// fetchHTTP makes the request for u. cond holds the conditional request
+// headers of a revalidation, or is nil. The status and header of the
+// response are returned along with the resource when one arrived.
+func (l *loader) fetchHTTP(u *url.URL, main bool, cond http.Header) (*resource, httpReply) {
+	resp, failed := l.do(u, main, cond, l.challenged.Load() && l.isAuthHost(u))
 	if failed != nil {
-		return failed
+		return failed, httpReply{}
 	}
 	if l.answersChallenge(u, resp) {
 		closeQuietly(resp.Body)
 		l.challenged.Store(true)
-		if resp, failed = l.do(u, main, true); failed != nil {
-			return failed
+		if resp, failed = l.do(u, main, cond, true); failed != nil {
+			return failed, httpReply{}
 		}
 	}
 	defer closeQuietly(resp.Body)
 	if limit := l.maxSize(); resp.ContentLength > limit {
-		return &resource{err: fmt.Errorf("%w of %d bytes (Content-Length %d)", ErrResourceTooLarge, limit, resp.ContentLength)}
+		return &resource{err: fmt.Errorf("%w of %d bytes (Content-Length %d)", ErrResourceTooLarge, limit, resp.ContentLength)}, httpReply{}
 	}
 	data, err := l.read(resp.Body)
 	if err != nil {
-		return &resource{err: err}
+		return &resource{err: err}, httpReply{}
 	}
 	r := &resource{data: data, contentType: resp.Header.Get("Content-Type"), url: resp.Request.URL.String()}
 	if resp.StatusCode >= 400 {
 		r.err = &HTTPError{StatusCode: resp.StatusCode, URL: r.url}
 	}
-	return r
+	return r, httpReply{received: true, status: resp.StatusCode, header: resp.Header, contentLength: resp.ContentLength}
 }
 
 // do sends the request for u, with the basic-auth credentials when auth is
 // set, or returns the failed resource.
-func (l *loader) do(u *url.URL, main, auth bool) (*http.Response, *resource) {
-	req, failed := l.newRequest(u, main)
+func (l *loader) do(u *url.URL, main bool, cond http.Header, auth bool) (*http.Response, *resource) {
+	req, failed := l.newRequest(u, main, cond)
 	if failed != nil {
 		return nil, failed
 	}
@@ -832,7 +871,7 @@ func (l *loader) answersChallenge(u *url.URL, resp *http.Response) bool {
 
 // newRequest builds the request for u, or returns the failed resource when
 // it cannot.
-func (l *loader) newRequest(u *url.URL, main bool) (req *http.Request, failed *resource) {
+func (l *loader) newRequest(u *url.URL, main bool, cond http.Header) (req *http.Request, failed *resource) {
 	o := l.opts
 	method, ctype := http.MethodGet, ""
 	var body io.Reader
@@ -846,13 +885,14 @@ func (l *loader) newRequest(u *url.URL, main bool) (req *http.Request, failed *r
 	if err != nil {
 		return nil, &resource{err: err}
 	}
-	l.setHeaders(req, main, ctype)
+	l.setHeaders(req, main, ctype, cond)
 	return req, nil
 }
 
 // setHeaders sets the headers of a request: the content type of its body
-// (ctype, or "" for none).
-func (l *loader) setHeaders(req *http.Request, main bool, ctype string) {
+// (ctype, or "" for none) and the conditional headers cond, which may be
+// nil.
+func (l *loader) setHeaders(req *http.Request, main bool, ctype string, cond http.Header) {
 	o := l.opts
 	if ctype != "" {
 		req.Header.Set("Content-Type", ctype)
@@ -863,6 +903,7 @@ func (l *loader) setHeaders(req *http.Request, main bool, ctype string) {
 			req.Header.Set(h.Name, h.Value)
 		}
 	}
+	maps.Copy(req.Header, cond)
 }
 
 // postBody returns the body of a POST request with the Post and PostFile

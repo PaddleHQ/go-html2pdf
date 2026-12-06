@@ -861,7 +861,7 @@ func (r *run) styles(doc *dom.Node, base *string, ld *loader, o *pageOptions, vw
 	walkSheets(doc, sb.mo, *base, func(n *dom.Node, href string) {
 		if href == "" {
 			sb.add(n.Text(), *base, css.OriginAuthor, 0)
-		} else if res := ld.fetch(href, false); res.err == nil {
+		} else if res := ld.fetchKind(href, CacheStyleSheets); res.err == nil {
 			sb.add(decodeText(res.data, res.contentType, "", false), res.url, css.OriginAuthor, 0)
 		} else {
 			r.log.WarnContext(r.ctx, "failed to load style sheet", failure(href, res.err)...)
@@ -929,7 +929,7 @@ func (sb *sheetBuilder) addImports(imports []string, origin css.Origin, depth in
 			sb.seen = map[string]bool{}
 		}
 		sb.seen[imp] = true
-		if res := sb.ld.fetch(imp, false); res.err == nil {
+		if res := sb.ld.fetchKind(imp, CacheStyleSheets); res.err == nil {
 			sb.add(decodeText(res.data, res.contentType, "", false), res.url, origin, depth+1)
 		} else {
 			sb.r.log.WarnContext(sb.r.ctx, "failed to load style sheet", failure(imp, res.err)...)
@@ -993,7 +993,7 @@ func (r *run) imageSize(ld *loader, o *pageOptions) func(string) (int, int, bool
 		if im := r.svgImage(ld, u); im != nil {
 			return int(math.Ceil(im.Width)), int(math.Ceil(im.Height)), true
 		}
-		res := ld.fetch(u, false)
+		res := ld.fetchKind(u, CacheImages)
 		err := res.err // res is shared through the cache: never set its error
 		if err == nil {
 			w, h, sizeErr := pdf.ImageSize(res.data)
@@ -1130,7 +1130,7 @@ func (r *run) svgOptions(ld *loader, base string) svg.Options {
 			if from == "" {
 				from = base
 			}
-			res := ld.fetch(css.ResolveURL(from, ref.Href), false)
+			res := ld.fetchKind(css.ResolveURL(from, ref.Href), CacheImages)
 			return res.data, res.err
 		},
 		Warn: func(err error) {
@@ -1150,7 +1150,7 @@ func (r *run) svgImage(ld *loader, u string) *svg.Image {
 		return im
 	}
 	var im *svg.Image
-	if res := ld.fetch(u, false); res.err == nil && svg.IsSVG(res.data) {
+	if res := ld.fetchKind(u, CacheImages); res.err == nil && svg.IsSVG(res.data) {
 		parsed, err := svg.ParseBytes(res.data, r.svgOptions(ld, res.url))
 		if err != nil {
 			r.log.WarnContext(r.ctx, "failed to parse SVG image", failure(u, err)...)
@@ -1186,7 +1186,7 @@ func (r *run) vector(ld *loader, pg *pdf.Page) func(string) func(x, y, w, h floa
 
 // pdfImage returns the PDF image for a resource drawn at w×h points.
 func (r *run) pdfImage(ld *loader, u string, wPt, hPt float64) *pdf.Image {
-	res := ld.fetch(u, false)
+	res := ld.fetchKind(u, CacheImages)
 	if res.err != nil {
 		return nil
 	}

@@ -98,6 +98,7 @@ type globalOptions struct {
 	Transport            http.RoundTripper
 	BlockPrivateNetworks bool
 	MaxResourceSize      int64
+	Cache                *Cache
 
 	Logger *slog.Logger
 
@@ -458,8 +459,8 @@ func OutlineDepth(n int) GlobalOption {
 // "Converting untrusted HTML" in the README.
 
 // HTTPTransport sends HTTP requests through rt instead of
-// http.DefaultTransport. Timeout, CustomHeader, Username and Password still
-// apply, as they are handled above the transport. When rt
+// http.DefaultTransport. Timeout, CustomHeader, HTTPUsername and
+// HTTPPassword still apply, as they are handled above the transport. When rt
 // is an *http.Transport it is cloned and Proxy, BypassProxyFor, the SSL
 // client certificate options and BlockPrivateNetworks are applied to the
 // clone; any other RoundTripper is used unchanged and conversion fails if
@@ -490,6 +491,19 @@ func MaxResourceSize(n int64) GlobalOption {
 	err := checkNotNegative(float64(n))
 	return func(g *globalOptions) { g.MaxResourceSize = n; g.fail("MaxResourceSize", err) }
 }
+
+// ResourceCache keeps the images, @font-face fonts and style sheets
+// fetched over HTTP and HTTPS, and the decoded fonts, in c and serves later
+// uses of them, by this and other conversions given the same c, from
+// memory. Create c once with NewCache and share it between the documents of
+// a long-running service; nil (the default) caches nothing beyond the
+// single conversion. A response is only shared between fetches made with
+// the same credentials and fetch settings, and only while it is fresh; see
+// Cache for the rules. It is global, like the rest of the network policy,
+// so that every object of a document reads through the same cache. A
+// response served from c is not read again and does not count against
+// MaxTotalResourceSize; MaxResourceSize still applies to it.
+func ResourceCache(c *Cache) GlobalOption { return func(g *globalOptions) { g.Cache = c } }
 
 // ---------------------------------------------------------------------------
 // Page options
@@ -904,6 +918,8 @@ func MaxTotalImagePixels(n int64) GlobalOption {
 // MaxTotalResourceSize limits the bytes read for all the documents and
 // resources of the conversion, from the network and from files (default
 // DefaultMaxTotalResourceSize, 1 GiB), on top of MaxResourceSize for each.
+// Responses served from a ResourceCache, including after a 304 revalidation,
+// read nothing and do not count.
 func MaxTotalResourceSize(n int64) GlobalOption {
 	err := checkNotNegative(float64(n))
 	return func(g *globalOptions) { g.MaxTotalResourceSize = n; g.fail("MaxTotalResourceSize", err) }
