@@ -55,7 +55,8 @@ type lineBuilder struct {
 	levels []uint8
 	para   uint8
 	shaped map[*Box][]rune // text of each text box after Arabic shaping
-	offs   map[*Box]int    // offset of each text box / atom in the paragraph
+	offs   map[*Box]int    // offset of each text box / atom in the shaped paragraph
+	spans  map[*Box][2]int // extent of each text box / atom in the unshaped paragraph
 }
 
 // layoutInline lays out the inline content of a block container and
@@ -67,6 +68,7 @@ func (c *ctx) layoutInline(b *Box, x, y, w float64) float64 {
 // inlineLines lays out the lines of a block container's inline content.
 func (c *ctx) inlineLines(b *Box, x, y, w float64) *lineBuilder {
 	lb := &lineBuilder{c: c, blk: b, x0: x, w: w, y: y, first: true, space: true}
+	lb.prepareBidi()
 	lb.startLine()
 	lb.walk(b.Kids)
 	lb.commit()
@@ -80,6 +82,112 @@ func (c *ctx) inlineLines(b *Box, x, y, w float64) *lineBuilder {
 		}
 	}
 	return lb
+}
+
+func hasRTL(kids []*Box) bool {
+	for _, k := range kids {
+		switch k.Kind {
+		case KText:
+			if bidi.HasRTL(k.Text) {
+				return true
+			}
+		case KInline:
+			if k.Dir != 0 || hasRTL(k.Kids) {
+				return true
+			}
+		default: // blocks, breaks and replaced boxes hold no text of their own
+		}
+	}
+	return false
+}
+
+// prepareBidi resolves the embedding level of every character of the
+// paragraph when it contains right-to-left text.
+func (lb *lineBuilder) prepareBidi() {
+	rtl := lb.blk.St.RTL
+	if !rtl && !hasRTL(lb.blk.Kids) {
+		return
+	}
+	lb.shaped, lb.offs, lb.spans = map[*Box][]rune{}, map[*Box]int{}, map[*Box][2]int{}
+	par := lb.paragraph(lb.blk.Kids, nil)
+	c := lb.c
+	sel := c.sel(lb.blk.St)
+	out, src := bidi.Shape(par, func(r rune) bool { return c.faceFor(sel, r).Has(r) })
+	base := bidi.LTR
+	if rtl {
+		base = bidi.RTL
+	}
+	var paras []bidi.Paragraph
+	lb.levels, paras = bidi.Levels(out, base)
+	if lb.levels == nil {
+		lb.levels = []uint8{}
+	}
+	lb.para = paras[0].Level
+	lb.mapShaped(out, src)
+}
+
+// mapShaped finds the text and offset of each text box and atom in the
+// shaped paragraph out, whose runes came from the unshaped one by src.
+func (lb *lineBuilder) mapShaped(out []rune, src []int32) {
+	at := func(j int) int {
+		if src == nil {
+			return j
+		}
+		i, _ := slices.BinarySearch(src, int32(j))
+		return i
+	}
+	for k, sp := range lb.spans {
+		a := at(sp[0])
+		lb.offs[k] = a
+		if k.Kind == KText {
+			lb.shaped[k] = out[a:at(sp[1])]
+		}
+	}
+}
+
+// paragraph appends the text of kids to the paragraph par, with
+// isolates around inline elements with a dir attribute and an object
+// replacement character for each atom, and returns it.
+func (lb *lineBuilder) paragraph(kids []*Box, par []rune) []rune {
+	for _, k := range kids {
+		switch {
+		case k.Kind == KText:
+			par = lb.shapeText(k, par)
+		case k.Kind == KBreak:
+			par = append(par, ' ')
+		case k.outOfFlow():
+		case k.Kind == KInline:
+			par = lb.isolate(k, par)
+		default:
+			lb.spans[k] = [2]int{len(par), len(par) + 1}
+			par = append(par, '\ufffc')
+		}
+	}
+	return par
+}
+
+// shapeText appends the text of the text box k to par.
+func (lb *lineBuilder) shapeText(k *Box, par []rune) []rune {
+	n := len(par)
+	par = append(par, []rune(transform(k.Text, k.St.TextTransform))...)
+	lb.spans[k] = [2]int{n, len(par)}
+	return par
+}
+
+// isolate appends the text of the inline box k to par; an inline element
+// with its own dir attribute is isolated.
+func (lb *lineBuilder) isolate(k *Box, par []rune) []rune {
+	switch k.Dir {
+	case 1:
+		par = append(par, '\u2067') // right-to-left isolate
+	case -1:
+		par = append(par, '\u2066') // left-to-right isolate
+	}
+	par = lb.paragraph(k.Kids, par)
+	if k.Dir != 0 {
+		par = append(par, '\u2069') // pop directional isolate
+	}
+	return par
 }
 
 func (lb *lineBuilder) levelAt(i int) uint8 {
@@ -262,12 +370,10 @@ func (lb *lineBuilder) addText(tb *Box) {
 		case r == 0x200B: // zero-width space: break opportunity
 			t.flush()
 			t.breakOpportunity()
+		case isBidiControl(r):
+			// directional formatting characters are not rendered
 		default:
-			var next rune
-			if i+1 < len(runes) {
-				next = runes[i+1]
-			}
-			t.char(r, next, level)
+			t.char(r, runeAt(runes, i+1), level)
 		}
 	}
 	t.flush()
@@ -284,6 +390,11 @@ func (lb *lineBuilder) runeLevel(off, i int) uint8 {
 
 // isWhite reports whether r is white space in the sense of white-space.
 func isWhite(r rune) bool { return r == ' ' || r == '\t' || r == '\n' || r == '\f' }
+
+// isBidiControl reports whether r is a directional formatting character.
+func isBidiControl(r rune) bool {
+	return r >= 0x200E && r <= 0x200F || r >= 0x202A && r <= 0x202E || r >= 0x2066 && r <= 0x2069 || r == 0x061C
+}
 
 // textAdder is the state of addText for one text box.
 type textAdder struct {
@@ -842,16 +953,37 @@ func (lb *lineBuilder) visualOrder(line []frag, vis []int) []int {
 	if lb.levels == nil {
 		return vis
 	}
-	lv := make([]uint8, len(line))
+	lv := lb.lineLevels(line)
 	mixed := false
 	for i := range line {
-		lv[i] = line[i].level
+		line[i].level = lv[i]
 		mixed = mixed || lv[i] != 0
 	}
 	if mixed {
 		vis = bidi.VisualOrder(lv)
 	}
 	return vis
+}
+
+// lineLevels applies rule L1 to the fragments of a line: trailing white
+// space and isolate controls take the paragraph level.
+func (lb *lineBuilder) lineLevels(line []frag) []uint8 {
+	rs := make([]rune, len(line))
+	lv := make([]uint8, len(line))
+	for i := range line {
+		lv[i] = line[i].level
+		switch line[i].kind {
+		case fSpace:
+			rs[i] = ' '
+		case fOpen, fClose:
+			rs[i] = '\u200b'
+		case fAtom:
+			rs[i] = '\ufffc'
+		default:
+			rs[i] = 'a'
+		}
+	}
+	return bidi.LineLevels(rs, lv, lb.para)
 }
 
 // openBox is an inline box with fragments on the current line.
