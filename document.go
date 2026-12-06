@@ -193,6 +193,36 @@ func (d *Document) BytesContext(ctx context.Context) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// WriteFile converts the document and writes the PDF to a file, creating
+// it with mode 0o644 (before umask) if it does not exist. See
+// WriteFileContext.
+func (d *Document) WriteFile(path string) error {
+	return d.WriteFileContext(context.Background(), path)
+}
+
+// WriteFileContext converts the document and streams the PDF to a file.
+// The PDF is written to a temporary file in the directory of the file (of
+// its target, for a symbolic link), synced and renamed over it once
+// complete. A device, a named pipe, or a file in a directory where no file
+// can be created, is written in place instead, once the conversion has
+// succeeded, from a copy of the PDF held in memory. Either way a failed
+// conversion leaves the file as it was; only an error while writing in
+// place can leave it partly written. Canceling the context stops the
+// conversion, as for WriteContext.
+func (d *Document) WriteFileContext(ctx context.Context, path string) error {
+	fw := &fileWriter{path: path}
+	err := d.WriteContext(ctx, fw)
+	if err == nil {
+		err = fw.commit()
+	} else {
+		fw.abort()
+		if fw.err != nil {
+			err = fw.err // the file system error itself, as os.WriteFile returns it
+		}
+	}
+	return err
+}
+
 // FromHTML converts a single HTML string within ctx. opts are the options of
 // New: global options, and page options for the page.
 func FromHTML(ctx context.Context, html string, opts ...Option) ([]byte, error) {
