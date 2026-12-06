@@ -35,7 +35,7 @@ func hostileTTC(t *testing.T, n, pad int) []byte {
 	base := 12 + 4*n
 	out := make([]byte, base, base+len(sf)+(n-1)*dirSize)
 	copy(out, "ttcf")
-	put32(out, 4, 0x00010000)
+	put32(out, 4, sigTrueType)
 	put32(out, 8, uint32(n))
 	put32(out, 12, uint32(base))
 	for i := 1; i < n; i++ {
