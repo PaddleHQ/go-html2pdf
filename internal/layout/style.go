@@ -560,7 +560,7 @@ func (sc *styleComputer) colors() {
 		}
 	}
 	if v, ok := sc.val("background-image"); ok {
-		s.BgImage = cssURL(v)
+		s.BgImage, _ = css.ValueOf(v).FirstURL()
 	}
 	if v, ok := sc.val("opacity"); ok {
 		if f, ok := numberValue(v); ok {
@@ -892,27 +892,6 @@ func blockify(s *Style) {
 		s.Display = displayTable
 	case displayBlock, displayListItem, displayFlex, displayTable, displayNone:
 	}
-}
-
-// cssURL extracts the address from url("...").
-func cssURL(v string) string {
-	i := strings.Index(v, "url(")
-	if i < 0 {
-		return ""
-	}
-	v = v[i+4:]
-	j := strings.IndexByte(v, ')')
-	if v != "" && (v[0] == '"' || v[0] == '\'') {
-		j = strings.IndexByte(v[1:], v[0])
-		if j < 0 {
-			return ""
-		}
-		return v[1 : j+1]
-	}
-	if j < 0 {
-		return ""
-	}
-	return strings.TrimSpace(v[:j])
 }
 
 // cssString decodes the value of a `content` property (strings and attr()).
