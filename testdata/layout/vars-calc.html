@@ -1,0 +1,21 @@
+<!-- golden: width=500 -->
+<style>
+:root{--gutter:40px;--accent:#036;--pad:6px 10px;--font:13px/18px Helvetica}
+body{margin:0;font:var(--font)}
+.box{width:calc(100% - var(--gutter));margin:4px 0 4px calc(var(--gutter) / 2);padding:var(--pad);background:var(--accent);color:#fff}
+.narrow{--gutter:calc(50% + 2 * 10px);--accent:#a30}
+.cap{width:min(100%, 260px);border:var(--bw, 3px) solid var(--accent)}
+.clamp{width:clamp(120px, 30%, 200px);height:calc(1em + 2rem);background:#9bd}
+.tag::before{content:var(--label, "?") ": ";font-weight:bold}
+.tag{--label:"Note";line-height:calc(1 + 0.5);padding-left:calc(1em + 2%)}
+.bad{color:var(--missing);background:var(--missing, #ddd);--x:var(--y);--y:var(--x);border-left:var(--x, 4px) solid #000}
+.flex{display:flex;gap:calc(4px * 2)}
+.flex div{flex:calc(1 + 1) 1 calc(10% + 5px);background:#bd9;height:20px}
+</style>
+<div class="box">calc(100% - var(--gutter))</div>
+<div class="narrow"><div class="box">gutter of calc(50% + 20px)</div></div>
+<div class="box cap">min(100%, 260px) with a var() border</div>
+<div class="clamp">clamp</div>
+<p class="tag">custom property in ::before</p>
+<p class="bad">invalid at computed-value time and a cycle</p>
+<div class="flex"><div></div><div style="flex-grow:1"></div></div>
