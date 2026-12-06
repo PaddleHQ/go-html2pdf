@@ -59,6 +59,12 @@ type faceKey struct {
 	italic bool
 }
 
+// faceKeyOf returns the key of the font selection for the style's
+// font-family list, weight and style.
+func faceKeyOf(st *Style) faceKey {
+	return faceKey{strings.Join(st.Family, ","), st.FontWeight(), st.Italic}
+}
+
 type missKey struct {
 	r      rune
 	weight int
@@ -240,7 +246,7 @@ func (c *ctx) extent(res *Result) {
 // sel returns the font selection for the style's font-family list,
 // weight and style.
 func (c *ctx) sel(st *Style) *font.Selection {
-	k := faceKey{strings.Join(st.Family, ","), st.FontWeight(), st.Italic}
+	k := faceKeyOf(st)
 	if s, ok := c.faces[k]; ok {
 		return s
 	}
@@ -1034,22 +1040,38 @@ func (c *ctx) boxItem(st *Style, x, y, w, h float64) Item {
 		it.Color = st.BgColor
 		it.Color.A *= st.Alpha
 	}
-	if st.hasBorder() || st.rounded() || (st.BgImage != "" && !c.cfg.NoBackground) {
-		it.Deco = c.boxDeco(st, w, h)
+	img := c.backgroundImage(st)
+	if st.hasBorder() || st.rounded() || img != "" {
+		it.Deco = c.boxDeco(st, img, w, h)
 	}
 	return it
 }
 
-// boxDeco returns the borders, radii and background image of a w × h border box.
-func (c *ctx) boxDeco(st *Style, w, h float64) *Deco {
+// backgroundImage returns the resolved URL of the background image a box
+// styled st paints, or "".
+func (c *ctx) backgroundImage(st *Style) string {
+	if c.cfg.NoBackground || st.Visibility == visHidden {
+		return ""
+	}
+	return c.resolveURL(st.BgImage)
+}
+
+// resolveURL resolves a resource URL with Config.ResolveURL.
+func (c *ctx) resolveURL(u string) string {
+	if u != "" && c.cfg.ResolveURL != nil {
+		return c.cfg.ResolveURL(u)
+	}
+	return u
+}
+
+// boxDeco returns the borders, radii and background image img of a w × h
+// border box.
+func (c *ctx) boxDeco(st *Style, img string, w, h float64) *Deco {
 	d := &Deco{BW: st.BorderW, BS: st.BorderS, BC: st.BorderC, Radius: st.radii(w, h), Alpha: st.Alpha}
-	if c.cfg.NoBackground || st.BgImage == "" {
+	if img == "" {
 		return d
 	}
-	d.Img, d.Repeat, d.Pos, d.Size = st.BgImage, st.BgRepeat, st.BgPos, st.BgSize
-	if c.cfg.ResolveURL != nil {
-		d.Img = c.cfg.ResolveURL(d.Img)
-	}
+	d.Img, d.Repeat, d.Pos, d.Size = img, st.BgRepeat, st.BgPos, st.BgSize
 	if c.cfg.ImageSize != nil {
 		if iw, ih, ok := c.cfg.ImageSize(d.Img); ok {
 			d.IW, d.IH = float64(iw), float64(ih)
