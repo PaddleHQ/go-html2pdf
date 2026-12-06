@@ -38,5 +38,6 @@ type Item struct {
 	LetterSp   float64
 	WordSp     float64
 	URL        string
+	Level      int
 	Kern       bool // IText: apply the face's pair kerning
 }

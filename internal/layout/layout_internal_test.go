@@ -150,6 +150,29 @@ func TestPaginationKeepsBoxesWhole(t *testing.T) {
 	assert.InDelta(t, 90, rects(r, blue)[0].Y, 0.01, "following block y")
 }
 
+func TestLinksAnchorsHeadings(t *testing.T) {
+	r := run(t, reset+`<h2 id="top">Title <b>here</b></h2><p><a href="#top">go</a> <a name="n"></a></p>`, 400, 0)
+	var link, anchors, heading int
+	for _, it := range r.Items {
+		switch it.Kind {
+		case ILink:
+			link++
+			assert.Equal(t, "#top", it.URL, "link url")
+			assert.Positive(t, it.W, "link width")
+			assert.Positive(t, it.H, "link height")
+		case IAnchor:
+			anchors++
+		case IHeading:
+			heading++
+			assert.Equal(t, 2, it.Level, "heading level")
+			assert.Equal(t, "Title here", it.Text, "heading text")
+		}
+	}
+	assert.Equal(t, 1, link, "links")
+	assert.Equal(t, 2, anchors, "anchors")
+	assert.Equal(t, 1, heading, "headings")
+}
+
 func TestValues(t *testing.T) {
 	colors := map[string]Color{
 		"#f00": red, "#0000ff": blue, "rgb(255, 0, 0)": red, "rgba(0,0,255,1)": blue, "red": red,
