@@ -33,6 +33,24 @@ func (h *recorder) Handle(_ context.Context, r slog.Record) error {
 func (h *recorder) WithAttrs([]slog.Attr) slog.Handler { return h }
 func (h *recorder) WithGroup(string) slog.Handler      { return h }
 
+// attrs returns the value of attribute key in every record with message msg.
+func (h *recorder) attrs(msg, key string) []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var vs []string
+	for i := range h.records {
+		if r := &h.records[i]; r.Message == msg {
+			r.Attrs(func(a slog.Attr) bool {
+				if a.Key == key {
+					vs = append(vs, a.Value.String())
+				}
+				return true
+			})
+		}
+	}
+	return vs
+}
+
 // find returns the attributes of the first record with message msg.
 func (h *recorder) find(msg string) (slog.Level, map[string]string, bool) {
 	h.mu.Lock()
