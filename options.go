@@ -14,6 +14,7 @@ import (
 
 	"github.com/PaddleHQ/go-html2pdf/internal/ascii"
 	"github.com/PaddleHQ/go-html2pdf/internal/css"
+	"github.com/PaddleHQ/go-html2pdf/internal/pdf"
 
 	"golang.org/x/text/encoding/htmlindex"
 )
@@ -104,10 +105,20 @@ type globalOptions struct {
 	// BlockPrivateNetworks refuses, to let a loopback test server through.
 	BlockedAddr func(netip.AddrPort) bool
 
+	// SVGWorkLimit is a test seam: when set it replaces maxSVGWork.
+	SVGWorkLimit int
+
 	// PanicHook is a test seam: when set it runs at the start of every
 	// conversion, before each page is painted and after each write of the
 	// PDF, to inject panics.
 	PanicHook func(stage string)
+
+	// Resource limits; zero means the default.
+	MaxPages             int64
+	MaxBoxes             int64
+	MaxImagePixels       int64
+	MaxTotalImagePixels  int64
+	MaxTotalResourceSize int64
 
 	Err error // the invalid options given, joined
 }
@@ -824,3 +835,76 @@ func TOCTextSizeShrink(f float64) TOCOption {
 // XSLStyleSheet (--xsl-style-sheet) is not supported: conversion fails with
 // ErrXSLNotSupported if it is set.
 func XSLStyleSheet(path string) TOCOption { return func(t *tocOptions) { t.XSLStyleSheet = path } }
+
+// ---------------------------------------------------------------------------
+// Resource limits
+//
+// Documents built from untrusted input can ask for unbounded work. These
+// limits stop a conversion with an error wrapping ErrLimitExceeded instead.
+// The defaults are far above what real documents need; zero restores the
+// default and a negative limit is an invalid option. A context deadline
+// (WriteContext) bounds the total time as well.
+
+// Default resource limits.
+const (
+	DefaultMaxPages             = 10_000
+	DefaultMaxBoxes             = 2_000_000
+	DefaultMaxImagePixels       = pdf.DefaultMaxImagePixels
+	DefaultMaxTotalImagePixels  = 1_000_000_000
+	DefaultMaxTotalResourceSize = 1 << 30
+)
+
+// limitOptions are the limits in force in a conversion.
+type limitOptions struct {
+	pages, boxes, imagePixels, totalPixels int64
+}
+
+// limits returns the limits in force in a run.
+func (r *run) limits() limitOptions {
+	g := r.g
+	return limitOptions{
+		pages:       or(g.MaxPages, DefaultMaxPages),
+		boxes:       or(g.MaxBoxes, DefaultMaxBoxes),
+		imagePixels: or(g.MaxImagePixels, DefaultMaxImagePixels),
+		totalPixels: or(g.MaxTotalImagePixels, DefaultMaxTotalImagePixels),
+	}
+}
+
+// MaxPages limits the number of pages of the PDF, counting every copy
+// (default DefaultMaxPages, 10,000).
+func MaxPages(n int64) GlobalOption {
+	err := checkNotNegative(float64(n))
+	return func(g *globalOptions) { g.MaxPages = n; g.fail("MaxPages", err) }
+}
+
+// MaxBoxes limits the layout work of each document (page, cover, TOC,
+// header or footer): the number of layout boxes, roughly its elements plus
+// runs of text (default DefaultMaxBoxes, 2,000,000).
+func MaxBoxes(n int64) GlobalOption {
+	err := checkNotNegative(float64(n))
+	return func(g *globalOptions) { g.MaxBoxes = n; g.fail("MaxBoxes", err) }
+}
+
+// MaxImagePixels limits the size of one raster image, in pixels (width
+// times height, default DefaultMaxImagePixels, 50 million). Larger images
+// are not decoded and are left out like images that fail to load.
+func MaxImagePixels(n int64) GlobalOption {
+	err := checkNotNegative(float64(n))
+	return func(g *globalOptions) { g.MaxImagePixels = n; g.fail("MaxImagePixels", err) }
+}
+
+// MaxTotalImagePixels limits the pixels of all raster images decoded for
+// the PDF (default DefaultMaxTotalImagePixels, 1 billion). JPEG images
+// embedded without decoding do not count.
+func MaxTotalImagePixels(n int64) GlobalOption {
+	err := checkNotNegative(float64(n))
+	return func(g *globalOptions) { g.MaxTotalImagePixels = n; g.fail("MaxTotalImagePixels", err) }
+}
+
+// MaxTotalResourceSize limits the bytes read for all the documents and
+// resources of the conversion, from the network and from files (default
+// DefaultMaxTotalResourceSize, 1 GiB), on top of MaxResourceSize for each.
+func MaxTotalResourceSize(n int64) GlobalOption {
+	err := checkNotNegative(float64(n))
+	return func(g *globalOptions) { g.MaxTotalResourceSize = n; g.fail("MaxTotalResourceSize", err) }
+}
