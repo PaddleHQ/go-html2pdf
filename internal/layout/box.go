@@ -1,6 +1,8 @@
 package layout
 
 import (
+	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -24,6 +26,10 @@ const (
 
 // Box is a node of the box tree.
 type Box struct {
+	// brokenAlt marks an image that failed to load and is outlined in
+	// place of its alt text (see brokenImage).
+	brokenAlt bool
+
 	Kind BoxKind
 	Node *dom.Node
 	St   *Style
@@ -35,7 +41,9 @@ type Box struct {
 	Shift      float64 // baseline shift of text (positive = up)
 	Marker     string  // list marker text ("1.")
 	MarkerKind MarkerKind
-	Center     bool // centered by <center> / align=center
+	Src        string  // image source
+	IW, IH     float64 // intrinsic image size
+	Center     bool    // centered by <center> / align=center
 	Anchor     string
 	Heading    int
 	flexItem   bool
@@ -225,6 +233,10 @@ func (c *ctx) buildTag(b *Box, ps *Style, env *buildEnv) (*Box, bool) {
 		return b, true
 	case elemWbr:
 		return &Box{Kind: KText, St: ps, Text: "\u200b"}, true
+	case elemImg:
+		return c.buildImage(b), true
+	case elemSVG, "canvas", "iframe", "video", "audio", "object", "embed", "math":
+		return c.buildEmbedded(b, ps, env.vars), true
 	case elemA:
 		if href := n.Attr("href"); href != "" {
 			b.Link = c.linkURL(href)
@@ -234,6 +246,49 @@ func (c *ctx) buildTag(b *Box, ps *Style, env *buildEnv) (*Box, bool) {
 		b.Heading = int(n.Tag[1] - '0')
 	}
 	return nil, false
+}
+
+// buildEmbedded builds an embedded-content element: an inline SVG image
+// when the caller renders it, else an empty block.
+func (c *ctx) buildEmbedded(b *Box, ps *Style, vars *varEnv) *Box {
+	n, st := b.Node, b.St
+	if n.Tag == elemSVG && c.cfg.InlineSVG != nil {
+		if key, w, h, ok := c.cfg.InlineSVG(n, svgInherited(ps, vars), c.remSize); ok && w > 0 && h > 0 {
+			b.Kind, b.Src, b.IW, b.IH = KImage, key, w, h
+			return b
+		}
+	}
+	b.Kind = KBlock
+	if st.Display == displayInline {
+		st.Display = displayInlineBlock
+	}
+	return b
+}
+
+// svgInherited returns the computed values of an inline <svg>'s parent ps
+// that the <svg> inherits, with the parent's custom properties.
+func svgInherited(ps *Style, vars *varEnv) map[string]string {
+	m := vars.all()
+	if ps == nil {
+		return m
+	}
+	col := ps.Color
+	ch := func(v float64) int { return int(math.Round(v * 255)) }
+	m["color"] = fmt.Sprintf("rgba(%d,%d,%d,%.4g)", ch(col.R), ch(col.G), ch(col.B), col.A)
+	m["font-size"] = fmt.Sprintf("%.4gpx", ps.FontSize)
+	m["font-weight"] = strconv.Itoa(ps.FontWeight())
+	m["visibility"] = ps.Visibility.String()
+	if ps.Italic {
+		m["font-style"] = "italic"
+	}
+	if len(ps.Family) > 0 {
+		fams := make([]string, len(ps.Family))
+		for i, f := range ps.Family {
+			fams[i] = fmt.Sprintf("%q", f)
+		}
+		m["font-family"] = strings.Join(fams, ", ")
+	}
+	return m
 }
 
 // linkURL resolves the href of a link; fragments stay as they are.
@@ -400,6 +455,84 @@ func runHasContent(run *Box) bool {
 		}
 	}
 	return false
+}
+
+func (c *ctx) buildImage(b *Box) *Box {
+	if c.cfg.NoImages {
+		return c.unloadedImage(b)
+	}
+	src := b.Node.Attr("src")
+	if src != "" && c.cfg.ResolveURL != nil {
+		src = c.cfg.ResolveURL(src)
+	}
+	if src != "" && c.cfg.ImageSize != nil {
+		if w, h, ok := c.cfg.ImageSize(src); ok && w > 0 && h > 0 {
+			b.Kind, b.Src, b.IW, b.IH = KImage, src, float64(w), float64(h)
+			return b
+		}
+	}
+	return c.brokenImage(b)
+}
+
+// brokenImage lays out an image that cannot be loaded as QtWebKit does:
+// with alt text, a box sized to the text (without the aspect ratio of the
+// text box) whose content is outlined in light gray and holds the text
+// only where it fits inside the outline; otherwise the space reserved for
+// it, if any.
+func (c *ctx) brokenImage(b *Box) *Box {
+	if alt := b.Node.Attr("alt"); alt != "" {
+		return c.altBox(b, alt)
+	}
+	if !b.St.W.set() && !b.St.H.set() {
+		return nil
+	}
+	b.Kind = KBlock
+	if b.St.Display == displayInline {
+		b.St.Display = displayInlineBlock
+	}
+	return b
+}
+
+// unloadedImage lays out an image that is not loaded because images are
+// off, as wkhtmltopdf --no-images does: an empty box of the specified width
+// and height, each 0 when not given (there is no intrinsic size or ratio),
+// with no alt text and no outline.
+func (c *ctx) unloadedImage(b *Box) *Box {
+	st := *b.St
+	if !st.W.set() {
+		st.W = Length{}
+	}
+	if !st.H.set() {
+		st.H = Length{}
+	}
+	if st.Display == displayInline {
+		st.Display = displayInlineBlock
+	}
+	b.Kind, b.St = KBlock, &st
+	return b
+}
+
+// altBox turns the image b into the outlined box of its alt text.
+func (c *ctx) altBox(b *Box, alt string) *Box {
+	st := *b.St
+	f := c.face(&st)
+	tw := c.textWidth(&st, f, alt)
+	th := pixelCeil(f.Ascent()*st.FontSize/1000) + pixelCeil(f.Descent()*st.FontSize/1000)
+	if !st.W.set() {
+		st.W = Length{V: max(4, min(tw, 1024))}
+	}
+	if !st.H.set() {
+		st.H = Length{V: max(4, min(th, 256))}
+	}
+	if st.Display == displayInline {
+		st.Display = displayInlineBlock
+	}
+	b.Kind, b.St, b.brokenAlt = KBlock, &st, true
+	if st.W.U == UPx && st.W.V-2 >= tw && (st.H.U != UPx || st.H.V >= th) {
+		b.InlineKids = true
+		b.Kids = []*Box{{Kind: KText, St: &st, Text: alt, Link: b.Link}}
+	}
+	return b
 }
 
 // MarkerKind is the kind of marker a list item draws.
