@@ -4,6 +4,7 @@ package svg
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"math"
 	"strings"
@@ -32,6 +33,18 @@ type Image struct {
 	viewBox rect
 	aspect  aspect
 	clip    bool // overflow is hidden: drawing is clipped to the target rectangle
+	nodes   int
+	work    int // nodes plus path segments plus text bytes; see defaultMaxWork
+}
+
+// Work returns a measure of the cost of one Draw call: the number of render
+// nodes plus path segments plus bytes of text. It is bounded per image, and
+// lets a caller budget the images drawn into one document.
+func (im *Image) Work() int {
+	if im == nil {
+		return 0
+	}
+	return im.work
 }
 
 // Options controls parsing.
@@ -54,6 +67,8 @@ type Options struct {
 	// per document with NewIDIndex; when nil the document is indexed per
 	// parse.
 	IDs func(id string) *dom.Node
+
+	maxWork int // the work budget, when tests lower it from defaultMaxWork
 }
 
 // ParseBytes parses a standalone SVG file. It uses the HTML parser of
@@ -166,7 +181,10 @@ func hasSVGTag(data []byte) bool {
 }
 
 // Parse builds an Image from an <svg> element of an HTML or SVG DOM, where
-// element and attribute names are lower-cased.
+// element and attribute names are lower-cased. use, gradient and clip-path
+// references may point anywhere in the element's document. Style sheets come
+// from Options.Cascade, or from <style> elements inside the <svg> when it is
+// nil.
 func Parse(root *dom.Node, o Options) (*Image, error) {
 	if root == nil || root.Type != dom.ElementNode || tagOf(root) != tagSVG {
 		return nil, errNotSVG
@@ -200,7 +218,7 @@ func Parse(root *dom.Node, o Options) (*Image, error) {
 	if f, ok := parseFraction(p.get("opacity")); ok {
 		g.opacity = f
 	}
-	im.root = g
+	im.root, im.nodes, im.work = g, c.nodes, c.work
 	return im, nil
 }
 
@@ -227,12 +245,16 @@ func privateCascade(root *dom.Node) *css.Cascade {
 // sheets and the initial style.
 func newCompiler(root *dom.Node, o Options) *compiler {
 	c := &compiler{
+		maxWork: cmp.Or(o.maxWork, defaultMaxWork),
 		cascade: o.Cascade,
 		root:    root,
 		ids:     map[string]*dom.Node{},
 		lookup:  o.IDs,
 		grads:   map[*dom.Node]*gradDef{},
 		paths:   map[*dom.Node]path{},
+		active:  map[*dom.Node]bool{},
+		styles:  map[*dom.Node]*css.Computed{},
+		inner:   map[*node]innerBounds{},
 	}
 	indexIDs(root, c.ids)
 	if c.cascade == nil {

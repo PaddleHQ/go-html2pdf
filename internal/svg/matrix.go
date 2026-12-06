@@ -270,3 +270,7 @@ func viewBoxMatrix(vb rect, a aspect, vp rect) pdf.Matrix {
 		vp.y - vb.y*sy + (vp.h-vb.h*sy)*a.ay,
 	}
 }
+
+// axisAligned reports whether m only scales and translates, so that it maps
+// a bounding box exactly onto the bounding box of the mapped content.
+func axisAligned(m pdf.Matrix) bool { return m[1] == 0 && m[2] == 0 }
