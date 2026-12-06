@@ -32,7 +32,11 @@ type Document struct {
 	Info Info
 
 	compress bool
+	gray     bool
 	pages    []*Page
+
+	extGStates    map[[2]float64]*extGState
+	extGStateList []*extGState
 
 	written bool
 }
@@ -40,7 +44,8 @@ type Document struct {
 // New returns an empty document with stream compression enabled.
 func New() *Document {
 	return &Document{
-		compress: true,
+		compress:   true,
+		extGStates: map[[2]float64]*extGState{},
 	}
 }
 
@@ -48,9 +53,16 @@ func New() *Document {
 // and ToUnicode maps on or off. It is on by default.
 func (d *Document) SetCompression(on bool) { d.compress = on }
 
+// SetGrayscale makes every color set from now on be converted to DeviceGray
+// luminance and every image added from now on be stored in grayscale.
+func (d *Document) SetGrayscale(on bool) { d.gray = on }
+
 // AddPage appends a page of the given size in points.
 func (d *Document) AddPage(width, height float64) *Page {
-	p := &Page{Width: width, Height: height, doc: d}
+	p := &Page{width: width, height: height, doc: d, gs: initialGState}
+	p.buf.Grow(4 << 10)
+	// Flip the y axis once, so all drawing happens in top-left coordinates.
+	p.opNums("cm", 1, 0, 0, -1, 0, height)
 	d.pages = append(d.pages, p)
 	return p
 }
@@ -207,6 +219,10 @@ func (d *Document) WriteTo(out io.Writer) (int64, error) {
 // writeBody writes the fonts, images, graphics states, shadings, form
 // fields and pages, in that order.
 func (d *Document) writeBody(w *pdfWriter) {
+	for _, g := range d.extGStateList {
+		g.id = w.alloc()
+		w.object(g.id, fmt.Sprintf("<< /Type /ExtGState /ca %s /CA %s >>", num(g.fill), num(g.stroke)))
+	}
 	for _, p := range d.pages {
 		p.write(w)
 	}
