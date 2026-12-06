@@ -329,6 +329,7 @@ type run struct {
 
 	pw, ph         float64 // page size, points
 	mt, mr, mb, ml float64 // margins, points
+	cw, ch         float64 // content area as the printer sees it, points (see snapContent)
 	fonts          *font.Collection
 	pdf            *pdf.Document
 	objs           []*objState
@@ -539,6 +540,7 @@ func (r *run) convert() error {
 	if r.noContentArea() {
 		return errHeadersNoRoom
 	}
+	r.snapContent()
 	if err := r.layoutAll(); err != nil {
 		return err
 	}
@@ -575,8 +577,40 @@ func (r *run) newFonts() *font.Collection {
 }
 
 // noContentArea reports whether the margins leave less than a point of the
-// page for content.
-func (r *run) noContentArea() bool { return r.pw-r.ml-r.mr <= 1 || r.ph-r.mt-r.mb <= 1 }
+// page for content, once paper and margins are rounded to device pixels.
+func (r *run) noContentArea() bool { return r.contentWidth() <= 1 || r.contentHeight() <= 1 }
+
+// snapContent places the content area on whole device pixels at the layout
+// resolution, as wkhtmltopdf's printer does: the paper and each margin are
+// rounded separately, so content starts at the rounded top and left margins
+// and the content size is the rounded paper less the rounded margins
+// (measured with page breaks and drawing offsets on A4, A5, Letter and
+// Legal, symmetric and asymmetric margins, 96 and 300 dpi).
+func (r *run) snapContent() {
+	k, px := r.devicePixels()
+	r.cw, r.ch = r.contentWidth(), r.contentHeight()
+	r.ml, r.mt = px(r.ml)/k, px(r.mt)/k
+}
+
+// contentWidth returns the content width in points on whole device pixels.
+// Headers and footers are measured with it before the margins are final.
+func (r *run) contentWidth() float64 {
+	k, px := r.devicePixels()
+	return (px(r.pw) - px(r.ml) - px(r.mr)) / k
+}
+
+// contentHeight returns the content height in points on whole device pixels.
+func (r *run) contentHeight() float64 {
+	k, px := r.devicePixels()
+	return (px(r.ph) - px(r.mt) - px(r.mb)) / k
+}
+
+// devicePixels returns device pixels per point at the layout resolution and
+// a function rounding a length in points to whole device pixels.
+func (r *run) devicePixels() (k float64, px func(float64) float64) {
+	k = float64(or(r.g.DPI, 96)) / 72
+	return k, func(v float64) float64 { return math.Round(v * k) }
+}
 
 // setMargins sets the page margins from the Margin* options, 10mm where
 // they are not set.
@@ -776,7 +810,8 @@ func (e resourceError) Unwrap() error {
 //     This holds on every page size and margin measured (A3, A4, A5,
 //     Letter, Legal, landscape, custom sizes, 0 to 25mm margins): the
 //     inner scale was 0.8000 to 0.8008, the spread coming only from
-//     wkhtmltopdf rounding the content width to whole device pixels.
+//     whole pixels: the content width is whole device pixels (snapContent)
+//     and the viewport is 1.25 times that, rounded down.
 //   - Content wider than that viewport widens it, scaling further down, up
 //     to 2 times w: a 1000px-wide element on A4 with 10mm margins (w≈717)
 //     gave an inner scale of 0.717 (0.538pt/px), 1434px and wider gave 0.5 (0.375pt/px) with
@@ -795,9 +830,17 @@ func pageScale(o *pageOptions, cw, overflow float64) (scale, vw float64) {
 	w := cw * 96 / 72
 	l := w // layout width in zoomed px
 	if !o.DisableSmartShrinking {
-		l = max(w*minShrink, min(overflow*zoom, w*maxShrink))
+		// WebKit lays out at whole pixels: the shrink viewport is rounded down.
+		l = max(math.Floor(w*minShrink+1e-9), min(overflow*zoom, w*maxShrink))
 	}
 	return cw / l * zoom, l / zoom
+}
+
+// pageHeight returns the height of a page in CSS px for a content height
+// in points: WebKit computes page rects in whole pixels, so content is cut
+// into pages at multiples of this rounded height.
+func pageHeight(ch, scale float64) float64 {
+	return max(math.Round(ch/scale), 1)
 }
 
 func viewport(o *pageOptions, defW, defH float64) (w, h float64) {
@@ -846,9 +889,11 @@ func (r *run) mediaOptions(o *pageOptions, vw float64) css.Options {
 	w, h, ok := mediaViewport(o.ViewportSize)
 	if !ok && o.LayoutMediaQueries {
 		// The page's content box in CSS px, as the page is first laid out.
+		// Computed here, not read from r.cw and r.ch: headers and @page
+		// rules build their styles before snapContent runs.
 		w = vw
-		if cw := r.pw - r.ml - r.mr; cw > 0 {
-			h = vw * (r.ph - r.mt - r.mb) / cw
+		if cw := r.contentWidth(); cw > 0 {
+			h = vw * r.contentHeight() / cw
 		}
 	}
 	mo.ViewportWidth, mo.ViewportHeight = w, h
@@ -1104,7 +1149,7 @@ func (r *run) layoutConfig(st *objState, base string, vw, pageH float64) layout.
 	o := &st.o.opts
 	_, vh := viewport(o, vw, pageH)
 	if vh == 0 {
-		vh = (r.ph - r.mt - r.mb) / st.scale
+		vh = r.ch / st.scale
 	}
 	return layout.Config{
 		Width: vw, PageHeight: pageH, ViewportHeight: vh,
@@ -1150,9 +1195,9 @@ func (r *run) layoutConfig(st *objState, base string, vw, pageH float64) layout.
 // layoutObject lays out a loaded object and slices the result into pages.
 func (r *run) layoutObject(st *objState) error {
 	o := &st.o.opts
-	cw, ch := r.pw-r.ml-r.mr, r.ph-r.mt-r.mb
+	cw, ch := r.cw, r.ch
 	st.scale, st.vw = pageScale(o, cw, 0)
-	st.pageH = ch / st.scale
+	st.pageH = pageHeight(ch, st.scale)
 	base := st.url
 	if st.cascade == nil {
 		st.cascade = r.styles(st.doc, &base, st.ld, o, st.vw)
@@ -1166,7 +1211,7 @@ func (r *run) layoutObject(st *objState) error {
 	if over := st.res.Overflow; over > st.vw+1 && !o.DisableSmartShrinking {
 		// smart shrinking: widen the viewport to the content and scale down
 		st.scale, st.vw = pageScale(o, cw, over)
-		st.pageH = ch / st.scale
+		st.pageH = pageHeight(ch, st.scale)
 		st.res = layout.Layout(st.doc, r.layoutConfig(st, base, st.vw, st.pageH))
 		if st.res.Err != nil {
 			return st.res.Err
@@ -1425,7 +1470,7 @@ func (r *run) canvasHeight(st *objState, local int) float64 {
 
 func (r *run) paintPage(pg *pdf.Page, st *objState, local int, first bool) {
 	o := &st.o.opts
-	cw, ch := r.pw-r.ml-r.mr, r.ph-r.mt-r.mb
+	cw, ch := r.cw, r.ch
 	yOff := float64(local) * st.pageH
 	items := st.buckets[local]
 
@@ -1488,7 +1533,7 @@ type annotPainter struct {
 // the first copy of a page.
 func (a *annotPainter) paint(items []layout.Item, first bool) {
 	r := a.r
-	cw, ch := r.pw-r.ml-r.mr, r.ph-r.mt-r.mb
+	cw, ch := r.cw, r.ch
 	// The content area and the overflow clips enclosing an item, in points.
 	clips := [][4]float64{{r.ml, r.mt, r.ml + cw, r.mt + ch}}
 	for i := range items {

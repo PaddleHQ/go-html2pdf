@@ -183,9 +183,9 @@ func TestHTMLHeaderGrowsMargin(t *testing.T) {
 	}
 	assert.Equal(t, "Page 8 of 9", strings.Join(strings.Fields(all.String()), " "), "header text, next page")
 	assert.Same(t, doc, r.objs[0].header.doc, "the header is parsed once")
-	// an explicit margin is kept
+	// an explicit margin is kept, on whole device pixels (0.75pt at 96 dpi)
 	d.opts.MarginTop = "5mm"
-	assert.LessOrEqual(t, render(t, d).mt, 5*mm+0.01, "explicit top margin changed")
+	assert.InDelta(t, 5*mm, render(t, d).mt, 0.375, "explicit top margin changed")
 	_, err := d.Bytes()
 	require.NoError(t, err)
 }
@@ -401,7 +401,8 @@ func TestOptionsEndToEnd(t *testing.T) {
 		assert.True(t, bytes.Contains(data, []byte(want)), "PDF lacks %s", want)
 	}
 	r := render(t, d)
-	assert.GreaterOrEqual(t, r.mt, 20*mm-0.01, "default header top margin (want 2cm)")
+	// on whole device pixels: 0.6pt at 120 dpi
+	assert.InDelta(t, 20*mm, r.mt, 0.3, "default header top margin (want 2cm)")
 	red := false
 	for _, it := range r.objs[0].res.Items {
 		if it.Kind == layout.IText && it.Color.R == 1 && it.Color.G == 0 {

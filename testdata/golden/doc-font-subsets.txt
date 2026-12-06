@@ -1,6 +1,6 @@
-# page 595pt x 842pt, margins top=28.35 right=28.35 bottom=28.35 left=28.35, 1 pages
+# page 595pt x 842pt, margins top=28.5 right=28.35 bottom=28.35 left=28.5, 1 pages
 # outline level=1 page=0 "Łódź invoice"
-object 0 kind=0 scale=0.6 viewport=897.18px pageheight=1308.85px pages=1 first=0
+object 0 kind=0 scale=0.6 viewport=896px pageheight=1308px pages=1 first=0
 page 1 (object page 1)
   text x=8 y=0 w=15.12 h=29 base=23 size=28 color=#000000 font=SynthLatinExt-Regular "Ł"
   text x=23.12 y=0 w=31.36 h=29 base=23 size=28 color=#000000 font=SynthLatin-Regular "ód"

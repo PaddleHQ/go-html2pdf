@@ -275,7 +275,7 @@ func (r *run) layoutHF(st *objState, hs *hfState, vars map[string]string) (res *
 	doc := hs.doc
 	// wkhtmltopdf prints HTML headers and footers like pages, with the same
 	// smart shrinking (measured: the same 0.8 inner scale as the body).
-	scale, vw := pageScale(&st.o.opts, r.pw-r.ml-r.mr, 0)
+	scale, vw := pageScale(&st.o.opts, r.contentWidth(), 0)
 	if hs.cascade == nil || hs.vw != vw {
 		hs.cbase, hs.vw = hs.base, vw
 		hs.cascade = r.styles(doc, &hs.cbase, hs.ld, &st.o.opts, vw)
@@ -290,17 +290,22 @@ func (r *run) layoutHF(st *objState, hs *hfState, vars map[string]string) (res *
 	return res, scale
 }
 
+// hfEdge returns where a header ends or a footer starts: spacing points
+// beyond the top or bottom of the content area as snapped to device pixels,
+// where wkhtmltopdf places them.
+func (r *run) hfEdge(header bool, spacing float64) float64 {
+	if header {
+		return r.mt - spacing
+	}
+	return r.mt + r.ch + spacing
+}
+
 func (r *run) paintHF(pg *pdf.Page, st *objState, hs *hfState, vars map[string]string) {
 	hf := hs.hf
 	pg.BeginArtifact(hfArtifact(hs)) // with TaggedPDF
 	defer pg.EndMarked()
-	cw := r.pw - r.ml - r.mr
-	spacing := hf.Spacing * mm
-	// edge is where the header ends / the footer starts
-	edge := r.mt - spacing
-	if !hs.header {
-		edge = r.ph - r.mb + spacing
-	}
+	cw := r.contentWidth()
+	edge := r.hfEdge(hs.header, hf.Spacing*mm)
 	if hf.HTML != "" {
 		r.paintHTMLHF(pg, st, hs, vars, edge)
 	} else {
@@ -316,7 +321,7 @@ func (r *run) paintHF(pg *pdf.Page, st *objState, hs *hfState, vars map[string]s
 // paintHTMLHF lays out and paints an HTML header or footer against edge,
 // with its external links.
 func (r *run) paintHTMLHF(pg *pdf.Page, st *objState, hs *hfState, vars map[string]string, edge float64) {
-	cw := r.pw - r.ml - r.mr
+	cw := r.contentWidth()
 	res, scale := r.layoutHF(st, hs, vars)
 	y0 := edge
 	if hs.header {
@@ -348,7 +353,7 @@ func (r *run) paintHTMLHF(pg *pdf.Page, st *objState, hs *hfState, vars map[stri
 // footer against edge.
 func (r *run) paintTextHF(pg *pdf.Page, hs *hfState, vars map[string]string, edge float64) {
 	hf := hs.hf
-	cw := r.pw - r.ml - r.mr
+	cw := r.contentWidth()
 	size := or(hf.FontSize, 12)
 	f := r.fonts.Match([]string{or(hf.FontName, "Arial")}, 400, false)
 	asc, desc := f.Ascent()*size/1000, f.Descent()*size/1000
