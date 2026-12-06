@@ -1,0 +1,44 @@
+# page 595pt x 842pt, margins top=28.5 right=28.35 bottom=28.35 left=28.5, 3 pages
+# outline level=1 page=0 "Alpha"
+# outline level=2 page=0 "Alpha one"
+# outline level=1 page=1 "Beta"
+# outline level=1 page=2 "Gamma"
+object 0 kind=0 scale=0.6 viewport=896px pageheight=1308px pages=3 first=0
+page 1 (object page 1)
+  header html scale=0.6 height=13
+    text x=0 y=0 w=32.22 h=13 base=10 size=10 color=#000000 font=Helvetica-Bold "Report"
+    text x=32.22 y=0 w=8.89 h=13 base=10 size=10 color=#000000 font=Helvetica " - "
+    text x=41.11 y=0 w=25.57 h=13 base=10 size=10 color=#000000 font=Helvetica "Alpha"
+  footer html scale=0.6 height=13
+    text x=850.41 y=0 w=26.13 h=13 base=10 size=10 color=#000000 font=Helvetica "Page "
+    text x=876.54 y=0 w=5.56 h=13 base=10 size=10 color=#000000 font=Helvetica "1"
+    text x=882.1 y=0 w=8.34 h=13 base=10 size=10 color=#000000 font=Helvetica " / "
+    text x=890.44 y=0 w=5.56 h=13 base=10 size=10 color=#000000 font=Helvetica "3"
+  text x=8 y=0 w=83.58 h=37 base=29 size=32 color=#000000 font=Times-Bold "Alpha"
+  text x=8 y=58.44 w=82.67 h=20 base=73.44 size=16 color=#000000 font=Times-Roman "First section."
+  text x=8 y=98.36 w=104.69 h=29 base=120.36 size=24 color=#000000 font=Times-Bold "Alpha one"
+  text x=8 y=147.28 w=43.1 h=20 base=162.28 size=16 color=#000000 font=Times-Roman "Detail."
+page 2 (object page 2)
+  header html scale=0.6 height=13
+    text x=0 y=0 w=32.22 h=13 base=10 size=10 color=#000000 font=Helvetica-Bold "Report"
+    text x=32.22 y=0 w=8.89 h=13 base=10 size=10 color=#000000 font=Helvetica " - "
+    text x=41.11 y=0 w=20.57 h=13 base=10 size=10 color=#000000 font=Helvetica "Beta"
+  footer html scale=0.6 height=13
+    text x=850.41 y=0 w=26.13 h=13 base=10 size=10 color=#000000 font=Helvetica "Page "
+    text x=876.54 y=0 w=5.56 h=13 base=10 size=10 color=#000000 font=Helvetica "2"
+    text x=882.1 y=0 w=8.34 h=13 base=10 size=10 color=#000000 font=Helvetica " / "
+    text x=890.44 y=0 w=5.56 h=13 base=10 size=10 color=#000000 font=Helvetica "3"
+  text x=8 y=1308 w=62.21 h=37 base=1337 size=32 color=#000000 font=Times-Bold "Beta"
+  text x=8 y=1366.44 w=100.43 h=20 base=1381.44 size=16 color=#000000 font=Times-Roman "Second section."
+page 3 (object page 3)
+  header html scale=0.6 height=13
+    text x=0 y=0 w=32.22 h=13 base=10 size=10 color=#000000 font=Helvetica-Bold "Report"
+    text x=32.22 y=0 w=8.89 h=13 base=10 size=10 color=#000000 font=Helvetica " - "
+    text x=41.11 y=0 w=35.56 h=13 base=10 size=10 color=#000000 font=Helvetica "Gamma"
+  footer html scale=0.6 height=13
+    text x=850.41 y=0 w=26.13 h=13 base=10 size=10 color=#000000 font=Helvetica "Page "
+    text x=876.54 y=0 w=5.56 h=13 base=10 size=10 color=#000000 font=Helvetica "3"
+    text x=882.1 y=0 w=8.34 h=13 base=10 size=10 color=#000000 font=Helvetica " / "
+    text x=890.44 y=0 w=5.56 h=13 base=10 size=10 color=#000000 font=Helvetica "3"
+  text x=8 y=2616 w=110.21 h=37 base=2645 size=32 color=#000000 font=Times-Bold "Gamma"
+  text x=8 y=2674.44 w=88.88 h=20 base=2689.44 size=16 color=#000000 font=Times-Roman "Third section."

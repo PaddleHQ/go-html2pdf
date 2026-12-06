@@ -1,27 +1,41 @@
 package html2pdf_test
 
 import (
-	"testing"
+	"context"
+	"fmt"
+	"log"
 
-	"github.com/PaddleHQ/go-html2pdf"
+	html2pdf "github.com/PaddleHQ/go-html2pdf"
 )
 
-func TestAdd(t *testing.T) {
-	tests := []struct {
-		name string
-		a    int
-		b    int
-		want int
-	}{
-		{name: "positive numbers", a: 1, b: 2, want: 3},
-		{name: "negative numbers", a: -1, b: -2, want: -3},
-		{name: "zero", a: 0, b: 0, want: 0},
+func ExampleFromHTML() {
+	pdf, err := html2pdf.FromHTML(context.Background(), "<h1>Hello</h1><p>Rendered without a browser.</p>")
+	if err != nil {
+		log.Fatal(err)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := html2pdf.Add(tt.a, tt.b); got != tt.want {
-				t.Errorf("Add(%d, %d) = %d, want %d", tt.a, tt.b, got, tt.want)
-			}
-		})
+	fmt.Println(string(pdf[:5]))
+	// Output: %PDF-
+}
+
+func ExampleDocument() {
+	doc := html2pdf.New(
+		html2pdf.PageSize("Letter"),
+		html2pdf.Orientation("Landscape"),
+		// Page options given to New are defaults for every object.
+		html2pdf.FooterCenter("Page [page] of [topage]"),
+	)
+
+	doc.AddCoverHTML("<h1>Quarterly report</h1>")
+	doc.AddTOC(html2pdf.TOCHeaderText("Contents"))
+	doc.AddHTML("<h1>Summary</h1><p>…</p><h1>Details</h1><p>…</p>",
+		html2pdf.HeaderLeft("[section]"),
+		html2pdf.HeaderLine(true),
+	)
+
+	pdf, err := doc.Bytes()
+	if err != nil {
+		log.Fatal(err)
 	}
+	fmt.Println(len(pdf) > 0)
+	// Output: true
 }
