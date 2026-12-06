@@ -82,12 +82,15 @@ func TestInvalidOptionsAreReportedEagerly(t *testing.T) {
 	assert.NoError(t, d.Err())
 
 	d = New(MarginTop("x"), Margins("1", "2", "3", "4furlong"), DPI(-1), Copies(-1), ImageDPI(-5), ImageQuality(101),
-		OutlineDepth(-1), MaxResourceSize(-1))
+		OutlineDepth(-1), MaxResourceSize(-1), MaxPages(-1), MaxBoxes(-2), MaxImagePixels(-3), MaxTotalImagePixels(-4))
 	err := d.Err()
 	for _, want := range []error{ErrInvalidOption, errInvalidLength, errUnknownUnit, errOutOfRange} {
 		assert.ErrorIs(t, err, want)
 	}
-	for _, name := range []string{"MarginLeft", "Copies", "ImageDPI", "ImageQuality", "OutlineDepth", "MaxResourceSize"} {
+	for _, name := range []string{
+		"MarginLeft", "Copies", "ImageDPI", "ImageQuality", "OutlineDepth", "MaxResourceSize",
+		"MaxPages", "MaxBoxes", "MaxImagePixels", "MaxTotalImagePixels",
+	} {
 		assert.ErrorContains(t, err, name)
 	}
 	d.AddHTML("<p>x</p>")
