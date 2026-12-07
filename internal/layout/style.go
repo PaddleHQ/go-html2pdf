@@ -44,8 +44,11 @@ type Style struct {
 	Color, BgColor                   Color
 	BgImage, BgRepeat, BgPos, BgSize string
 
-	Family   []string
+	Family []string
+	// FontSize is the size text is set in: the computed size rounded to
+	// whole pixels (see em).
 	FontSize float64
+	emSize   float64
 	Italic   bool
 	// Weight is the font-weight from 1 to 1000; 0, in a zero Style, means
 	// 400 (see Style.FontWeight).
@@ -208,7 +211,7 @@ func (c *ctx) computeStyleKeyed(decl *css.Computed, p *Style, pv *varEnv) (s *St
 	}
 	sc := styleComputer{
 		c: c, decl: decl, p: p, s: s, env: env,
-		lc: lenCtx{em: p.FontSize, rem: c.remSize, vw: c.cfg.Width, vh: c.cfg.ViewportHeight, strict: c.strict, viewport: &c.usedViewport},
+		lc: lenCtx{em: p.em(), rem: c.remSize, vw: c.cfg.Width, vh: c.cfg.ViewportHeight, strict: c.strict, viewport: &c.usedViewport},
 	}
 	sc.wideKeywords()
 	sc.fontSize()
@@ -243,7 +246,7 @@ func initialStyle(p *Style) *Style {
 		AlignItems: flexStretch, AlignSelf: flexAuto, Shrink: 1, Basis: autoLen,
 		RTL: p.RTL, Opacity: 1,
 		// inherited
-		Visibility: p.Visibility, Color: p.Color, Family: p.Family, FontSize: p.FontSize,
+		Visibility: p.Visibility, Color: p.Color, Family: p.Family, FontSize: p.FontSize, emSize: p.emSize,
 		Italic: p.Italic, Weight: p.Weight, LH: p.LH, TextAlign: p.TextAlign, WebkitAlign: p.WebkitAlign,
 		WhiteSpace: p.WhiteSpace, TextTransform: p.TextTransform, Deco: p.Deco, LetterSp: p.LetterSp, WordSp: p.WordSp,
 		TextIndent: p.TextIndent, BreakWord: p.BreakWord, BreakAll: p.BreakAll, ListType: p.ListType,
@@ -300,7 +303,7 @@ type wideProp struct {
 
 // wideProps lists the properties that inherit and initial copy.
 var wideProps = boxWideProps(map[string]wideProp{
-	"font-size":           {true, func(d, s *Style) { d.FontSize = s.FontSize }},
+	"font-size":           {true, func(d, s *Style) { d.FontSize, d.emSize = s.FontSize, s.emSize }},
 	"display":             {false, func(d, s *Style) { d.Display = s.Display }},
 	"position":            {false, func(d, s *Style) { d.Position = s.Position }},
 	"float":               {false, func(d, s *Style) { d.Float = s.Float }},
@@ -480,15 +483,26 @@ func setKeyword[T ~uint8](table keywordTable[T], v string, dst *T) {
 // fontSize computes font-size, which the other lengths depend on.
 func (sc *styleComputer) fontSize() {
 	s := sc.s
+	size := s.em()
 	if v, ok := sc.val("font-size"); ok {
 		if f, ok := sc.fontSizeValue(v); ok {
-			s.FontSize = f
+			size = f
 		}
 	}
-	if s.FontSize < sc.c.cfg.MinFontSize {
-		s.FontSize = sc.c.cfg.MinFontSize
+	size = max(size, sc.c.cfg.MinFontSize)
+	// QtWebKit sets text in Qt fonts of whole pixel sizes, while em lengths
+	// keep the computed size.
+	s.emSize, s.FontSize = size, pixelRound(size)
+	sc.lc.em = size
+}
+
+// em returns the computed font size, which em lengths resolve against;
+// FontSize is the whole pixel size text is set in.
+func (s *Style) em() float64 {
+	if s.emSize != 0 {
+		return s.emSize
 	}
-	sc.lc.em = s.FontSize
+	return s.FontSize
 }
 
 // fontSizeValue resolves a font-size value.
@@ -499,12 +513,12 @@ func (sc *styleComputer) fontSizeValue(v string) (float64, bool) {
 	}
 	switch v {
 	case "smaller":
-		return p.FontSize / 1.2, true
+		return p.em() / 1.2, true
 	case "larger":
-		return p.FontSize * 1.2, true
+		return p.em() * 1.2, true
 	}
-	if l, ok := parseLength(v, sc.lc); ok && l.exact(p.FontSize) >= 0 {
-		return l.exact(p.FontSize), true
+	if l, ok := parseLength(v, sc.lc); ok && l.exact(p.em()) >= 0 {
+		return l.exact(p.em()), true
 	}
 	return 0, false
 }

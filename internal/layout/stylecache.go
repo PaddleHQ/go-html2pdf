@@ -116,7 +116,7 @@ type inheritedKey struct {
 	color                        Color
 	family                       *string // identity of the Family slice
 	nfamily                      int
-	fontSize                     float64
+	fontSize, emSize             float64
 	italic                       bool
 	weight                       int16
 	lh                           LineHeight
@@ -145,7 +145,7 @@ func inheritedOf(p *Style) inheritedKey {
 	return inheritedKey{
 		rtl: p.RTL, visibility: p.Visibility, color: p.Color,
 		family: sliceData(p.Family), nfamily: len(p.Family),
-		fontSize: p.FontSize, italic: p.Italic, weight: p.Weight, lh: p.LH,
+		fontSize: p.FontSize, emSize: p.emSize, italic: p.Italic, weight: p.Weight, lh: p.LH,
 		textAlign: p.TextAlign, webkitAlign: p.WebkitAlign, whiteSpace: p.WhiteSpace, textTransform: p.TextTransform,
 		vAlign: p.VAlign, vAlignLen: p.VAlignLen, deco: p.Deco,
 		letterSp: p.LetterSp, wordSp: p.WordSp, textIndent: p.TextIndent,

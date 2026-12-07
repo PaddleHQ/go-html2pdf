@@ -26,4 +26,4 @@ page 1 (object page 1)
   text x=0 y=562 w=104.86 h=24 base=579 size=16 color=#000000 font=Times-Roman "Yours sincerely,"
   text x=0 y=626 w=74.19 h=24 base=643 size=16 color=#000000 font=Times-Roman "Jane Writer"
   text x=0 y=650 w=55.1 h=24 base=667 size=16 color=#000000 font=Times-Italic "Director"
-  text x=0 y=674 w=288.89 h=19 base=688 size=13.33 color=#000000 font=Times-Italic "P.S. The enclosed brochure has the full list of options."
+  text x=0 y=674 w=281.67 h=19 base=688 size=13 color=#000000 font=Times-Italic "P.S. The enclosed brochure has the full list of options."

@@ -42,12 +42,29 @@ func TestLengthsTruncateLikeQtWebKit(t *testing.T) {
 	}
 }
 
-// TestFontSizeKeepsFraction checks that font sizes are not truncated like
-// other lengths: QtWebKit keeps the computed size fractional, and em
-// lengths resolve against it.
-func TestFontSizeKeepsFraction(t *testing.T) {
-	r := run(t, reset+`<div style="font-size:0.85em">X</div>`, 896, 0)
-	assert.InDelta(t, 8.5, find(t, r, "X").Size, 0.001)
+// TestFontSizeRoundsForTextOnly checks that text is set in the computed
+// font size rounded to whole pixels, half up, while em lengths and em font
+// sizes resolve against the fractional computed size, as measured from
+// wkhtmltopdf 0.12.6.
+func TestFontSizeRoundsForTextOnly(t *testing.T) {
+	cases := []struct {
+		name, html string
+		size, x    float64 // the marker's text size and left edge
+	}{
+		{"rounds up", `<div style="font-size:13.6px">X</div>`, 14, 0},
+		{"rounds half up", `<div style="font-size:13.5px">X</div>`, 14, 0},
+		{"rounds down", `<div style="font-size:13.49px">X</div>`, 13, 0},
+		{"em margin uses the computed size", `<div style="font-size:13.6px;margin-left:10em">X</div>`, 14, 136},
+		{"em font size inherits the computed size", `<div style="font-size:13.6px"><div style="font-size:2em">X</div></div>`, 27, 0},
+		{"zero stays zero", `<div style="font-size:13.6px"><span style="font-size:0">X</span></div>`, 0, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			it := find(t, run(t, reset+tc.html, 896, 0), "X")
+			assert.InDelta(t, tc.size, it.Size, 0.001, "size")
+			assert.InDelta(t, tc.x, it.X, 0.001, "x")
+		})
+	}
 }
 
 // TestMiddleCellRoundsDown checks that a middle-aligned cell's content

@@ -29,7 +29,7 @@ func Resources(doc *dom.Node, cfg Config) (images, fonts []string) {
 		return nil, nil
 	}
 	c := newCtx(doc, cfg)
-	c.remSize = c.computeStyle(cfg.Cascade.Compute(html), nil).FontSize
+	c.remSize = c.computeStyle(cfg.Cascade.Compute(html), nil).em()
 	w := &resourceWalker{c: c, seen: map[string]bool{}}
 	w.walk(html, nil, nil)
 	for _, k := range w.order {

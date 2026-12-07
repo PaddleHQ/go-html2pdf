@@ -249,7 +249,7 @@ func (c *ctx) buildRoot(doc *dom.Node) *Box {
 		return nil
 	}
 	// The root font size is needed for rem units before the tree is built.
-	c.remSize = c.computeStyle(c.cfg.Cascade.Compute(html), nil).FontSize
+	c.remSize = c.computeStyle(c.cfg.Cascade.Compute(html), nil).em()
 	root := c.build(html, nil, buildEnv{})
 	if c.err != nil || root == nil {
 		return root
