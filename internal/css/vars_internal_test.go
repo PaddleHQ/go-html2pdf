@@ -97,15 +97,15 @@ func TestResolvePending(t *testing.T) {
 		if !assert.True(t, ok && d.Pending != nil, "%s: %s = %+v, want a pending declaration", tt.decl, tt.prop, d) {
 			continue
 		}
-		c := &Computed{decls: map[string]string{tt.prop: d.Value}, pending: map[string]*VarDecl{tt.prop: d.Pending}}
+		c := &Computed{decls: map[string]Value{tt.prop: d.Value}, pending: map[string]*VarDecl{tt.prop: d.Pending}}
 		got, ok := c.Resolve(tt.prop, lookupIn(vars))
-		assert.Equal(t, tt.want, got, "%s: %s", tt.decl, tt.prop)
+		assert.Equal(t, tt.want, got.s, "%s: %s", tt.decl, tt.prop)
 		assert.Equal(t, tt.ok, ok, "%s: %s ok", tt.decl, tt.prop)
 	}
 	// A longhand declared after a shorthand with var() still wins.
 	d := decls("margin: var(--m); margin-top: 9px")
-	assert.Equal(t, Declaration{Name: "margin-top", Value: "9px"}, d["margin-top"], "cascade order lost")
-	assert.Equal(t, &VarDecl{Prop: "margin", Value: "var(--m)"}, d["margin-left"].Pending, "cascade order lost: margin-left not pending")
+	assert.Equal(t, Declaration{Name: "margin-top", Value: Value{"9px"}}, d["margin-top"], "cascade order lost")
+	assert.Equal(t, &VarDecl{Prop: "margin", Value: Value{"var(--m)"}}, d["margin-left"].Pending, "cascade order lost: margin-left not pending")
 }
 
 // pendingProps maps each pending longhand of c to the property its var()
@@ -129,14 +129,14 @@ func TestCustomPropertyCascade(t *testing.T) {
 		#a::before { content: var(--label, "x"); --label: "b" }
 	`, Options{Media: "print"}), OriginAuthor)
 	c.Add(Parse(`#p { --user: u }`, Options{}), OriginUser)
-	a := c.Compute(findID(t, doc, "a")).decls
+	a := c.Compute(findID(t, doc, "a")).strs()
 	for k, want := range map[string]string{"--inline": "3px", "--Imp": "yes", "--cls": "var(--root)", "--media": "print"} {
 		assert.Equal(t, want, a[k], "%s", k)
 	}
-	assert.Equal(t, "1px", c.Compute(doc.Find("html")).decls["--root"], ":root --root")
-	assert.Equal(t, "u", c.Compute(findID(t, doc, "p")).decls["--user"], "user sheet --user")
+	assert.Equal(t, "1px", c.Compute(doc.Find("html")).strs()["--root"], ":root --root")
+	assert.Equal(t, "u", c.Compute(findID(t, doc, "p")).strs()["--user"], "user sheet --user")
 	b := c.ComputePseudo(findID(t, doc, "a"), "before")
-	assert.Equal(t, `"b"`, b.decls["--label"], "::before --label")
+	assert.Equal(t, `"b"`, b.strs()["--label"], "::before --label")
 	assert.Equal(t, map[string]string{"content": "content"}, pendingProps(b), "::before content is not pending")
 }
 
@@ -153,7 +153,7 @@ func TestResolve(t *testing.T) {
 	for prop, want := range map[string]string{"margin-top": "9px", "margin-left": "2px", "color": "green"} {
 		got, ok := r.Resolve(prop, lookup)
 		assert.True(t, ok, prop)
-		assert.Equal(t, want, got, prop)
+		assert.Equal(t, want, got.s, prop)
 	}
 	_, ok := r.Resolve("width", lookup)
 	assert.False(t, ok, "undeclared")

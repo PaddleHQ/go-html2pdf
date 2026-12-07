@@ -250,7 +250,7 @@ func mirrorIndent(st *Style, tag string, decl *css.Computed) {
 	}
 	for _, prop := range [2]string{"padding", "margin"} {
 		l, lok := decl.Get(prop + "-left")
-		if !lok || l != "40px" || decl.Has(prop+"-right") {
+		if !lok || l.String() != "40px" || decl.Has(prop+"-right") {
 			continue
 		}
 		if prop == "padding" {

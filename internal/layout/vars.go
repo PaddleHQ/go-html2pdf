@@ -128,7 +128,7 @@ func (r *varResolver) resolve(name string) (string, bool) {
 	}
 	r.state[name] = varActive
 	r.stack = append(r.stack, name)
-	v, ok := r.substitute(name, raw)
+	v, ok := r.substitute(name, raw.String())
 	r.stack = r.stack[:len(r.stack)-1]
 	r.state[name] = varDone
 	ok = ok && !r.inCycle[name]

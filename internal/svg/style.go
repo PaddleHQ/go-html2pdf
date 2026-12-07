@@ -27,7 +27,7 @@ func (p props) get(name string) string {
 	if p.css != nil {
 		if p.css.Has(name) {
 			v, _ := p.css.Resolve(name, lookupIn(p.vars))
-			return strings.TrimSpace(v)
+			return strings.TrimSpace(v.String())
 		}
 	}
 	return strings.TrimSpace(p.n.Attr(name))
@@ -44,7 +44,7 @@ func lookupIn(vars map[string]string) func(string) (string, bool) {
 // inheritVars computes the custom properties of an element: the parent's,
 // overridden by the element's own declarations with var() substituted. The
 // parent's map is returned, and own is false, when there are none.
-func inheritVars(decls iter.Seq2[string, string], parent map[string]string) (vars map[string]string, own bool) {
+func inheritVars(decls iter.Seq2[string, css.Value], parent map[string]string) (vars map[string]string, own bool) {
 	for name, v := range decls {
 		if !css.IsCustomProp(name) {
 			continue
@@ -55,7 +55,7 @@ func inheritVars(decls iter.Seq2[string, string], parent map[string]string) (var
 				vars = map[string]string{}
 			}
 		}
-		if sub, ok := css.Substitute(v, lookupIn(parent)); ok {
+		if sub, ok := css.Substitute(v.String(), lookupIn(parent)); ok {
 			vars[name] = sub
 		} else {
 			delete(vars, name)

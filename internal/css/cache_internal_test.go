@@ -86,11 +86,11 @@ func TestComputeCacheReset(t *testing.T) {
 	c := NewCascade()
 	c.Add(Parse(`p { color: red; background: url(a.png) }`, Options{}), OriginAuthor)
 	p := dom.Parse(`<p style="list-style-image: url(b.png)">x</p>`).Find("p")
-	require.Equal(t, "red", c.Compute(p).decls["color"])
+	require.Equal(t, "red", c.Compute(p).strs()["color"])
 	c.Add(Parse(`p { color: blue }`, Options{}), OriginAuthor)
-	assert.Equal(t, "blue", c.Compute(p).decls["color"], "after Add")
+	assert.Equal(t, "blue", c.Compute(p).strs()["color"], "after Add")
 	c.SetBaseURL("http://ex.com/d/")
-	assert.Equal(t, `url("http://ex.com/d/b.png")`, c.Compute(p).decls["list-style-image"], "after SetBaseURL")
+	assert.Equal(t, `url("http://ex.com/d/b.png")`, c.Compute(p).strs()["list-style-image"], "after SetBaseURL")
 }
 
 func TestAddResetsElementMemos(t *testing.T) {

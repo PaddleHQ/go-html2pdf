@@ -9,8 +9,9 @@ import (
 
 // Declaration is a single longhand property declaration.
 type Declaration struct {
-	Name, Value string
-	Important   bool
+	Name      string
+	Value     Value
+	Important bool
 	// Pending is set when the value holds var() and so cannot be expanded
 	// or validated until the variables are known. The longhands of one
 	// shorthand share it; Value is then its unsubstituted value.
@@ -149,7 +150,7 @@ func ParseDeclarations(block, baseURL string) []Declaration {
 		if IsCustomProp(d.name) {
 			// Custom properties cascade and inherit as written; var()
 			// references in them are resolved per element (see Substitute).
-			out = append(out, Declaration{Name: d.name, Value: v, Important: d.important})
+			out = append(out, Declaration{Name: d.name, Value: Value{v}, Important: d.important})
 			continue
 		}
 		if v == "" {
@@ -237,7 +238,7 @@ func expand(dst []Declaration, name, v string, imp bool) []Declaration {
 		if lv, ok := longhandValue(name, v); ok {
 			lv, quirky := quirksValue(name, lv)
 			if validLonghand(name, lv) {
-				dst = append(dst, Declaration{Name: name, Value: lv, Important: imp, Quirky: quirky})
+				dst = append(dst, Declaration{Name: name, Value: Value{lv}, Important: imp, Quirky: quirky})
 			}
 		}
 		return dst
@@ -353,7 +354,7 @@ func appendOverflow(buf, f []string) (vals []string, ok bool) {
 // appendAll appends one declaration per longhand, all with the value v.
 func appendAll(dst []Declaration, longs []string, v string, imp bool) []Declaration {
 	for _, l := range longs {
-		dst = append(dst, Declaration{Name: l, Value: v, Important: imp})
+		dst = append(dst, Declaration{Name: l, Value: Value{v}, Important: imp})
 	}
 	return dst
 }
@@ -361,7 +362,7 @@ func appendAll(dst []Declaration, longs []string, v string, imp bool) []Declarat
 // appendLongs appends one declaration per longhand with the matching value.
 func appendLongs(dst []Declaration, longs, vals []string, imp bool) []Declaration {
 	for i, l := range longs {
-		dst = append(dst, Declaration{Name: l, Value: vals[i], Important: imp})
+		dst = append(dst, Declaration{Name: l, Value: Value{vals[i]}, Important: imp})
 	}
 	return dst
 }

@@ -112,7 +112,7 @@ func TestSelectorMatchingAgreesWithBacktracking(t *testing.T) {
 				misses++
 			}
 			require.Equal(t, want, sels[0].match(&matchCtx{}, n, 0), "%q on <%s>: match vs backtracking", src, n.Tag)
-			require.Equal(t, want, cas.Compute(n).decls["color"] == "red", "%q on <%s>: cascade vs backtracking", src, n.Tag)
+			require.Equal(t, want, cas.Compute(n).strs()["color"] == "red", "%q on <%s>: cascade vs backtracking", src, n.Tag)
 		}
 	}
 	assert.GreaterOrEqual(t, hits, 100, "matches")
@@ -154,7 +154,7 @@ func TestManyClassesManyRules(t *testing.T) {
 	start := time.Now()
 	divs, ps := doc.FindAll("div"), doc.FindAll("p")
 	for i := range divs {
-		d, p := cas.Compute(divs[i]).decls, cas.Compute(ps[i]).decls
+		d, p := cas.Compute(divs[i]).strs(), cas.Compute(ps[i]).strs()
 		require.Equal(t, fmt.Sprintf("%dpx", k-1), d["margin-left"], "margin-left")
 		require.Equal(t, "3px", d["padding-left"], "padding-left")
 		require.Equal(t, "red", p["color"], "color")
