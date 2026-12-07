@@ -31,6 +31,13 @@ type formField struct {
 	multiline   bool
 }
 
+// pageStrut is how a block moves to the next page as a whole: on is set
+// when it does, to its new top.
+type pageStrut struct {
+	on bool
+	to float64
+}
+
 // Box is a node of the box tree.
 type Box struct {
 	// brokenAlt marks an image that failed to load and is outlined in
@@ -39,7 +46,7 @@ type Box struct {
 	// strut marks a block, as last laid out, that is to move to the next
 	// page as a whole: its first line crossed a page boundary, or its first
 	// child moved for that reason (QtWebKit's pagination strut).
-	strut bool
+	strut pageStrut
 
 	Kind BoxKind
 	Node *dom.Node

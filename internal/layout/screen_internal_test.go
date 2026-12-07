@@ -54,10 +54,44 @@ func TestStaleRowHeightInCSSTable(t *testing.T) {
 	assert.InDelta(t, 27, y("R2")-y("R1"), 0.01)
 }
 
-func TestStaleRowHeightSkipsAvoidRows(t *testing.T) {
+func TestStaleRowHeightSkipsAvoidRowCellLines(t *testing.T) {
 	r := run(t, rowsTable(`<tr style="page-break-inside:avoid">`, ""), 400, 100)
 	y := func(s string) float64 { return find(t, r, s).Y }
 	assert.InDelta(t, 20, y("R2")-y("R1"), 0.01)
+}
+
+// TestStaleRowHeightInAvoidRowBlocks checks that lines of a block inside a
+// cell move to the next page in a row avoiding breaks too, as wkhtmltopdf
+// 0.12.6 lays them out: only the cell's own lines stay.
+func TestStaleRowHeightInAvoidRowBlocks(t *testing.T) {
+	inP := func(doc string) string {
+		for i := 1; i <= 10; i++ {
+			doc = strings.Replace(doc, fmt.Sprintf("<td>R%d</td>", i), fmt.Sprintf("<td><p>R%d</p></td>", i), 1)
+		}
+		return doc
+	}
+	avoid := run(t, inP(rowsTable(`<tr style="page-break-inside:avoid">`, "")), 400, 100)
+	plain := run(t, inP(rowsTable("<tr>", "")), 400, 100)
+	for i := 1; i <= 10; i++ {
+		s := fmt.Sprintf("R%d", i)
+		assert.InDelta(t, find(t, plain, s).Y, find(t, avoid, s).Y, 0.01, s)
+	}
+	assert.Greater(t, find(t, avoid, "R2").Y-find(t, avoid, "R1").Y, 20.0, "R1 keeps its screen-layout height")
+}
+
+// TestAvoidRowCellLinesStayAcrossPages checks that the cell's own lines in a
+// row avoiding breaks and taller than a page stay where they are laid out,
+// across a boundary, as in wkhtmltopdf 0.12.6.
+func TestAvoidRowCellLinesStayAcrossPages(t *testing.T) {
+	lines := "R1<br>R2<br>R3<br>R4<br>R5<br>R6<br>R7"
+	doc := func(tr string) string {
+		return reset + `<style>table{border-spacing:0} td{padding:0}</style><table width="100%">` +
+			`<tr><td style="height:35px"></td></tr>` + tr + `<td>` + lines + `</td></tr></table>`
+	}
+	avoid := run(t, doc(`<tr style="page-break-inside:avoid">`), 400, 100)
+	assert.InDelta(t, 95, find(t, avoid, "R4").Y, 0.01, "R4 stays across the boundary at 100")
+	plain := run(t, doc("<tr>"), 400, 100)
+	assert.Greater(t, find(t, plain, "R4").Y, 95.0, "a plain row's line moves")
 }
 
 func TestMovedRowKeepsStaleHeight(t *testing.T) {

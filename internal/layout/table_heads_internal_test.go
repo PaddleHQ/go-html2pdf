@@ -2,6 +2,7 @@ package layout
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -35,6 +36,27 @@ func TestHeadOverlaysSplitRow(t *testing.T) {
 	}
 	require.Positive(t, lastAt)
 	assert.Greater(t, headAt, lastAt, "the last header is drawn after the row")
+}
+
+// TestHeadCopyKeepsItsLines checks that a header repeated at the top of a
+// page is the first layout's copy, as wkhtmltopdf 0.12.6 paints it: its line
+// with glyphs above the line box stays put, not moved onto the page.
+func TestHeadCopyKeepsItsLines(t *testing.T) {
+	var b strings.Builder
+	b.WriteString(reset + `<style>table{border-spacing:0} td{padding:0}</style><table width="100%">`)
+	b.WriteString(`<thead><tr><td><p style="line-height:4px">HEAD</p></td></tr></thead><tbody>`)
+	for i := 1; i <= 8; i++ {
+		fmt.Fprintf(&b, "<tr><td>R%d</td></tr>", i)
+	}
+	r := run(t, b.String()+"</tbody></table>", 400, 100)
+	var heads []float64
+	for _, it := range r.Items {
+		if it.Kind == IText && it.Text == "HEAD" {
+			heads = append(heads, it.Y)
+		}
+	}
+	require.Len(t, heads, 2)
+	assert.InDelta(t, heads[0]+100, heads[1], 0.01, "the copy sits where the header does on page 1")
 }
 
 func TestHeadOverlayNeedsABodyRow(t *testing.T) {
