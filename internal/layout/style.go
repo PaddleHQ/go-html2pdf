@@ -420,7 +420,9 @@ func (sc *styleComputer) wideKeywords() {
 	}
 }
 
-// length reads a length property into dst.
+// length reads a length property into dst. A pixel length is truncated to
+// whole pixels here, as QtWebKit's integer layout uses it; percentages are
+// truncated once resolved (see Length.px).
 func (sc *styleComputer) length(name string, dst *Length, allowAuto, allowNone bool) {
 	v, ok := sc.val(name)
 	if !ok {
@@ -433,18 +435,22 @@ func (sc *styleComputer) length(name string, dst *Length, allowAuto, allowNone b
 		*dst = noneLen
 	default:
 		if l, ok := parseLength(v, sc.lc); ok {
+			if l.U == UPx {
+				l.V = lengthTrunc(l.V)
+			}
 			*dst = l
 		}
 	}
 }
 
-// px reads a pixel length property, where normal is 0, into dst.
+// px reads a pixel length property, where normal is 0, into dst, truncated
+// to whole pixels as QtWebKit's integer spacing and indent are.
 func (sc *styleComputer) px(name string, dst *float64) {
 	if v, ok := sc.val(name); ok {
 		if v == kwNormal {
 			*dst = 0
 		} else if l, ok := parseLength(v, sc.lc); ok && l.U == UPx {
-			*dst = l.V
+			*dst = lengthTrunc(l.V)
 		}
 	}
 }
@@ -497,8 +503,8 @@ func (sc *styleComputer) fontSizeValue(v string) (float64, bool) {
 	case "larger":
 		return p.FontSize * 1.2, true
 	}
-	if l, ok := parseLength(v, sc.lc); ok && l.px(p.FontSize) >= 0 {
-		return l.px(p.FontSize), true
+	if l, ok := parseLength(v, sc.lc); ok && l.exact(p.FontSize) >= 0 {
+		return l.exact(p.FontSize), true
 	}
 	return 0, false
 }
@@ -722,14 +728,15 @@ func (sc *styleComputer) side(i int, side string) {
 	}
 }
 
-// borderWidth returns the border width of a side, if it has a border.
+// borderWidth returns the border width of a side, if it has a border, in
+// the whole pixels of QtWebKit's integer border widths.
 func (sc *styleComputer) borderWidth(side string) float64 {
 	w := 3.0
 	if v, ok := sc.val("border-" + side + "-width"); ok {
 		if k, ok := borderWidthKeywords[v]; ok {
 			w = k
 		} else if l, ok := parseLength(v, sc.lc); ok && l.U == UPx && l.V >= 0 {
-			w = l.V
+			w = lengthTrunc(l.V)
 		}
 	}
 	return w
@@ -799,18 +806,19 @@ func (sc *styleComputer) table() {
 	}
 }
 
-// borderSpacing applies a border-spacing value.
+// borderSpacing applies a border-spacing value, in whole pixels as
+// QtWebKit's integer spacing is.
 func (sc *styleComputer) borderSpacing(v string) {
 	s := sc.s
 	parts := valueFields(v)
 	if len(parts) > 0 {
 		if l, ok := parseLength(parts[0], sc.lc); ok {
-			s.Spacing = [2]float64{l.V, l.V}
+			s.Spacing = [2]float64{lengthTrunc(l.V), lengthTrunc(l.V)}
 		}
 	}
 	if len(parts) > 1 {
 		if l, ok := parseLength(parts[1], sc.lc); ok {
-			s.Spacing[1] = l.V
+			s.Spacing[1] = lengthTrunc(l.V)
 		}
 	}
 }

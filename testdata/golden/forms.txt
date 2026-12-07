@@ -1,4 +1,4 @@
-# forms: width=400 page=0 height=352.48 overflow=398 background=#00000000
+# forms: width=400 page=0 height=351.8 overflow=398 background=#00000000
 page 1
   text x=0 y=13 w=34.67 h=18 base=26 size=13 color=#000000 font=Helvetica "Name"
   rect x=90 y=4 w=149 h=22 color=#ffffff border[t:1 solid #757575 r:1 solid #757575 b:1 solid #757575 l:1 solid #757575] radius[2 2 2 2]
@@ -34,7 +34,7 @@ page 1
   text x=54.97 y=271.8 w=40.46 h=18 base=284.8 size=13 color=#000000 font=Helvetica "Cancel"
   rect x=106.04 y=269.8 w=43 h=22 color=#f0f0f0 border[t:1 solid #757575 r:1 solid #757575 b:1 solid #757575 l:1 solid #757575] radius[2 2 2 2]
   text x=113.04 y=271.8 w=28.9 h=18 base=284.8 size=13 color=#000000 font=Helvetica "Plain"
-  rect x=2 y=295.8 w=396 h=56.68 border[t:2 solid #c0c0c0 r:2 solid #c0c0c0 b:2 solid #c0c0c0 l:2 solid #c0c0c0]
-  text x=15.75 y=302.35 w=36.13 h=18 base=315.35 size=13 color=#000000 font=Helvetica "Group"
-  rect x=13.75 y=320.35 w=149 h=22 color=#ffffff border[t:1 solid #757575 r:1 solid #757575 b:1 solid #757575 l:1 solid #757575] radius[2 2 2 2]
-  field x=13.75 y=320.35 w=149 h=22 field=text name="" on=false "inside"
+  rect x=2 y=295.8 w=396 h=56 border[t:2 solid #c0c0c0 r:2 solid #c0c0c0 b:2 solid #c0c0c0 l:2 solid #c0c0c0]
+  text x=15 y=301.8 w=36.13 h=18 base=314.8 size=13 color=#000000 font=Helvetica "Group"
+  rect x=13 y=319.8 w=149 h=22 color=#ffffff border[t:1 solid #757575 r:1 solid #757575 b:1 solid #757575 l:1 solid #757575] radius[2 2 2 2]
+  field x=13 y=319.8 w=149 h=22 field=text name="" on=false "inside"

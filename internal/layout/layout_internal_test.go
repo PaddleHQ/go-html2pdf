@@ -541,7 +541,7 @@ func TestBrokenImageOutline(t *testing.T) {
 
 	r := run(t, reset+`<img alt="Seller Inc." src="missing.png" style="height:45px">`, 400, 0)
 	x0, y0, x1, y1 := outline(r)
-	assert.InDelta(t, altW, x1-x0, 0.01, "width is the alt text's, not the aspect ratio's")
+	assert.InDelta(t, math.Round(altW), x1-x0, 0.01, "width is the alt text's, rounded, not the aspect ratio's")
 	assert.InDelta(t, 45, y1-y0, 0.01, "height")
 	assert.False(t, text(r), "alt text does not fit inside the outline")
 

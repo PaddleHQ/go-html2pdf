@@ -3,4 +3,4 @@
 object 0 kind=0 scale=0.6 viewport=896px pageheight=605px pages=1 first=0
 page 1 (object page 1)
   text x=8 y=0 w=189.84 h=33 base=26 size=28 color=#000000 font=Helvetica-Bold "Landscape A5"
-  text x=8 y=51.76 w=199.19 h=16 base=64.76 size=14 color=#000000 font=Helvetica "Narrow page height, wide width."
+  text x=8 y=51 w=199.19 h=16 base=64 size=14 color=#000000 font=Helvetica "Narrow page height, wide width."

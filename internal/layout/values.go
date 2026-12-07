@@ -48,8 +48,19 @@ var (
 	noneLen = Length{U: UNone}
 )
 
-// px resolves the length against a percentage base; auto and none give 0.
+// px resolves the length against a percentage base to the whole pixels
+// QtWebKit lays out with: its integer layout truncates every used length
+// toward zero (Length::calcValue). Auto and none give 0.
 func (l Length) px(base float64) float64 {
+	if l.U == UPx {
+		return lengthTrunc(l.V)
+	}
+	return pixelTrunc(l.exact(base))
+}
+
+// exact resolves the length against a percentage base without truncating,
+// for values QtWebKit keeps fractional, such as font sizes.
+func (l Length) exact(base float64) float64 {
 	switch l.U {
 	case UPx:
 		return l.V
@@ -131,6 +142,16 @@ func pixelTrunc(v float64) float64 {
 		return -math.Floor(-v + 1e-6)
 	}
 	return math.Floor(v + 1e-6)
+}
+
+// lengthTrunc converts a CSS length to whole pixels as QtWebKit does
+// (roundForImpreciseConversion): toward zero, after moving it 0.01 away
+// from zero, so that 0.99px is 1px.
+func lengthTrunc(v float64) float64 {
+	if v < 0 {
+		return -math.Floor(-v + 0.01)
+	}
+	return math.Floor(v + 0.01)
 }
 
 // clampLength limits a finite or infinite length to ±maxLength.
