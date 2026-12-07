@@ -14,5 +14,5 @@ page 1
   text x=0 y=210 w=30.35 h=20 base=225 size=14 color=#000000 font=Helvetica "z100"
   rect x=10 y=10 w=100 h=100 color=#cc0000
   text x=10 y=10 w=28.01 h=20 base=25 size=14 color=#000000 font=Helvetica "A z2"
-  rect x=0 y=250 w=100 h=60 color=#888888
-  text x=0 y=250 w=27.23 h=20 base=265 size=14 color=#000000 font=Helvetica "F z2"
+  rect x=0 y=220 w=100 h=60 color=#888888
+  text x=0 y=220 w=27.23 h=20 base=235 size=14 color=#000000 font=Helvetica "F z2"
