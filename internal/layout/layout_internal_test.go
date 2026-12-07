@@ -518,6 +518,20 @@ func TestIntrinsicWidthsInWholePixelWords(t *testing.T) {
 	assert.InDelta(t, 47, rd[0].W, 0.01, "a word's width in whole pixels")
 }
 
+// TestPreformattedIntrinsicWidth checks that preserved text is measured for
+// intrinsic widths as it is laid out, word by word in whole pixels, so a
+// shrink-to-fit box holds it.
+func TestPreformattedIntrinsicWidth(t *testing.T) {
+	for _, ws := range []string{"pre", "pre-wrap"} {
+		r := run(t, reset+`<div style="float:left;background:red;font-size:12px;white-space:`+ws+`">aa  aa	aa</div>`, 400, 0)
+		rd := rects(r, red)
+		require.Len(t, rd, 1)
+		// 13 + 2×3 + 13 + 8×3 + 13
+		assert.InDelta(t, 69, rd[0].W, 0.01, "%s width", ws)
+		assert.InDelta(t, 20, rd[0].H, 0.01, "%s on one line", ws)
+	}
+}
+
 // TestTextRunsStartOnWholePixels checks that a run of text after another
 // starts where the words and spaces before it end in whole pixels, as in
 // wkhtmltopdf 0.12.6, not where their exact advances do.

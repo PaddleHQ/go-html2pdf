@@ -1559,7 +1559,17 @@ func (m *textMeasure) line(ln string, mn, cur *float64) {
 // before it on the line.
 func (m *textMeasure) lineWidth(ln string, cur float64) float64 {
 	if m.ws == wsPre || m.ws == wsPreWrap {
-		return m.measure(strings.ReplaceAll(ln, "\t", "        "))
+		ln = strings.ReplaceAll(ln, "\t", "        ")
+		if m.kern {
+			return m.measure(ln)
+		}
+		w := float64(strings.Count(ln, " ")) * m.c.spaceWidth(m.st, m.sel)
+		for f := range strings.SplitSeq(ln, " ") {
+			if f != "" {
+				w += pixelRound(m.measure(f))
+			}
+		}
+		return w
 	}
 	return m.collapsed(ln, cur)
 }
