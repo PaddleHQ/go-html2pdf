@@ -72,6 +72,25 @@ func (v Value) URL() (string, bool) {
 	return ref, true
 }
 
+// FirstURL returns the unescaped reference of the first url() in v, also
+// one nested in a function such as image-set().
+func (v Value) FirstURL() (string, bool) {
+	for i := 0; ; {
+		t, j := nextToken(v.s, i)
+		switch {
+		case t.kind == tkEOF:
+			return "", false
+		case t.kind == tkURL:
+			return t.value, true
+		case t.kind == tkFunction && strings.EqualFold(t.value, "url"):
+			if ref, _, ok := CutURL(v.s[i:]); ok {
+				return ref, true
+			}
+		}
+		i = j
+	}
+}
+
 // Str returns the unescaped content of v when it is a single string.
 func (v Value) Str() (string, bool) {
 	t, whole := firstToken(v.s)

@@ -145,6 +145,21 @@ func TestLineHeightNumbersAreBounded(t *testing.T) {
 	}
 }
 
+func TestBackgroundImageURL(t *testing.T) {
+	c := &ctx{cfg: Config{Width: 800}, remSize: 16}
+	root := c.computeStyle(nil, nil)
+	for v, want := range map[string]string{
+		`url("http://ex.com/a\"b.png")`: `http://ex.com/a"b.png`,
+		`url("http://ex.com/a\\b.png")`: `http://ex.com/a\b.png`,
+		`url(a.png), url(b.png)`:        "a.png",
+		"linear-gradient(red, blue)":    "",
+		"none":                          "",
+	} {
+		got := c.computeStyle(cascaded(map[string]string{"background-image": v}), root).BgImage
+		assert.Equal(t, want, got, "background-image: %s", v)
+	}
+}
+
 func TestFlexKeywords(t *testing.T) {
 	c := &ctx{cfg: Config{Width: 800}, remSize: 16}
 	root := c.computeStyle(nil, nil)

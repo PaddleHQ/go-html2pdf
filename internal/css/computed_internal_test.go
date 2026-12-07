@@ -100,6 +100,21 @@ func TestValueURLAndStr(t *testing.T) {
 	_, ok = ValueOf(`url(#g) red`).URL()
 	assert.False(t, ok, "url() followed by more")
 
+	for in, want := range map[string]string{
+		`url("a\"b.png")`:            `a"b.png`,
+		`url(a.png), url(b.png)`:     "a.png",
+		`image-set(url("x.png") 1x)`: "x.png",
+		`url(a\)b.png) no-repeat`:    "a)b.png",
+	} {
+		got, ok := ValueOf(in).FirstURL()
+		assert.True(t, ok, "%s", in)
+		assert.Equal(t, want, got, "%s", in)
+	}
+	for _, in := range []string{"none", "linear-gradient(red, blue)", "url(a b)", ""} {
+		_, ok := ValueOf(in).FirstURL()
+		assert.False(t, ok, "%s", in)
+	}
+
 	s, ok := ValueOf(`"It\'s"`).Str()
 	assert.True(t, ok)
 	assert.Equal(t, "It's", s)
