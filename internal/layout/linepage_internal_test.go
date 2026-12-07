@@ -56,7 +56,10 @@ func TestLinesPaginateByGlyphs(t *testing.T) {
 		{"glyphs taller than the line", 75, `<div style="line-height:10px">A<br>B<br>C</div>`, "C", 101},
 		{"a first child takes its parent along", 80, `<div style="padding-top:6px"><p>A<br>B</p></div>`, "A", 106},
 		{"a later child moves alone", 76, `<div style="padding-top:6px"><div style="height:4px"></div><p>A<br>B</p></div>`, "A", 100},
-		{"a block starting the page stays", 100, `<div style="line-height:10px">A</div>`, "A", 100},
+		{"a block starting the page moves by its glyphs above it", 100, `<div style="line-height:10px">A</div>`, "A", 101},
+		{"glyphs above a block's top start the page", 101, `<p style="line-height:4px">A</p>`, "A", 104},
+		{"a parent moves as far, its padding coming on top", 93, `<div style="padding-top:1px"><p style="line-height:4px">A</p></div>`, "A", 105},
+		{"glyphs above the document cross no page", 0, `<p style="line-height:4px">A</p>`, "A", 0},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

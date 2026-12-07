@@ -839,7 +839,7 @@ func (sc screenRow) apply(cells []*tCell) {
 func (t *tableLayout) screenHeights(ri int, s snapshot, cur, h float64) screenRow {
 	c := t.c
 	r := t.g.rows[ri]
-	if !t.sizesByScreen(r) {
+	if !t.sizesByScreen() {
 		return screenRow{}
 	}
 	cells := r.cells
@@ -883,11 +883,12 @@ func (t *tableLayout) relayScreen(ri int, s snapshot, at, cur float64) screenRow
 	return sc
 }
 
-// sizesByScreen reports whether row r is sized at its screen offset.
-func (t *tableLayout) sizesByScreen(r *tRow) bool {
+// sizesByScreen reports whether the table's rows are sized at their screen
+// offsets.
+func (t *tableLayout) sizesByScreen() bool {
 	// Tables nested in a row laid out at its screen offset keep their plain
 	// heights: sizing them too would multiply the work by each level.
-	return t.screen != nil && t.c.paginating() && t.c.screenAt == 0 && (r.b == nil || !r.b.St.AvoidInside)
+	return t.screen != nil && t.c.paginating() && t.c.screenAt == 0
 }
 
 // screenKey identifies a row laid out at a position with a height.
@@ -927,12 +928,14 @@ func (t *tableLayout) newPage(r *tRow, cur float64) float64 {
 func (t *tableLayout) repeatRows(from, to int, y float64) float64 {
 	c := t.c
 	start := len(c.items)
+	c.copying++
 	for ri := from; ri < to; ri++ {
 		c.boxes += t.rowBoxes(ri)
 		hh := t.placeRow(ri, y)
 		t.finishRow(ri, y, hh)
 		y += hh + t.vs
 	}
+	c.copying--
 	for i := start; i < len(c.items); i++ {
 		if k := c.items[i].Kind; k == IAnchor || k == IHeading {
 			c.items[i] = Item{Kind: INone}
@@ -1057,7 +1060,13 @@ func (t *tableLayout) placeCell(cell *tCell, y, h float64) float64 {
 		cx = xs[0] + (xs[t.g.ncols] - hs) - (xs[cell.col+cell.cs] - hs)
 	}
 	leave := c.enterCell(cell.b.Node, y, cw)
+	outer := c.wholeLines
+	c.wholeLines = nil
+	if r := t.g.rows[cell.row].b; r != nil && r.St.AvoidInside {
+		c.wholeLines = cell.b
+	}
 	cell.h = c.layoutBlock(cell.b, cx, y, cw, max(cw-c.hExtra(cell.b, cw), 0))
+	c.wholeLines = outer
 	leave()
 	cell.bg = cell.b.bgIdx
 	cell.end = len(c.items)

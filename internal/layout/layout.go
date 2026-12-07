@@ -114,6 +114,14 @@ type ctx struct {
 	// rowStruts is how far the table rows laid out since it was reset moved
 	// down to start a page (see tableLayout.row).
 	rowStruts float64
+	// wholeLines is the cell being laid out whose own lines don't move to
+	// the next page, as in QtWebKit: one in a row avoiding breaks inside.
+	// Lines of blocks inside it still do.
+	wholeLines *Box
+	// copying counts the repeated header and footer rows being laid out:
+	// QtWebKit paints them from their first layout, so their lines don't
+	// move to a page again.
+	copying int
 	// screenMemo holds the screen-layout heights of rows laid out at a
 	// position, so laying a row out again there reuses them instead of
 	// re-running the extra layouts of every table nested in it; screenAt
@@ -1253,10 +1261,11 @@ type kidsLayout struct {
 }
 
 // moved records that the in-flow child about to be laid out moved to the
-// next page as a whole (strut): the first child takes its parent along.
-func (l *kidsLayout) moved(strut bool) {
-	if strut && l.first && takesStrut(l.b) {
-		l.b.strut = true
+// next page as a whole (strut): the first child takes its parent along, to
+// the child's new top, the child's own offset coming on top.
+func (l *kidsLayout) moved(s pageStrut) {
+	if s.on && l.first && takesStrut(l.b) {
+		l.b.strut = s
 	}
 }
 
@@ -1326,26 +1335,45 @@ func (c *ctx) kidTop(l *kidsLayout, k *Box) float64 {
 // A child moving whole (strut) whose parent will move with it (carry) is
 // left for the parent to lay out again, which keeps a deep chain of first
 // children from laying each level out again in turn.
-func (c *ctx) layoutKid(k *Box, kx, cy, kw float64, carry bool) (ky, h float64, strut bool) {
+func (c *ctx) layoutKid(k *Box, kx, cy, kw float64, carry bool) (ky, h float64, strut pageStrut) {
 	outer := c.kid
 	c.kid = kidFrame{k, cy}
 	defer func() { c.kid = outer }()
 	s := c.snap()
-	c.orphanMove, k.strut = nil, false
+	c.orphanMove, k.strut = nil, pageStrut{}
 	h = c.layoutBlock(k, kx, cy, kw, -1)
 	orphaned := c.orphanMove == k && !c.atPageTop(cy) && h <= c.cfg.PageHeight+eps
-	strut = k.strut && !c.atPageTop(cy)
-	c.orphanMove, k.strut = nil, false
-	if strut && carry {
-		return cy, h, true
+	c.orphanMove = nil
+	strut = k.takeStrut(cy)
+	if strut.on && carry {
+		return cy, h, strut
 	}
-	if unbreakable(k) && c.straddles(cy, h) || orphaned || strut {
+	if unbreakable(k) && c.straddles(cy, h) || orphaned || strut.on {
 		c.restore(s)
-		cy = c.nextPage(cy)
+		cy = c.movedTop(cy, strut)
 		c.kid.y = cy
 		h = c.layoutBlock(k, kx, cy, kw, -1)
 	}
 	return cy, h, strut
+}
+
+// takeStrut clears b's strut and returns it if it moves b down from y.
+func (b *Box) takeStrut(y float64) pageStrut {
+	s := b.strut
+	b.strut = pageStrut{}
+	if !s.on || s.to <= y+eps {
+		return pageStrut{}
+	}
+	return s
+}
+
+// movedTop returns where a block at y moving to the next page goes: where
+// its strut takes it, else the top of the page.
+func (c *ctx) movedTop(y float64, s pageStrut) float64 {
+	if s.on {
+		return s.to
+	}
+	return c.nextPage(y)
 }
 
 // kidFrame is the block layoutKid is laying out, and where.
@@ -1356,9 +1384,9 @@ type kidFrame struct {
 
 // carries reports whether the parent of l's children moves to the next
 // page with its first child when that child moves whole: it is laid out by
-// layoutKid, which moves it, and does not already start a page.
+// layoutKid, which moves it.
 func (c *ctx) carries(l *kidsLayout) bool {
-	return l.first && takesStrut(l.b) && c.kid.b == l.b && !c.atPageTop(c.kid.y)
+	return l.first && takesStrut(l.b) && c.kid.b == l.b
 }
 
 // takesStrut reports whether block b moves to the next page as a whole when

@@ -800,22 +800,28 @@ func visualText(f *frag) string {
 // paginate returns where the line at y goes when its glyphs would cross a
 // page boundary, as QtWebKit's adjustLinePositionForPagination places it:
 // moved down until they start the next page. A block's first line instead
-// moves the whole block to start that page, which its parent does (see
-// layoutKid), and stays put in a block that already starts it.
+// moves the whole block, by as much, to start that page, which its parent
+// does (see layoutKid).
 func (lb *lineBuilder) paginate(ls *lineSet, y float64) float64 {
 	c := lb.c
 	top, h := y+ls.asc-ls.vasc, ls.vasc+ls.vdesc
-	if !c.paginating() || !c.straddles(top, h) {
+	// Glyphs reaching above the document's top cross no page boundary.
+	if !c.paginating() || c.copying > 0 || lb.blk == c.wholeLines || !c.straddles(max(top, 0), top+h-max(top, 0)) {
 		return y
 	}
 	next := c.nextPage(top)
-	if lb.lines == 0 && takesStrut(lb.blk) && h+max(0, top-lb.y0) < c.cfg.PageHeight {
-		strut := next - lb.y0
-		if strut <= 0 {
-			return y
+	if lb.lines == 0 && takesStrut(lb.blk) {
+		bt := lb.y0
+		if c.kid.b == lb.blk {
+			bt = c.kid.y
 		}
-		lb.blk.strut = true
-		return y + strut
+		if h+max(0, top-bt) < c.cfg.PageHeight {
+			// The block's top goes to the page's top, or as far below it
+			// as glyphs above the top, from a negative half-leading, reach.
+			to := next + max(0, bt-top)
+			lb.blk.strut = pageStrut{on: true, to: to}
+			return y + to - bt
+		}
 	}
 	return y + next - top
 }
