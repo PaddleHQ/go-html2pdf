@@ -131,6 +131,8 @@ type ctx struct {
 	// than its orphans on the first page, set by layoutInline for the
 	// block's parent to move it to the next page.
 	orphanMove *Box
+	// kid is the block the innermost layoutKid is laying out.
+	kid kidFrame
 	// screen holds, by table element, the offsets of the table's rows in
 	// the screen layout (see screenRows); rowsOut collects them there.
 	screen, rowsOut map[*dom.Node][]float64
@@ -1266,7 +1268,7 @@ func (c *ctx) flowKid(l *kidsLayout, k *Box) {
 	if k.isBFC() && len(*c.floats) > 0 {
 		kx, kw, cy = c.besideFloats(k, l.x, l.w, cy)
 	}
-	cy, h, strut := c.layoutKid(k, kx, cy, kw)
+	cy, h, strut := c.layoutKid(k, kx, cy, kw, c.carries(l))
 	l.moved(strut)
 	if h == 0 && selfCollapsing(k, l.w) && (!l.first || !l.hoistTop) {
 		// Its margins collapse together with the ones around it, and it
@@ -1320,19 +1322,43 @@ func (c *ctx) kidTop(l *kidsLayout, k *Box) float64 {
 // layoutKid lays out the in-flow child k at cy, moving it to the next page
 // when it must not break or would leave too few lines behind; it returns
 // its top and height.
-func (c *ctx) layoutKid(k *Box, kx, cy, kw float64) (ky, h float64, strut bool) {
+//
+// A child moving whole (strut) whose parent will move with it (carry) is
+// left for the parent to lay out again, which keeps a deep chain of first
+// children from laying each level out again in turn.
+func (c *ctx) layoutKid(k *Box, kx, cy, kw float64, carry bool) (ky, h float64, strut bool) {
+	outer := c.kid
+	c.kid = kidFrame{k, cy}
+	defer func() { c.kid = outer }()
 	s := c.snap()
 	c.orphanMove, k.strut = nil, false
 	h = c.layoutBlock(k, kx, cy, kw, -1)
 	orphaned := c.orphanMove == k && !c.atPageTop(cy) && h <= c.cfg.PageHeight+eps
 	strut = k.strut && !c.atPageTop(cy)
 	c.orphanMove, k.strut = nil, false
+	if strut && carry {
+		return cy, h, true
+	}
 	if unbreakable(k) && c.straddles(cy, h) || orphaned || strut {
 		c.restore(s)
 		cy = c.nextPage(cy)
+		c.kid.y = cy
 		h = c.layoutBlock(k, kx, cy, kw, -1)
 	}
 	return cy, h, strut
+}
+
+// kidFrame is the block layoutKid is laying out, and where.
+type kidFrame struct {
+	b *Box
+	y float64
+}
+
+// carries reports whether the parent of l's children moves to the next
+// page with its first child when that child moves whole: it is laid out by
+// layoutKid, which moves it, and does not already start a page.
+func (c *ctx) carries(l *kidsLayout) bool {
+	return l.first && takesStrut(l.b) && c.kid.b == l.b && !c.atPageTop(c.kid.y)
 }
 
 // takesStrut reports whether block b moves to the next page as a whole when

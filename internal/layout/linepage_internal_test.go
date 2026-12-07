@@ -2,10 +2,39 @@ package layout
 
 import (
 	"fmt"
+	"strings"
 	"testing"
+
+	"github.com/PaddleHQ/go-html2pdf/internal/css"
+	"github.com/PaddleHQ/go-html2pdf/internal/dom"
+	"github.com/PaddleHQ/go-html2pdf/internal/font"
 
 	"github.com/stretchr/testify/assert"
 )
+
+// TestStrutChainLinear checks that a deep chain of first children moving to
+// the next page together is laid out again once, not once per level.
+func TestStrutChainLinear(t *testing.T) {
+	const depth = 500
+	doc := `<div style="height:90px"></div>` + strings.Repeat("<div>", depth) + "A<br>B" + strings.Repeat("</div>", depth)
+	cas := css.NewCascade()
+	cas.Add(css.DefaultUA(), css.OriginUA)
+	cas.Add(css.Parse(`body{margin:0;font:10px/20px Helvetica}`, css.Options{Media: "screen", ViewportWidth: 400}), css.OriginAuthor)
+	// Check runs once per checkEvery blocks laid out: its calls count the work.
+	work := func(pageH float64) (int, *Result) {
+		n := 0
+		r := Layout(dom.Parse(doc), Config{
+			Width: 400, PageHeight: pageH, Fonts: font.NewEmptyCollection(), Cascade: cas,
+			Check: func(int) error { n++; return nil },
+		})
+		assert.NoError(t, r.Err)
+		return n, r
+	}
+	flat, _ := work(0)
+	paged, r := work(100)
+	assert.InDelta(t, 100, find(t, r, "A").Y, 0.001, "the chain starts the next page")
+	assert.LessOrEqual(t, paged, 3*flat+3, "the chain is laid out again once")
+}
 
 // TestLinesPaginateByGlyphs checks how a line meets a page boundary, as
 // measured from wkhtmltopdf 0.12.6 with the same geometry: QtWebKit tests
