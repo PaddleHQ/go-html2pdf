@@ -23,78 +23,78 @@ page 1
   text x=0 y=340 w=162 h=27 base=360 size=18 color=#003366 font=Helvetica-Bold "2. Financial results"
   anchor x=0 y=340 w=0 h=0 anchor="s2"
   heading x=0 y=340 w=700 h=27 level=2 "2. Financial results"
-  rect x=0 y=375 w=313.09 h=28 color=#003366
+  rect x=0 y=375 w=313 h=28 color=#003366
   text x=8 y=380 w=25 h=18 base=393 size=12 color=#ffffff font=Helvetica-Bold "Line"
-  rect x=313.09 y=375 w=117.09 h=28 color=#003366
-  text x=406.18 y=380 w=16 h=18 base=393 size=12 color=#ffffff font=Helvetica-Bold "Q1"
-  rect x=430.18 y=375 w=117.09 h=28 color=#003366
-  text x=523.27 y=380 w=16 h=18 base=393 size=12 color=#ffffff font=Helvetica-Bold "Q2"
-  rect x=547.27 y=375 w=152.73 h=28 color=#003366
+  rect x=313 y=375 w=117 h=28 color=#003366
+  text x=406 y=380 w=16 h=18 base=393 size=12 color=#ffffff font=Helvetica-Bold "Q1"
+  rect x=430 y=375 w=117 h=28 color=#003366
+  text x=523 y=380 w=16 h=18 base=393 size=12 color=#ffffff font=Helvetica-Bold "Q2"
+  rect x=547 y=375 w=153 h=28 color=#003366
   text x=648 y=380 w=44 h=18 base=393 size=12 color=#ffffff font=Helvetica-Bold "Change"
-  rect x=0 y=403 w=313.09 h=29 border[b:1 solid #cccccc]
+  rect x=0 y=403 w=313 h=29 border[b:1 solid #cccccc]
   text x=8 y=408 w=48 h=18 base=421 size=12 color=#222222 font=Helvetica "Revenue"
-  rect x=313.09 y=403 w=117.09 h=29 border[b:1 solid #cccccc]
-  text x=392.18 y=408 w=30 h=18 base=421 size=12 color=#222222 font=Helvetica "1,200"
-  rect x=430.18 y=403 w=117.09 h=29 border[b:1 solid #cccccc]
-  text x=509.27 y=408 w=30 h=18 base=421 size=12 color=#222222 font=Helvetica "1,344"
-  rect x=547.27 y=403 w=152.73 h=29 border[b:1 solid #cccccc]
+  rect x=313 y=403 w=117 h=29 border[b:1 solid #cccccc]
+  text x=392 y=408 w=30 h=18 base=421 size=12 color=#222222 font=Helvetica "1,200"
+  rect x=430 y=403 w=117 h=29 border[b:1 solid #cccccc]
+  text x=509 y=408 w=30 h=18 base=421 size=12 color=#222222 font=Helvetica "1,344"
+  rect x=547 y=403 w=153 h=29 border[b:1 solid #cccccc]
   text x=661 y=408 w=31 h=18 base=421 size=12 color=#222222 font=Helvetica "+12%"
-  rect x=0 y=432 w=313.09 h=29 color=#f4f8fb border[b:1 solid #cccccc]
+  rect x=0 y=432 w=313 h=29 color=#f4f8fb border[b:1 solid #cccccc]
   text x=8 y=437 w=69 h=18 base=450 size=12 color=#222222 font=Helvetica "Cost of sales"
-  rect x=313.09 y=432 w=117.09 h=29 color=#f4f8fb border[b:1 solid #cccccc]
-  text x=402.18 y=437 w=20 h=18 base=450 size=12 color=#222222 font=Helvetica "480"
-  rect x=430.18 y=432 w=117.09 h=29 color=#f4f8fb border[b:1 solid #cccccc]
-  text x=519.27 y=437 w=20 h=18 base=450 size=12 color=#222222 font=Helvetica "510"
-  rect x=547.27 y=432 w=152.73 h=29 color=#f4f8fb border[b:1 solid #cccccc]
+  rect x=313 y=432 w=117 h=29 color=#f4f8fb border[b:1 solid #cccccc]
+  text x=402 y=437 w=20 h=18 base=450 size=12 color=#222222 font=Helvetica "480"
+  rect x=430 y=432 w=117 h=29 color=#f4f8fb border[b:1 solid #cccccc]
+  text x=519 y=437 w=20 h=18 base=450 size=12 color=#222222 font=Helvetica "510"
+  rect x=547 y=432 w=153 h=29 color=#f4f8fb border[b:1 solid #cccccc]
   text x=668 y=437 w=24 h=18 base=450 size=12 color=#222222 font=Helvetica "+6%"
-  rect x=0 y=461 w=313.09 h=29 border[b:1 solid #cccccc]
+  rect x=0 y=461 w=313 h=29 border[b:1 solid #cccccc]
   text x=8 y=466 w=62 h=18 base=479 size=12 color=#222222 font=Helvetica "Gross profit"
-  rect x=313.09 y=461 w=117.09 h=29 border[b:1 solid #cccccc]
-  text x=402.18 y=466 w=20 h=18 base=479 size=12 color=#222222 font=Helvetica "720"
-  rect x=430.18 y=461 w=117.09 h=29 border[b:1 solid #cccccc]
-  text x=519.27 y=466 w=20 h=18 base=479 size=12 color=#222222 font=Helvetica "834"
-  rect x=547.27 y=461 w=152.73 h=29 border[b:1 solid #cccccc]
+  rect x=313 y=461 w=117 h=29 border[b:1 solid #cccccc]
+  text x=402 y=466 w=20 h=18 base=479 size=12 color=#222222 font=Helvetica "720"
+  rect x=430 y=461 w=117 h=29 border[b:1 solid #cccccc]
+  text x=519 y=466 w=20 h=18 base=479 size=12 color=#222222 font=Helvetica "834"
+  rect x=547 y=461 w=153 h=29 border[b:1 solid #cccccc]
   text x=661 y=466 w=31 h=18 base=479 size=12 color=#222222 font=Helvetica "+16%"
-  rect x=0 y=490 w=313.09 h=29 color=#f4f8fb border[b:1 solid #cccccc]
+  rect x=0 y=490 w=313 h=29 color=#f4f8fb border[b:1 solid #cccccc]
   text x=8 y=495 w=107 h=18 base=508 size=12 color=#222222 font=Helvetica "Operating expenses"
-  rect x=313.09 y=490 w=117.09 h=29 color=#f4f8fb border[b:1 solid #cccccc]
-  text x=402.18 y=495 w=20 h=18 base=508 size=12 color=#222222 font=Helvetica "390"
-  rect x=430.18 y=490 w=117.09 h=29 color=#f4f8fb border[b:1 solid #cccccc]
-  text x=519.27 y=495 w=20 h=18 base=508 size=12 color=#222222 font=Helvetica "378"
-  rect x=547.27 y=490 w=152.73 h=29 color=#f4f8fb border[b:1 solid #cccccc]
+  rect x=313 y=490 w=117 h=29 color=#f4f8fb border[b:1 solid #cccccc]
+  text x=402 y=495 w=20 h=18 base=508 size=12 color=#222222 font=Helvetica "390"
+  rect x=430 y=490 w=117 h=29 color=#f4f8fb border[b:1 solid #cccccc]
+  text x=519 y=495 w=20 h=18 base=508 size=12 color=#222222 font=Helvetica "378"
+  rect x=547 y=490 w=153 h=29 color=#f4f8fb border[b:1 solid #cccccc]
   text x=671 y=495 w=21 h=18 base=508 size=12 color=#222222 font=Helvetica "-3%"
-  rect x=0 y=519 w=313.09 h=29 border[b:1 solid #cccccc]
+  rect x=0 y=519 w=313 h=29 border[b:1 solid #cccccc]
   text x=8 y=524 w=83 h=18 base=537 size=12 color=#222222 font=Helvetica "Operating profit"
-  rect x=313.09 y=519 w=117.09 h=29 border[b:1 solid #cccccc]
-  text x=402.18 y=524 w=20 h=18 base=537 size=12 color=#222222 font=Helvetica "330"
-  rect x=430.18 y=519 w=117.09 h=29 border[b:1 solid #cccccc]
-  text x=519.27 y=524 w=20 h=18 base=537 size=12 color=#222222 font=Helvetica "456"
-  rect x=547.27 y=519 w=152.73 h=29 border[b:1 solid #cccccc]
+  rect x=313 y=519 w=117 h=29 border[b:1 solid #cccccc]
+  text x=402 y=524 w=20 h=18 base=537 size=12 color=#222222 font=Helvetica "330"
+  rect x=430 y=519 w=117 h=29 border[b:1 solid #cccccc]
+  text x=519 y=524 w=20 h=18 base=537 size=12 color=#222222 font=Helvetica "456"
+  rect x=547 y=519 w=153 h=29 border[b:1 solid #cccccc]
   text x=661 y=524 w=31 h=18 base=537 size=12 color=#222222 font=Helvetica "+38%"
-  rect x=0 y=548 w=313.09 h=29 color=#f4f8fb border[b:1 solid #cccccc]
+  rect x=0 y=548 w=313 h=29 color=#f4f8fb border[b:1 solid #cccccc]
   text x=8 y=553 w=20 h=18 base=566 size=12 color=#222222 font=Helvetica "Tax"
-  rect x=313.09 y=548 w=117.09 h=29 color=#f4f8fb border[b:1 solid #cccccc]
-  text x=409.18 y=553 w=13 h=18 base=566 size=12 color=#222222 font=Helvetica "99"
-  rect x=430.18 y=548 w=117.09 h=29 color=#f4f8fb border[b:1 solid #cccccc]
-  text x=519.27 y=553 w=20 h=18 base=566 size=12 color=#222222 font=Helvetica "137"
-  rect x=547.27 y=548 w=152.73 h=29 color=#f4f8fb border[b:1 solid #cccccc]
+  rect x=313 y=548 w=117 h=29 color=#f4f8fb border[b:1 solid #cccccc]
+  text x=409 y=553 w=13 h=18 base=566 size=12 color=#222222 font=Helvetica "99"
+  rect x=430 y=548 w=117 h=29 color=#f4f8fb border[b:1 solid #cccccc]
+  text x=519 y=553 w=20 h=18 base=566 size=12 color=#222222 font=Helvetica "137"
+  rect x=547 y=548 w=153 h=29 color=#f4f8fb border[b:1 solid #cccccc]
   text x=661 y=553 w=31 h=18 base=566 size=12 color=#222222 font=Helvetica "+38%"
 page 2
-  rect x=0 y=600 w=313.09 h=28 color=#003366
+  rect x=0 y=600 w=313 h=28 color=#003366
   text x=8 y=605 w=25 h=18 base=618 size=12 color=#ffffff font=Helvetica-Bold "Line"
-  rect x=313.09 y=600 w=117.09 h=28 color=#003366
-  text x=406.18 y=605 w=16 h=18 base=618 size=12 color=#ffffff font=Helvetica-Bold "Q1"
-  rect x=430.18 y=600 w=117.09 h=28 color=#003366
-  text x=523.27 y=605 w=16 h=18 base=618 size=12 color=#ffffff font=Helvetica-Bold "Q2"
-  rect x=547.27 y=600 w=152.73 h=28 color=#003366
+  rect x=313 y=600 w=117 h=28 color=#003366
+  text x=406 y=605 w=16 h=18 base=618 size=12 color=#ffffff font=Helvetica-Bold "Q1"
+  rect x=430 y=600 w=117 h=28 color=#003366
+  text x=523 y=605 w=16 h=18 base=618 size=12 color=#ffffff font=Helvetica-Bold "Q2"
+  rect x=547 y=600 w=153 h=28 color=#003366
   text x=648 y=605 w=44 h=18 base=618 size=12 color=#ffffff font=Helvetica-Bold "Change"
-  rect x=0 y=628 w=313.09 h=29 border[b:1 solid #cccccc]
+  rect x=0 y=628 w=313 h=29 border[b:1 solid #cccccc]
   text x=8 y=633 w=49 h=18 base=646 size=12 color=#222222 font=Helvetica "Net profit"
-  rect x=313.09 y=628 w=117.09 h=29 border[b:1 solid #cccccc]
-  text x=402.18 y=633 w=20 h=18 base=646 size=12 color=#222222 font=Helvetica "231"
-  rect x=430.18 y=628 w=117.09 h=29 border[b:1 solid #cccccc]
-  text x=519.27 y=633 w=20 h=18 base=646 size=12 color=#222222 font=Helvetica "319"
-  rect x=547.27 y=628 w=152.73 h=29 border[b:1 solid #cccccc]
+  rect x=313 y=628 w=117 h=29 border[b:1 solid #cccccc]
+  text x=402 y=633 w=20 h=18 base=646 size=12 color=#222222 font=Helvetica "231"
+  rect x=430 y=628 w=117 h=29 border[b:1 solid #cccccc]
+  text x=519 y=633 w=20 h=18 base=646 size=12 color=#222222 font=Helvetica "319"
+  rect x=547 y=628 w=153 h=29 border[b:1 solid #cccccc]
   text x=661 y=633 w=31 h=18 base=646 size=12 color=#222222 font=Helvetica "+38%"
   rect x=0 y=673 w=700 h=34 color=#fff8e6 border[l:4 solid #ffaa00]
   text x=16 y=681 w=31 h=18 base=694 size=12 color=#222222 font=Helvetica-Bold "Note:"
@@ -133,34 +133,34 @@ page 2
   text x=0 y=1161 w=700 h=18 base=1174 size=12 color=#222222 font=Helvetica ws=0.33 "international team. A detailed plan with milestones, owners and budgets is attached as an appendix and will be reviewed at the next"
   text x=0 y=1179 w=46 h=18 base=1192 size=12 color=#222222 font=Helvetica "meeting."
 page 3
-  rect x=0 y=1200 w=415.88 h=28 color=#003366
+  rect x=0 y=1200 w=415 h=28 color=#003366
   text x=8 y=1205 w=55 h=18 base=1218 size=12 color=#ffffff font=Helvetica-Bold "Milestone"
-  rect x=415.88 y=1200 w=175 h=28 color=#003366
-  text x=423.88 y=1205 w=37 h=18 base=1218 size=12 color=#ffffff font=Helvetica-Bold "Owner"
-  rect x=590.88 y=1200 w=109.12 h=28 color=#003366
-  text x=598.88 y=1205 w=23 h=18 base=1218 size=12 color=#ffffff font=Helvetica-Bold "Due"
-  rect x=0 y=1228 w=415.88 h=29 border[b:1 solid #cccccc]
+  rect x=415 y=1200 w=175 h=28 color=#003366
+  text x=423 y=1205 w=37 h=18 base=1218 size=12 color=#ffffff font=Helvetica-Bold "Owner"
+  rect x=590 y=1200 w=110 h=28 color=#003366
+  text x=598 y=1205 w=23 h=18 base=1218 size=12 color=#ffffff font=Helvetica-Bold "Due"
+  rect x=0 y=1228 w=415 h=29 border[b:1 solid #cccccc]
   text x=8 y=1233 w=186 h=18 base=1246 size=12 color=#222222 font=Helvetica "Warehouse consolidation complete"
-  rect x=415.88 y=1228 w=175 h=29 border[b:1 solid #cccccc]
-  text x=423.88 y=1233 w=59 h=18 base=1246 size=12 color=#222222 font=Helvetica "Operations"
-  rect x=590.88 y=1228 w=109.12 h=29 border[b:1 solid #cccccc]
-  text x=598.88 y=1233 w=37 h=18 base=1246 size=12 color=#222222 font=Helvetica "Sep 15"
-  rect x=0 y=1257 w=415.88 h=29 color=#f4f8fb border[b:1 solid #cccccc]
+  rect x=415 y=1228 w=175 h=29 border[b:1 solid #cccccc]
+  text x=423 y=1233 w=59 h=18 base=1246 size=12 color=#222222 font=Helvetica "Operations"
+  rect x=590 y=1228 w=110 h=29 border[b:1 solid #cccccc]
+  text x=598 y=1233 w=37 h=18 base=1246 size=12 color=#222222 font=Helvetica "Sep 15"
+  rect x=0 y=1257 w=415 h=29 color=#f4f8fb border[b:1 solid #cccccc]
   text x=8 y=1262 w=134 h=18 base=1275 size=12 color=#222222 font=Helvetica "Self-service portal launch"
-  rect x=415.88 y=1257 w=175 h=29 color=#f4f8fb border[b:1 solid #cccccc]
-  text x=423.88 y=1262 w=41 h=18 base=1275 size=12 color=#222222 font=Helvetica "Product"
-  rect x=590.88 y=1257 w=109.12 h=29 color=#f4f8fb border[b:1 solid #cccccc]
-  text x=598.88 y=1262 w=29 h=18 base=1275 size=12 color=#222222 font=Helvetica "Oct 1"
-  rect x=0 y=1286 w=415.88 h=29 border[b:1 solid #cccccc]
+  rect x=415 y=1257 w=175 h=29 color=#f4f8fb border[b:1 solid #cccccc]
+  text x=423 y=1262 w=41 h=18 base=1275 size=12 color=#222222 font=Helvetica "Product"
+  rect x=590 y=1257 w=110 h=29 color=#f4f8fb border[b:1 solid #cccccc]
+  text x=598 y=1262 w=29 h=18 base=1275 size=12 color=#222222 font=Helvetica "Oct 1"
+  rect x=0 y=1286 w=415 h=29 border[b:1 solid #cccccc]
   text x=8 y=1291 w=134 h=18 base=1304 size=12 color=#222222 font=Helvetica "Second supplier qualified"
-  rect x=415.88 y=1286 w=175 h=29 border[b:1 solid #cccccc]
-  text x=423.88 y=1291 w=69 h=18 base=1304 size=12 color=#222222 font=Helvetica "Procurement"
-  rect x=590.88 y=1286 w=109.12 h=29 border[b:1 solid #cccccc]
-  text x=598.88 y=1291 w=35 h=18 base=1304 size=12 color=#222222 font=Helvetica "Oct 30"
-  rect x=0 y=1315 w=415.88 h=29 color=#f4f8fb border[b:1 solid #cccccc]
+  rect x=415 y=1286 w=175 h=29 border[b:1 solid #cccccc]
+  text x=423 y=1291 w=69 h=18 base=1304 size=12 color=#222222 font=Helvetica "Procurement"
+  rect x=590 y=1286 w=110 h=29 border[b:1 solid #cccccc]
+  text x=598 y=1291 w=35 h=18 base=1304 size=12 color=#222222 font=Helvetica "Oct 30"
+  rect x=0 y=1315 w=415 h=29 color=#f4f8fb border[b:1 solid #cccccc]
   text x=8 y=1320 w=131 h=18 base=1333 size=12 color=#222222 font=Helvetica "International team of five"
-  rect x=415.88 y=1315 w=175 h=29 color=#f4f8fb border[b:1 solid #cccccc]
-  text x=423.88 y=1320 w=37 h=18 base=1333 size=12 color=#222222 font=Helvetica "People"
-  rect x=590.88 y=1315 w=109.12 h=29 color=#f4f8fb border[b:1 solid #cccccc]
-  text x=598.88 y=1320 w=37 h=18 base=1333 size=12 color=#222222 font=Helvetica "Nov 15"
+  rect x=415 y=1315 w=175 h=29 color=#f4f8fb border[b:1 solid #cccccc]
+  text x=423 y=1320 w=37 h=18 base=1333 size=12 color=#222222 font=Helvetica "People"
+  rect x=590 y=1315 w=110 h=29 color=#f4f8fb border[b:1 solid #cccccc]
+  text x=598 y=1320 w=37 h=18 base=1333 size=12 color=#222222 font=Helvetica "Nov 15"
   text x=0 y=1360 w=310 h=18 base=1373 size=12 color=#222222 font=Helvetica "Thank you to everyone who contributed to a strong quarter."
