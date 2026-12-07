@@ -395,14 +395,19 @@ func (c *ctx) measureRuns(st *Style, sel *font.Selection, s string, kern bool) f
 	return w + k*st.FontSize/1000
 }
 
+// fontBox returns the ascent and descent of the style's font, without
+// leading. QtWebKit takes Qt's FreeType metrics, which round them up to
+// whole pixels.
+func (c *ctx) fontBox(st *Style) (a, d float64) {
+	f := c.face(st)
+	return pixelCeil(f.Ascent() * st.FontSize / 1000), pixelCeil(f.Descent() * st.FontSize / 1000)
+}
+
 // metrics returns the ascent and descent of a line of text in the style,
 // including half-leading, and the resulting line height.
 func (c *ctx) metrics(st *Style) (asc, desc, lh float64) {
 	f := c.face(st)
-	// QtWebKit takes Qt's FreeType metrics, which round ascent and descent
-	// up to whole pixels.
-	a := pixelCeil(f.Ascent() * st.FontSize / 1000)
-	d := pixelCeil(f.Descent() * st.FontSize / 1000)
+	a, d := c.fontBox(st)
 	switch st.LH.Kind {
 	case lhNumber:
 		// QtWebKit multiplies the whole-pixel font size and truncates.
@@ -1213,7 +1218,7 @@ func (c *ctx) textMarker(b *Box, col Color, base, asc, contentX, contentW float6
 
 // layoutKids lays out block-level children and returns the content height.
 func (c *ctx) layoutKids(b *Box, x, y, w float64) float64 {
-	l := kidsLayout{x: x, w: w, cursor: y, first: true, hoistTop: b.collapsesTop(w), quirks: c.quirkContainer(b)}
+	l := kidsLayout{b: b, x: x, w: w, cursor: y, first: true, hoistTop: b.collapsesTop(w), quirks: c.quirkContainer(b)}
 	for _, k := range b.Kids {
 		switch {
 		case k.Kind == KText || k.Kind == KBreak:
@@ -1242,6 +1247,15 @@ type kidsLayout struct {
 	hoistTop bool    // the first child's top margin collapses through the parent
 	quirks   bool    // the parent drops quirky edge margins (see quirkContainer)
 	last     *Box    // the last in-flow child laid out
+	b        *Box    // the parent
+}
+
+// moved records that the in-flow child about to be laid out moved to the
+// next page as a whole (strut): the first child takes its parent along.
+func (l *kidsLayout) moved(strut bool) {
+	if strut && l.first && takesStrut(l.b) {
+		l.b.strut = true
+	}
 }
 
 // flowKid lays out the in-flow block-level child k.
@@ -1252,7 +1266,8 @@ func (c *ctx) flowKid(l *kidsLayout, k *Box) {
 	if k.isBFC() && len(*c.floats) > 0 {
 		kx, kw, cy = c.besideFloats(k, l.x, l.w, cy)
 	}
-	cy, h := c.layoutKid(k, kx, cy, kw)
+	cy, h, strut := c.layoutKid(k, kx, cy, kw)
+	l.moved(strut)
 	if h == 0 && selfCollapsing(k, l.w) && (!l.first || !l.hoistTop) {
 		// Its margins collapse together with the ones around it, and it
 		// does not count as the last child for a quirky bottom margin.
@@ -1305,18 +1320,26 @@ func (c *ctx) kidTop(l *kidsLayout, k *Box) float64 {
 // layoutKid lays out the in-flow child k at cy, moving it to the next page
 // when it must not break or would leave too few lines behind; it returns
 // its top and height.
-func (c *ctx) layoutKid(k *Box, kx, cy, kw float64) (ky, h float64) {
+func (c *ctx) layoutKid(k *Box, kx, cy, kw float64) (ky, h float64, strut bool) {
 	s := c.snap()
-	c.orphanMove = nil
+	c.orphanMove, k.strut = nil, false
 	h = c.layoutBlock(k, kx, cy, kw, -1)
 	orphaned := c.orphanMove == k && !c.atPageTop(cy) && h <= c.cfg.PageHeight+eps
-	c.orphanMove = nil
-	if unbreakable(k) && c.straddles(cy, h) || orphaned {
+	strut = k.strut && !c.atPageTop(cy)
+	c.orphanMove, k.strut = nil, false
+	if unbreakable(k) && c.straddles(cy, h) || orphaned || strut {
 		c.restore(s)
 		cy = c.nextPage(cy)
 		h = c.layoutBlock(k, kx, cy, kw, -1)
 	}
-	return cy, h
+	return cy, h, strut
+}
+
+// takesStrut reports whether block b moves to the next page as a whole when
+// its first line or first child does, as QtWebKit's pagination strut moves
+// any block but a table cell or an absolutely positioned one.
+func takesStrut(b *Box) bool {
+	return b != nil && b.St.Display != displayTableCell && b.St.Position != posAbsolute
 }
 
 // textColor is the color -webkit-text stands for: the body's, else black.

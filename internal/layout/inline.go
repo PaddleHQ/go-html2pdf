@@ -41,6 +41,7 @@ type lineBuilder struct {
 	blk    *Box
 	x0, w  float64 // content box of the block
 	y      float64 // top of the current line
+	y0     float64 // top of the first line
 	lx, lw float64 // float-free band of the current line
 	line   []frag
 	lineW  float64
@@ -139,7 +140,7 @@ func widowBreak(st *Style, n, last, prev int) (int, bool) {
 // inlineLines lays out the lines of a block container's inline content,
 // starting a new page at line breakAt (if >= 0) unless it starts one.
 func (c *ctx) inlineLines(b *Box, x, y, w float64, breakAt int) *lineBuilder {
-	lb := &lineBuilder{c: c, blk: b, x0: x, w: w, y: y, first: true, space: true, breakAt: breakAt}
+	lb := &lineBuilder{c: c, blk: b, x0: x, w: w, y: y, y0: y, first: true, space: true, breakAt: breakAt}
 	lb.prepareBidi()
 	lb.startLine()
 	lb.walk(b.Kids)
@@ -796,6 +797,29 @@ func visualText(f *frag) string {
 	return string(rs)
 }
 
+// paginate returns where the line at y goes when its glyphs would cross a
+// page boundary, as QtWebKit's adjustLinePositionForPagination places it:
+// moved down until they start the next page. A block's first line instead
+// moves the whole block to start that page, which its parent does (see
+// layoutKid), and stays put in a block that already starts it.
+func (lb *lineBuilder) paginate(ls *lineSet, y float64) float64 {
+	c := lb.c
+	top, h := y+ls.asc-ls.vasc, ls.vasc+ls.vdesc
+	if !c.paginating() || !c.straddles(top, h) {
+		return y
+	}
+	next := c.nextPage(top)
+	if lb.lines == 0 && takesStrut(lb.blk) && h+max(0, top-lb.y0) < c.cfg.PageHeight {
+		strut := next - lb.y0
+		if strut <= 0 {
+			return y
+		}
+		lb.blk.strut = true
+		return y + strut
+	}
+	return y + next - top
+}
+
 // finish positions the fragments of the current line and emits its items.
 func (lb *lineBuilder) finish(last bool) {
 	c := lb.c
@@ -805,11 +829,11 @@ func (lb *lineBuilder) finish(last bool) {
 	ls := lineSet{lb: lb, c: c, bst: lb.blk.St, line: line}
 	ls.metrics(cache)
 	lineH := ls.asc + ls.desc
-	y := c.fit(lb.y, lineH)
+	y := lb.paginate(&ls, lb.y)
 	if lb.lines == lb.breakAt && c.paginating() && !c.atPageTop(y) {
 		y = c.nextPage(y)
 	}
-	lb.tops = append(lb.tops, y)
+	lb.tops = append(lb.tops, y+ls.asc-ls.vasc)
 	ls.y = y
 	ls.base = y + ls.asc
 	c.lastBaseline = ls.base
@@ -879,9 +903,13 @@ type lineSet struct {
 	line []frag
 
 	asc, desc float64 // of the line box
-	xh        float64 // x-height of the block's font
-	y, base   float64 // top and baseline of the line box
-	extra     float64 // justification added to each space
+	// vasc and vdesc are how far the line's glyphs and atoms reach above
+	// and below the baseline, without leading: QtWebKit paginates a line
+	// by them, not by the line box.
+	vasc, vdesc float64
+	xh          float64 // x-height of the block's font
+	y, base     float64 // top and baseline of the line box
+	extra       float64 // justification added to each space
 
 	link linkRun
 }
@@ -925,6 +953,7 @@ func (ls *lineSet) atomAbove(f *frag) float64 {
 func (ls *lineSet) metrics(cache metricsCache) {
 	c, bst := ls.c, ls.bst
 	ls.asc, ls.desc, _ = c.metrics(bst)
+	ls.vasc, ls.vdesc = c.fontBox(bst)
 	ls.xh = c.face(bst).XHeight() * bst.FontSize / 1000
 	if ls.xh == 0 {
 		ls.xh = bst.FontSize / 2
@@ -932,7 +961,7 @@ func (ls *lineSet) metrics(cache metricsCache) {
 	if !c.strict && ls.atomsOnly() {
 		// In quirks mode QtWebKit leaves the block's strut out of a line of
 		// images and other atoms without text: it is as tall as they are.
-		ls.asc, ls.desc = 0, 0
+		ls.asc, ls.desc, ls.vasc, ls.vdesc = 0, 0, 0, 0
 	}
 	for i := range ls.line {
 		f := &ls.line[i]
@@ -941,10 +970,15 @@ func (ls *lineSet) metrics(cache metricsCache) {
 			m := cache.get(c, f.box.St)
 			ls.asc = max(ls.asc, m.a+f.box.Shift)
 			ls.desc = max(ls.desc, m.d-f.box.Shift)
+			fa, fd := c.fontBox(f.box.St)
+			ls.vasc = max(ls.vasc, fa+f.box.Shift)
+			ls.vdesc = max(ls.vdesc, fd-f.box.Shift)
 		case fAtom:
 			above := ls.atomAbove(f)
 			ls.asc = max(ls.asc, above)
 			ls.desc = max(ls.desc, f.ah-above)
+			ls.vasc = max(ls.vasc, above)
+			ls.vdesc = max(ls.vdesc, f.ah-above)
 		}
 	}
 }

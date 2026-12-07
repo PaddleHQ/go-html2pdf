@@ -16,10 +16,10 @@ page 3
   text x=0 y=550 w=389.89 h=20 base=565 size=14 color=#000000 font=Helvetica "A paragraph that straddles a page boundary: line one, line two,"
   text x=0 y=570 w=385.17 h=20 base=585 size=14 color=#000000 font=Helvetica "line three, line four, line five, line six, line seven, line eight, line"
 page 4
-  text x=0 y=600 w=396.09 h=20 base=615 size=14 color=#000000 font=Helvetica "nine, line ten, line eleven, line twelve, line thirteen, line fourteen,"
-  text x=0 y=620 w=356.41 h=20 base=635 size=14 color=#000000 font=Helvetica "line fifteen, line sixteen, line seventeen, line eighteen, line"
-  text x=0 y=640 w=359.49 h=20 base=655 size=14 color=#000000 font=Helvetica "nineteen, line twenty, line twenty-one, line twenty-two, line"
-  text x=0 y=660 w=183.62 h=20 base=675 size=14 color=#000000 font=Helvetica "twenty-three, line twenty-four."
+  text x=0 y=598 w=396.09 h=20 base=613 size=14 color=#000000 font=Helvetica "nine, line ten, line eleven, line twelve, line thirteen, line fourteen,"
+  text x=0 y=618 w=356.41 h=20 base=633 size=14 color=#000000 font=Helvetica "line fifteen, line sixteen, line seventeen, line eighteen, line"
+  text x=0 y=638 w=359.49 h=20 base=653 size=14 color=#000000 font=Helvetica "nineteen, line twenty, line twenty-one, line twenty-two, line"
+  text x=0 y=658 w=183.62 h=20 base=673 size=14 color=#000000 font=Helvetica "twenty-three, line twenty-four."
 page 5
   text x=0 y=800 w=233.39 h=20 base=818 size=21 color=#000000 font=Helvetica-Bold "Heading on a new page"
   heading x=0 y=800 w=400 h=20 level=2 "Heading on a new page"
