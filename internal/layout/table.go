@@ -1098,7 +1098,8 @@ func (t *tableLayout) finishRow(ri int, y, h float64) {
 		if d := full - cell.h; d > 0 && !c.straddles(cell.y, full) {
 			switch cell.b.St.VAlign {
 			case valignMiddle:
-				c.shift(cell.bg+1, cell.end, 0, d/2)
+				// QtWebKit halves the space with integer division.
+				c.shift(cell.bg+1, cell.end, 0, pixelTrunc(d/2))
 			case valignBottom:
 				c.shift(cell.bg+1, cell.end, 0, d)
 			default: // the rest align cells at the top

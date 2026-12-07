@@ -56,7 +56,7 @@ func TestMathLengths(t *testing.T) {
 			continue
 		}
 		assert.Equal(t, tt.unit, l.U, "parseLength(%q) unit", tt.in)
-		assert.InDelta(t, tt.want, l.px(tt.base), 0.01, "parseLength(%q) at base %v", tt.in, tt.base)
+		assert.InDelta(t, tt.want, l.exact(tt.base), 0.01, "parseLength(%q) at base %v", tt.in, tt.base)
 	}
 	for _, in := range []string{
 		"calc(10px + 5)", "calc(5 + 10px)", "calc(10px * 5px)", "calc(10px / 2px)", "calc(1px / 0)",
@@ -131,7 +131,7 @@ func TestCalcInComputedStyle(t *testing.T) {
 		"opacity":             "calc(0.25 * 2)",
 		"flex":                "calc(1 + 1) 0 calc(10px * 3)",
 		"gap":                 "calc(2px + 3px) calc(1em)",
-		"letter-spacing":      "calc(1px / 2)",
+		"letter-spacing":      "calc(3px / 2)",
 		"background-position": "calc(1em + 10%) center",
 		"background-size":     "calc(2em) min(10%, 5px)",
 		"top":                 "clamp(10px, 50%, 100px)",
@@ -152,7 +152,7 @@ func TestCalcInComputedStyle(t *testing.T) {
 		{"flex-basis", s.Basis.px(0), 30},
 		{"row-gap", s.Gap[0], 5},
 		{"column-gap", s.Gap[1], 22},
-		{"letter-spacing", s.LetterSp, 0.5},
+		{"letter-spacing", s.LetterSp, 1},
 		{"top", s.Top.px(400), 100},
 		{"width", s.W.px(500), 468},
 	}

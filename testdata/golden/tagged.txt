@@ -100,37 +100,37 @@ page 1
   text x=0 y=0 w=99.68 h=20 base=19 size=26 color=#000000 font=Helvetica-Bold "Tagged " tag=3
   text x=99.68 y=0 w=76.57 h=20 base=19 size=26 color=#000000 font=Helvetica-BoldOblique "layout" tag=3
   heading x=0 y=0 w=500 h=20 level=1 "Tagged layout"
-  rect x=0 y=37.42 w=500 h=22 color=#eeeeff border[t:1 solid #9999cc r:1 solid #9999cc b:1 solid #9999cc l:1 solid #9999cc]
-  text x=1 y=38.42 w=71.54 h=20 base=52.42 size=13 color=#000000 font=Helvetica "Plain text, a " tag=5
-  text x=72.54 y=38.42 w=49.84 h=20 base=52.42 size=13 color=#0000ee font=Helvetica "link with " tag=7
-  rect x=72.54 y=53.36 w=49.84 h=0.72 color=#0000ee
-  text x=122.38 y=38.42 w=27.44 h=20 base=52.42 size=13 color=#0000ee font=Helvetica-Bold "bold" tag=7
-  rect x=122.38 y=53.36 w=27.44 h=0.72 color=#0000ee
-  text x=149.82 y=38.42 w=36.14 h=20 base=52.42 size=13 color=#000000 font=Helvetica ", then " tag=8
-  link x=72.54 y=38.42 w=77.29 h=20 url="https://example.com/" tag=7
-  text x=185.96 y=38.42 w=63.58 h=20 base=52.42 size=13 color=#000000 font=Helvetica "du français" tag=10
-  text x=249.55 y=38.42 w=28.91 h=20 base=52.42 size=13 color=#000000 font=Helvetica " and " tag=11
-  text x=278.46 y=38.42 w=78.04 h=20 base=52.42 size=13 color=#000000 font=Helvetica "English again" tag=11
-  text x=356.5 y=38.42 w=3.61 h=20 base=52.42 size=13 color=#000000 font=Helvetica "." tag=11
-  text x=0 y=72.42 w=99.72 h=20 base=86.42 size=13 color=#000000 font=Helvetica "An ARIA heading" tag=13
-  text x=40 y=105.42 w=51.29 h=20 base=119.42 size=13 color=#000000 font=Helvetica "disc item" tag=17
-  ellipse x=27.65 y=113.24 w=4.55 h=4.55 color=#000000 ring=false
-  text x=40 y=125.42 w=45.53 h=20 base=139.42 size=13 color=#000000 font=Helvetica "second " tag=20
-  text x=85.53 y=125.42 w=42.63 h=20 base=139.42 size=13 color=#0000ee font=Helvetica "internal" tag=22
-  rect x=85.53 y=140.36 w=42.63 h=0.72 color=#0000ee
-  link x=85.53 y=125.42 w=42.63 h=20 url="#top" tag=22
-  ellipse x=27.65 y=133.25 w=4.55 h=4.55 color=#000000 ring=false
-  text x=40 y=158.42 w=58.53 h=20 base=172.42 size=13 color=#000000 font=Helvetica "numbered" tag=27
-  text x=23.96 y=158.42 w=10.84 h=13 base=172.42 size=13 color=#000000 font=Helvetica "1." tag=25
-  text x=0 y=197.42 w=39.74 h=20 base=211.42 size=13 color=#000000 font=Helvetica "Image " tag=29
-  image x=39.74 y=191.42 w=40 h=20 src="data:image/png;base64,iVBORw0KGg...(150 bytes)" tag=30
-  text x=79.74 y=197.42 w=67.2 h=20 base=211.42 size=13 color=#000000 font=Helvetica " decorative " tag=31
-  image x=146.94 y=191.42 w=40 h=20 src="data:image/png;base64,iVBORw0KGg...(150 bytes)" tag=-1
-  text x=186.94 y=197.42 w=88.88 h=20 base=211.42 size=13 color=#000000 font=Helvetica " presentational " tag=31
-  image x=275.82 y=191.42 w=40 h=20 src="data:image/png;base64,iVBORw0KGg...(150 bytes)" tag=-1
-  text x=0 y=230.42 w=23.84 h=20 base=244.42 size=13 color=#000000 font=Helvetica "two " tag=32
-  text x=23.84 y=230.42 w=38.29 h=20 base=244.42 size=13 color=#000000 font=Helvetica-Bold "words" tag=32
-  text x=0 y=263.42 w=188.58 h=20 base=277.42 size=13 color=#000000 font=Helvetica "hidden from assistive technology" tag=-1
+  rect x=0 y=37 w=500 h=22 color=#eeeeff border[t:1 solid #9999cc r:1 solid #9999cc b:1 solid #9999cc l:1 solid #9999cc]
+  text x=1 y=38 w=71.54 h=20 base=52 size=13 color=#000000 font=Helvetica "Plain text, a " tag=5
+  text x=72.54 y=38 w=49.84 h=20 base=52 size=13 color=#0000ee font=Helvetica "link with " tag=7
+  rect x=72.54 y=52.94 w=49.84 h=0.72 color=#0000ee
+  text x=122.38 y=38 w=27.44 h=20 base=52 size=13 color=#0000ee font=Helvetica-Bold "bold" tag=7
+  rect x=122.38 y=52.94 w=27.44 h=0.72 color=#0000ee
+  text x=149.82 y=38 w=36.14 h=20 base=52 size=13 color=#000000 font=Helvetica ", then " tag=8
+  link x=72.54 y=38 w=77.29 h=20 url="https://example.com/" tag=7
+  text x=185.96 y=38 w=63.58 h=20 base=52 size=13 color=#000000 font=Helvetica "du français" tag=10
+  text x=249.55 y=38 w=28.91 h=20 base=52 size=13 color=#000000 font=Helvetica " and " tag=11
+  text x=278.46 y=38 w=78.04 h=20 base=52 size=13 color=#000000 font=Helvetica "English again" tag=11
+  text x=356.5 y=38 w=3.61 h=20 base=52 size=13 color=#000000 font=Helvetica "." tag=11
+  text x=0 y=72 w=99.72 h=20 base=86 size=13 color=#000000 font=Helvetica "An ARIA heading" tag=13
+  text x=40 y=105 w=51.29 h=20 base=119 size=13 color=#000000 font=Helvetica "disc item" tag=17
+  ellipse x=27.65 y=112.82 w=4.55 h=4.55 color=#000000 ring=false
+  text x=40 y=125 w=45.53 h=20 base=139 size=13 color=#000000 font=Helvetica "second " tag=20
+  text x=85.53 y=125 w=42.63 h=20 base=139 size=13 color=#0000ee font=Helvetica "internal" tag=22
+  rect x=85.53 y=139.94 w=42.63 h=0.72 color=#0000ee
+  link x=85.53 y=125 w=42.63 h=20 url="#top" tag=22
+  ellipse x=27.65 y=132.82 w=4.55 h=4.55 color=#000000 ring=false
+  text x=40 y=158 w=58.53 h=20 base=172 size=13 color=#000000 font=Helvetica "numbered" tag=27
+  text x=23.96 y=158 w=10.84 h=13 base=172 size=13 color=#000000 font=Helvetica "1." tag=25
+  text x=0 y=197 w=39.74 h=20 base=211 size=13 color=#000000 font=Helvetica "Image " tag=29
+  image x=39.74 y=191 w=40 h=20 src="data:image/png;base64,iVBORw0KGg...(150 bytes)" tag=30
+  text x=79.74 y=197 w=67.2 h=20 base=211 size=13 color=#000000 font=Helvetica " decorative " tag=31
+  image x=146.94 y=191 w=40 h=20 src="data:image/png;base64,iVBORw0KGg...(150 bytes)" tag=-1
+  text x=186.94 y=197 w=88.88 h=20 base=211 size=13 color=#000000 font=Helvetica " presentational " tag=31
+  image x=275.82 y=191 w=40 h=20 src="data:image/png;base64,iVBORw0KGg...(150 bytes)" tag=-1
+  text x=0 y=230 w=23.84 h=20 base=244 size=13 color=#000000 font=Helvetica "two " tag=32
+  text x=23.84 y=230 w=38.29 h=20 base=244 size=13 color=#000000 font=Helvetica-Bold "words" tag=32
+  text x=0 y=263 w=188.58 h=20 base=277 size=13 color=#000000 font=Helvetica "hidden from assistive technology" tag=-1
 page 2
   text x=40 y=300 w=46.25 h=20 base=314 size=13 color=#000000 font=Helvetica "Quoted " tag=34
   text x=86.25 y=301 w=31.2 h=20 base=314 size=13 color=#000000 font=Courier "code" tag=36

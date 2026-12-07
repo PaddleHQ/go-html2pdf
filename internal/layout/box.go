@@ -967,7 +967,8 @@ func (c *ctx) unloadedImage(b *Box) *Box {
 func (c *ctx) altBox(b *Box, alt string) *Box {
 	st := *b.St
 	f := c.face(&st)
-	tw := c.textWidth(&st, f, alt)
+	// QtWebKit sizes the box by the alt text's width rounded to whole pixels.
+	tw := pixelRound(c.textWidth(&st, f, alt))
 	th := pixelCeil(f.Ascent()*st.FontSize/1000) + pixelCeil(f.Descent()*st.FontSize/1000)
 	if !st.W.set() {
 		st.W = Length{V: max(4, min(tw, 1024))}
