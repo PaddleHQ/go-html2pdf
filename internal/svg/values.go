@@ -153,16 +153,11 @@ func (l length) resolve(ref float64, b lengthBase) float64 {
 // urlRef extracts the fragment id from a url(#id) or url("#id") reference at
 // the start of s and returns what follows it.
 func urlRef(s string) (id, rest string, ok bool) {
-	s = strings.TrimSpace(s)
-	if len(s) < 4 || !strings.EqualFold(s[:4], "url(") {
-		return "", s, false
+	ref, rest, ok := css.CutURL(s)
+	if !ok {
+		return "", strings.TrimSpace(s), false
 	}
-	end := strings.IndexByte(s, ')')
-	if end < 0 {
-		return "", s, false
-	}
-	ref := strings.Trim(strings.TrimSpace(s[4:end]), `"'`)
-	return fragment(ref), strings.TrimSpace(s[end+1:]), true
+	return fragment(ref), rest, true
 }
 
 // fragment returns the id a same-document reference points at, or "".
