@@ -319,7 +319,7 @@ func svgInherited(ps *Style, vars *varEnv) map[string]string {
 	col := ps.Color
 	ch := func(v float64) int { return int(math.Round(v * 255)) }
 	m["color"] = fmt.Sprintf("rgba(%d,%d,%d,%.4g)", ch(col.R), ch(col.G), ch(col.B), col.A)
-	m["font-size"] = fmt.Sprintf("%.4gpx", ps.FontSize)
+	m["font-size"] = fmt.Sprintf("%.4gpx", ps.em())
 	m["font-weight"] = strconv.Itoa(ps.FontWeight())
 	m["visibility"] = ps.Visibility.String()
 	if ps.Italic {
