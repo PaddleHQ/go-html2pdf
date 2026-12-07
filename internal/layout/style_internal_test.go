@@ -171,7 +171,9 @@ func TestFlexKeywords(t *testing.T) {
 	assert.Equal(t, flexEnd, s.AlignItems)
 
 	// display: flex over -webkit-box is still a 2009 box in wkhtmltopdf.
-	s = c.computeStyle(&css.Computed{Decls: map[string]string{"display": "flex"}, LegacyDisplay: "-webkit-box"}, root)
+	flexOverBox := css.NewComputed(map[string]string{"display": "flex"})
+	flexOverBox.LegacyDisplay = "-webkit-box"
+	s = c.computeStyle(flexOverBox, root)
 	assert.Equal(t, displayFlex, s.Display)
 	assert.True(t, s.Legacy)
 

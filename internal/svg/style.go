@@ -1,6 +1,7 @@
 package svg
 
 import (
+	"iter"
 	"maps"
 	"math"
 	"strings"
@@ -24,7 +25,7 @@ type props struct {
 // is invalid once substituted leaves the property unset.
 func (p props) get(name string) string {
 	if p.css != nil {
-		if _, declared := p.css.Decls[name]; declared {
+		if p.css.Has(name) {
 			v, _ := p.css.Resolve(name, lookupIn(p.vars))
 			return strings.TrimSpace(v)
 		}
@@ -43,7 +44,7 @@ func lookupIn(vars map[string]string) func(string) (string, bool) {
 // inheritVars computes the custom properties of an element: the parent's,
 // overridden by the element's own declarations with var() substituted. The
 // parent's map is returned, and own is false, when there are none.
-func inheritVars(decls, parent map[string]string) (vars map[string]string, own bool) {
+func inheritVars(decls iter.Seq2[string, string], parent map[string]string) (vars map[string]string, own bool) {
 	for name, v := range decls {
 		if !css.IsCustomProp(name) {
 			continue

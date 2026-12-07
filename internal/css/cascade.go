@@ -2,6 +2,8 @@ package css
 
 import (
 	"cmp"
+	"iter"
+	"maps"
 	"slices"
 	"strings"
 
@@ -411,7 +413,7 @@ func (c *Cascade) Page(pseudos ...string) map[string]string {
 			continue
 		}
 		for _, d := range e.rule.Decls {
-			if d.Pending != "" {
+			if d.Pending != nil {
 				continue // var() has no element to resolve against in @page
 			}
 			if d.Quirky && c.strictValues {
@@ -441,20 +443,62 @@ func precedence(o Origin, important bool) int {
 // Computed is the cascaded result of an element or pseudo-element.
 // Elements with the same matching rules, presentational hints and style
 // attribute share one *Computed (see resultCache), so it must not be
-// modified; callers may use the pointer to identify the result.
+// modified; callers may use the pointer to identify the result. The
+// declarations are reachable only through methods for that reason.
 type Computed struct {
-	// Decls maps every longhand declared for the element to its cascaded
+	// decls maps every longhand declared for the element to its cascaded
 	// value. Values are neither inherited nor resolved.
-	Decls map[string]string
+	decls map[string]string
+	// pending holds the var() declaration behind each longhand of decls
+	// whose value awaits substitution (see Resolve).
+	pending map[string]*VarDecl
 	// LegacyDisplay is the display value that wins the cascade when the
 	// modern flexbox keywords (display: flex and friends) are treated as
 	// invalid, as the 2011 WebKit inside wkhtmltopdf 0.12 treats them. A
 	// rule such as "display: -webkit-box; display: flex" cascades to flex
 	// but leaves -webkit-box here, which is what wkhtmltopdf renders.
 	LegacyDisplay string
-	// Pending maps each longhand of Decls whose value awaits var()
-	// substitution to the property it was declared as (see Resolve).
-	Pending map[string]string
+}
+
+// NewComputed returns a result that declares decls, with nothing pending.
+// It keeps decls, which the caller must not modify afterwards.
+func NewComputed(decls map[string]string) *Computed {
+	return &Computed{decls: decls}
+}
+
+// Get returns the cascaded value of prop as declared, without var()
+// substitution; ok is false if prop is not declared. A nil result declares
+// nothing.
+func (c *Computed) Get(prop string) (v string, ok bool) {
+	if c == nil {
+		return "", false
+	}
+	v, ok = c.decls[prop]
+	return v, ok
+}
+
+// Has reports whether prop is declared.
+func (c *Computed) Has(prop string) bool {
+	_, ok := c.Get(prop)
+	return ok
+}
+
+// All yields every declared property and its value as Get returns it, in
+// no particular order.
+func (c *Computed) All() iter.Seq2[string, string] {
+	if c == nil {
+		return func(func(string, string) bool) {}
+	}
+	return maps.All(c.decls)
+}
+
+// Pending returns the var() declaration that prop's value comes from, or
+// nil if prop is not declared or needs no substitution.
+func (c *Computed) Pending(prop string) *VarDecl {
+	if c == nil {
+		return nil
+	}
+	return c.pending[prop]
 }
 
 // Compute returns the cascaded values of element n. A non-element gets an
@@ -476,7 +520,7 @@ func (c *Cascade) Compute(n *dom.Node) *Computed {
 	if style != "" {
 		inline = ParseDeclarations(style, c.base)
 	}
-	out := &Computed{Decls: make(map[string]string, declCount(ms)+len(hints)+len(inline))}
+	out := &Computed{decls: make(map[string]string, declCount(ms)+len(hints)+len(inline))}
 	apply(out, ms, hints, inline, c.strictValues)
 	c.results.put(key, out)
 	return out
@@ -509,9 +553,9 @@ func (c *Cascade) ComputePseudo(n *dom.Node, pseudo string) *Computed {
 	if out, ok := c.results.get(key); ok {
 		return out
 	}
-	out := &Computed{Decls: make(map[string]string, declCount(ms))}
+	out := &Computed{decls: make(map[string]string, declCount(ms))}
 	apply(out, ms, nil, nil, c.strictValues)
-	if _, ok := out.Decls["content"]; !ok {
+	if !out.Has("content") {
 		out = nil
 	}
 	c.results.put(key, out)
@@ -529,18 +573,18 @@ func setDecls(out *Computed, ds []Declaration, important, strict bool) {
 		if d.Important != important || d.Quirky && strict {
 			continue
 		}
-		out.Decls[d.Name] = d.Value
-		if d.Pending == "" {
-			delete(out.Pending, d.Name)
+		out.decls[d.Name] = d.Value
+		if d.Pending == nil {
+			delete(out.pending, d.Name)
 			if d.Name == "display" && !modernDisplay.Has(d.Value) {
 				out.LegacyDisplay = d.Value
 			}
 			continue
 		}
-		if out.Pending == nil {
-			out.Pending = map[string]string{}
+		if out.pending == nil {
+			out.pending = map[string]*VarDecl{}
 		}
-		out.Pending[d.Name] = d.Pending
+		out.pending[d.Name] = d.Pending
 	}
 }
 

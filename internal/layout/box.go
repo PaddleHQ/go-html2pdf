@@ -3,6 +3,7 @@ package layout
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -206,7 +207,7 @@ func uncenterText(st *Style, decl *css.Computed) {
 	if st.Display != displayTable && st.Display != displayInlineTable {
 		return
 	}
-	if _, own := decl.Decls["text-align"]; !own {
+	if !decl.Has("text-align") {
 		st.TextAlign = alignLeft
 	}
 }
@@ -230,7 +231,7 @@ func applyDir(b *Box, decl *css.Computed) {
 	if dir != kwRTL && dir != "ltr" {
 		return
 	}
-	if _, own := decl.Decls["direction"]; !own {
+	if !decl.Has("direction") {
 		st.RTL = dir == kwRTL
 	}
 	b.Dir = -1
@@ -248,9 +249,8 @@ func mirrorIndent(st *Style, tag string, decl *css.Computed) {
 		return
 	}
 	for _, prop := range [2]string{"padding", "margin"} {
-		l, lok := decl.Decls[prop+"-left"]
-		_, rok := decl.Decls[prop+"-right"]
-		if !lok || l != "40px" || rok {
+		l, lok := decl.Get(prop + "-left")
+		if !lok || l != "40px" || decl.Has(prop+"-right") {
 			continue
 		}
 		if prop == "padding" {
@@ -645,15 +645,7 @@ var (
 
 // declares reports whether the cascade declares any of the properties.
 func declares(decl *css.Computed, props []string) bool {
-	if decl == nil {
-		return false
-	}
-	for _, p := range props {
-		if _, ok := decl.Decls[p]; ok {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(props, decl.Has)
 }
 
 // controlBorder gives an unstyled form control its native border.

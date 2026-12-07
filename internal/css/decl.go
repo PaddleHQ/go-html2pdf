@@ -11,11 +11,10 @@ import (
 type Declaration struct {
 	Name, Value string
 	Important   bool
-	// Pending is set when Value holds var() and so cannot be expanded or
-	// validated until the variables are known. It names the property as
-	// declared (Name or a shorthand of it); Value is then the declared value,
-	// unsubstituted. Computed.Resolve finishes the job.
-	Pending string
+	// Pending is set when the value holds var() and so cannot be expanded
+	// or validated until the variables are known. The longhands of one
+	// shorthand share it; Value is then its unsubstituted value.
+	Pending *VarDecl
 	// Quirky is set when only a quirks-mode parser accepts Value, such as
 	// a unitless length: a standards-mode cascade drops the declaration,
 	// as QtWebKit's parser does, so an earlier one stays in force.

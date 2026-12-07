@@ -94,10 +94,10 @@ func TestResolvePending(t *testing.T) {
 	}
 	for _, tt := range tests {
 		d, ok := decls(tt.decl)[tt.prop]
-		if !assert.True(t, ok && d.Pending != "", "%s: %s = %+v, want a pending declaration", tt.decl, tt.prop, d) {
+		if !assert.True(t, ok && d.Pending != nil, "%s: %s = %+v, want a pending declaration", tt.decl, tt.prop, d) {
 			continue
 		}
-		c := &Computed{Decls: map[string]string{tt.prop: d.Value}, Pending: map[string]string{tt.prop: d.Pending}}
+		c := &Computed{decls: map[string]string{tt.prop: d.Value}, pending: map[string]*VarDecl{tt.prop: d.Pending}}
 		got, ok := c.Resolve(tt.prop, lookupIn(vars))
 		assert.Equal(t, tt.want, got, "%s: %s", tt.decl, tt.prop)
 		assert.Equal(t, tt.ok, ok, "%s: %s ok", tt.decl, tt.prop)
@@ -105,7 +105,17 @@ func TestResolvePending(t *testing.T) {
 	// A longhand declared after a shorthand with var() still wins.
 	d := decls("margin: var(--m); margin-top: 9px")
 	assert.Equal(t, Declaration{Name: "margin-top", Value: "9px"}, d["margin-top"], "cascade order lost")
-	assert.Equal(t, "margin", d["margin-left"].Pending, "cascade order lost: margin-left not pending")
+	assert.Equal(t, &VarDecl{Prop: "margin", Value: "var(--m)"}, d["margin-left"].Pending, "cascade order lost: margin-left not pending")
+}
+
+// pendingProps maps each pending longhand of c to the property its var()
+// declaration was declared as.
+func pendingProps(c *Computed) map[string]string {
+	out := map[string]string{}
+	for k, vd := range c.pending {
+		out[k] = vd.Prop
+	}
+	return out
 }
 
 func TestCustomPropertyCascade(t *testing.T) {
@@ -119,15 +129,15 @@ func TestCustomPropertyCascade(t *testing.T) {
 		#a::before { content: var(--label, "x"); --label: "b" }
 	`, Options{Media: "print"}), OriginAuthor)
 	c.Add(Parse(`#p { --user: u }`, Options{}), OriginUser)
-	a := c.Compute(findID(t, doc, "a")).Decls
+	a := c.Compute(findID(t, doc, "a")).decls
 	for k, want := range map[string]string{"--inline": "3px", "--Imp": "yes", "--cls": "var(--root)", "--media": "print"} {
 		assert.Equal(t, want, a[k], "%s", k)
 	}
-	assert.Equal(t, "1px", c.Compute(doc.Find("html")).Decls["--root"], ":root --root")
-	assert.Equal(t, "u", c.Compute(findID(t, doc, "p")).Decls["--user"], "user sheet --user")
+	assert.Equal(t, "1px", c.Compute(doc.Find("html")).decls["--root"], ":root --root")
+	assert.Equal(t, "u", c.Compute(findID(t, doc, "p")).decls["--user"], "user sheet --user")
 	b := c.ComputePseudo(findID(t, doc, "a"), "before")
-	assert.Equal(t, `"b"`, b.Decls["--label"], "::before --label")
-	assert.Equal(t, map[string]string{"content": "content"}, b.Pending, "::before content is not pending")
+	assert.Equal(t, `"b"`, b.decls["--label"], "::before --label")
+	assert.Equal(t, map[string]string{"content": "content"}, pendingProps(b), "::before content is not pending")
 }
 
 // TestResolve checks Computed.Resolve on a cascaded result, where a later
@@ -136,7 +146,9 @@ func TestResolve(t *testing.T) {
 	c := NewCascade()
 	c.Add(Parse(`p { margin: var(--m); margin-top: 9px; color: red } #t { color: var(--c, green) }`, Options{}), OriginAuthor)
 	r := c.Compute(findID(t, dom.Parse(`<p id=t>`), "t"))
-	assert.Equal(t, map[string]string{"margin-right": "margin", "margin-bottom": "margin", "margin-left": "margin", "color": "color"}, r.Pending)
+	assert.Equal(t, map[string]string{"margin-right": "margin", "margin-bottom": "margin", "margin-left": "margin", "color": "color"}, pendingProps(r))
+	assert.Same(t, r.Pending("margin-right"), r.Pending("margin-left"), "the longhands of one shorthand share its VarDecl")
+	assert.Nil(t, r.Pending("margin-top"), "margin-top: 9px is not pending")
 	lookup := lookupIn(map[string]string{"--m": "1px 2px"})
 	for prop, want := range map[string]string{"margin-top": "9px", "margin-left": "2px", "color": "green"} {
 		got, ok := r.Resolve(prop, lookup)

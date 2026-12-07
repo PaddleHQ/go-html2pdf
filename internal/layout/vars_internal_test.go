@@ -13,16 +13,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// decls parses a declaration block the way the cascade does.
+// decls cascades a declaration block as the style attribute of an element.
 func decls(s string) *css.Computed {
-	c := &css.Computed{Decls: map[string]string{}, Pending: map[string]string{}}
-	for _, d := range css.ParseDeclarations(s, "") {
-		c.Decls[d.Name] = d.Value
-		if d.Pending != "" {
-			c.Pending[d.Name] = d.Pending
-		}
-	}
-	return c
+	n := dom.NewElement("div")
+	n.Attrs["style"] = s
+	return css.NewCascade().Compute(n)
 }
 
 func TestCustomEnv(t *testing.T) {

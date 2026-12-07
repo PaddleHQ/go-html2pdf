@@ -16,13 +16,13 @@ func TestSetQuirksAfterAdd(t *testing.T) {
 	c.Add(Parse(author, Options{}), OriginAuthor)
 	c.SetQuirks(true)
 	doc := dom.Parse(`<div class=outer><p id=t class=total></p></div><p id=MAIN>`)
-	got := c.Compute(findID(t, doc, "t")).Decls
+	got := c.Compute(findID(t, doc, "t")).decls
 	assert.Equal(t, "red", got["color"], "class")
 	assert.Equal(t, "2px", got["height"], "ancestor class")
-	assert.Equal(t, "1px", c.Compute(findID(t, doc, "MAIN")).Decls["width"], "id")
+	assert.Equal(t, "1px", c.Compute(findID(t, doc, "MAIN")).decls["width"], "id")
 
 	c.SetQuirks(false)
-	assert.Empty(t, c.Compute(findID(t, doc, "t")).Decls["color"], "back to standards")
+	assert.Empty(t, c.Compute(findID(t, doc, "t")).decls["color"], "back to standards")
 }
 
 // A long class list repeating one name stays linear in quirks mode too.

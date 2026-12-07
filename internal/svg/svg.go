@@ -315,8 +315,8 @@ func newCompiler(root *dom.Node, o Options, imageDepth int, base string, sh *sha
 		weight:     400,
 		fontSize:   initialFontSize, rootFontSize: initialFontSize,
 	}
-	p := props{n: dom.NewElement(tagSVG), css: &css.Computed{Decls: o.Inherited}}
-	p.vars, p.ownVars = inheritVars(o.Inherited, nil)
+	p := props{n: dom.NewElement(tagSVG), css: css.NewComputed(o.Inherited)}
+	p.vars, p.ownVars = inheritVars(p.css.All(), nil)
 	c.initial = computeStyle(initial, p, viewport{})
 	if o.RootFontSize > 0 {
 		c.initial.rootFontSize = o.RootFontSize

@@ -121,7 +121,7 @@ func cascaded(m map[string]string) *css.Computed {
 	if m == nil {
 		return nil
 	}
-	return &css.Computed{Decls: m}
+	return css.NewComputed(m)
 }
 
 // Every text item must be drawn exactly as wide as it was laid out, with or

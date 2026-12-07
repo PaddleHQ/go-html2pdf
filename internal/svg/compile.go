@@ -167,7 +167,7 @@ func (c *compiler) props(n *dom.Node, parent *style) props {
 			c.cascade = css.NewCascade()
 		}
 		p.css = c.compute(n)
-		p.vars, p.ownVars = inheritVars(p.css.Decls, parent.vars)
+		p.vars, p.ownVars = inheritVars(p.css.All(), parent.vars)
 	}
 	return p
 }

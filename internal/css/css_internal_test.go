@@ -20,8 +20,8 @@ func fmtDecls(ds []Declaration) string {
 	out := make([]string, 0, len(ds))
 	for _, d := range ds {
 		s := d.Name + ":" + d.Value
-		if d.Pending != "" {
-			s += " (pending " + d.Pending + ")"
+		if d.Pending != nil {
+			s += " (pending " + d.Pending.Prop + ")"
 		}
 		if d.Important {
 			s += "!"
@@ -280,7 +280,7 @@ func matchIDs(t *testing.T, doc *dom.Node, sel string) string {
 	c.Add(Parse(sel+" { -x-test: yes }", Options{}), OriginAuthor)
 	var ids []string
 	doc.Walk(func(n *dom.Node) bool {
-		if n.Type == dom.ElementNode && n.Attr("id") != "" && c.Compute(n).Decls["-x-test"] == "yes" {
+		if n.Type == dom.ElementNode && n.Attr("id") != "" && c.Compute(n).decls["-x-test"] == "yes" {
 			ids = append(ids, n.Attr("id"))
 		}
 		return true
@@ -515,7 +515,7 @@ func prop(r *Computed, name string) string {
 	if name == legacyDisplay {
 		return r.LegacyDisplay
 	}
-	return r.Decls[name]
+	return r.decls[name]
 }
 
 // computeT parses html, applies the author sheet and returns the cascaded
@@ -670,7 +670,7 @@ func TestCascadeOrigins(t *testing.T) {
 			for _, s := range tt.sheets {
 				c.Add(Parse(s.css, Options{}), s.origin)
 			}
-			assert.Equal(t, tt.want, c.Compute(findID(t, dom.Parse(tt.html), "t")).Decls[tt.prop], "%s", tt.prop)
+			assert.Equal(t, tt.want, c.Compute(findID(t, dom.Parse(tt.html), "t")).decls[tt.prop], "%s", tt.prop)
 		})
 	}
 }
@@ -688,7 +688,7 @@ func TestInlineBaseURL(t *testing.T) {
 	doc := dom.Parse(`<p id=t style="background: url(img/a.png)">`)
 	c := NewCascade()
 	c.SetBaseURL("http://ex.com/dir/page.html")
-	assert.Equal(t, `url("http://ex.com/dir/img/a.png")`, c.Compute(findID(t, doc, "t")).Decls["background-image"])
+	assert.Equal(t, `url("http://ex.com/dir/img/a.png")`, c.Compute(findID(t, doc, "t")).decls["background-image"])
 }
 
 func TestComputePseudo(t *testing.T) {
@@ -707,17 +707,17 @@ func TestComputePseudo(t *testing.T) {
 	`, Options{}), OriginAuthor)
 	p, q, d := findID(t, doc, "t"), findID(t, doc, "q"), findID(t, doc, "d")
 
-	assert.Equal(t, &Computed{Decls: map[string]string{"content": `"b"`, "color": "blue"}}, c.ComputePseudo(p, "before"), "p::before")
+	assert.Equal(t, &Computed{decls: map[string]string{"content": `"b"`, "color": "blue"}}, c.ComputePseudo(p, "before"), "p::before")
 	assert.Nil(t, c.ComputePseudo(p, "after"), "p::after without content")
 	assert.Nil(t, c.ComputePseudo(p, "first-line"), "unsupported pseudo")
-	assert.Equal(t, `"“"`, c.ComputePseudo(q, "before").Decls["content"], "q::before content")
-	assert.Equal(t, `"”"`, c.ComputePseudo(q, "after").Decls["content"], "q::after content")
+	assert.Equal(t, `"“"`, c.ComputePseudo(q, "before").decls["content"], "q::before content")
+	assert.Equal(t, `"”"`, c.ComputePseudo(q, "after").decls["content"], "q::after content")
 	assert.Nil(t, c.ComputePseudo(d, "before"), "div::before")
-	after := c.ComputePseudo(d, "after").Decls
+	after := c.ComputePseudo(d, "after").decls
 	assert.Equal(t, `"yes"`, after["content"], "div::after content")
 	assert.Equal(t, "1px", after["margin-top"], "div::after margin-top")
 	// Pseudo-element rules must not leak into the element itself.
-	assert.Empty(t, c.Compute(p).Decls["color"], "p color")
+	assert.Empty(t, c.Compute(p).decls["color"], "p color")
 }
 
 func TestSheetParsing(t *testing.T) {
@@ -768,7 +768,7 @@ func TestSheetParsing(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			c := NewCascade()
 			c.Add(Parse(tt.css, Options{Media: "screen", ViewportWidth: 800}), OriginAuthor)
-			assert.Equal(t, tt.want, c.Compute(findID(t, dom.Parse(`<p id=t>`), "t")).Decls[tt.prop], "%s", tt.prop)
+			assert.Equal(t, tt.want, c.Compute(findID(t, dom.Parse(`<p id=t>`), "t")).decls[tt.prop], "%s", tt.prop)
 		})
 	}
 }
@@ -847,7 +847,7 @@ func TestSheetURLResolution(t *testing.T) {
 	c.SetBaseURL("http://page.com/doc/index.html")
 	c.Add(Parse(`p { background: url(../img/bg.png) no-repeat; list-style-image: url( "dot.gif" ) }`,
 		Options{BaseURL: "http://static.com/css/site.css"}), OriginAuthor)
-	m := c.Compute(findID(t, dom.Parse(`<p id=t>`), "t")).Decls
+	m := c.Compute(findID(t, dom.Parse(`<p id=t>`), "t")).decls
 	assert.Equal(t, `url("http://static.com/img/bg.png")`, m["background-image"], "background-image")
 	assert.Equal(t, `url("http://static.com/css/dot.gif")`, m["list-style-image"], "list-style-image")
 }
@@ -952,16 +952,16 @@ func TestDefaultUA(t *testing.T) {
 		{`<form id=t>`, "display", "block"},
 	}
 	for _, tt := range tests {
-		assert.Equal(t, tt.want, computeT(t, tt.html, "").Decls[tt.prop], "%s: %s", tt.html, tt.prop)
+		assert.Equal(t, tt.want, computeT(t, tt.html, "").decls[tt.prop], "%s: %s", tt.html, tt.prop)
 	}
 	for _, tag := range []string{"nav", "section", "article", "aside", "header", "footer", "main", "div", "address", "dl", "dt", "menu", "dir", "h3"} {
-		assert.Equal(t, "block", computeT(t, "<"+tag+" id=t>", "").Decls["display"], "%s display", tag)
+		assert.Equal(t, "block", computeT(t, "<"+tag+" id=t>", "").decls["display"], "%s display", tag)
 	}
 	for _, tag := range []string{"meta", "link", "base"} {
 		doc := dom.Parse("<" + tag + ">")
 		c := NewCascade()
 		c.Add(DefaultUA(), OriginUA)
-		assert.Equal(t, "none", c.Compute(doc.Find(tag)).Decls["display"], "%s display", tag)
+		assert.Equal(t, "none", c.Compute(doc.Find(tag)).decls["display"], "%s display", tag)
 	}
 	// Every UA declaration must already be a longhand.
 	for _, r := range DefaultUA().rules {
@@ -1002,7 +1002,7 @@ func TestLargeDocument(t *testing.T) {
 	doc.Walk(func(e *dom.Node) bool {
 		if e.Type == dom.ElementNode {
 			n++
-			if m := c.Compute(e).Decls; m["color"] != "" || m["margin-top"] != "" {
+			if m := c.Compute(e).decls; m["color"] != "" || m["margin-top"] != "" {
 				styled++
 			}
 		}
