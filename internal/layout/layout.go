@@ -1291,7 +1291,9 @@ func (c *ctx) kidTop(l *kidsLayout, k *Box) float64 {
 	if c.paginating() {
 		cy = c.truncateMargin(l.cursor, cy)
 	}
-	if cl := c.clearY(l.cursor, st.Clear); cl > cy {
+	// Clearance moves the box below floats only: measuring it from the
+	// cursor would undo a negative margin.
+	if cl := c.clearY(cy, st.Clear); cl > cy {
 		cy = cl
 	}
 	if st.BreakBefore && c.paginating() && !c.atPageTop(cy) {
