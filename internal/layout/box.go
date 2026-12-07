@@ -36,6 +36,10 @@ type Box struct {
 	// brokenAlt marks an image that failed to load and is outlined in
 	// place of its alt text (see brokenImage).
 	brokenAlt bool
+	// strut marks a block, as last laid out, that is to move to the next
+	// page as a whole: its first line crossed a page boundary, or its first
+	// child moved for that reason (QtWebKit's pagination strut).
+	strut bool
 
 	Kind BoxKind
 	Node *dom.Node

@@ -31,7 +31,7 @@ func TestStaleRowHeightFromScreenLayout(t *testing.T) {
 	r := run(t, rowsTable("<tr>", ""), 400, 100)
 	y := func(s string) float64 { return find(t, r, s).Y }
 	assert.InDelta(t, 30, y("R1"), 0.01)
-	assert.InDelta(t, 30, y("R2")-y("R1"), 0.01, "R1 crosses the page at 90 there")
+	assert.InDelta(t, 27, y("R2")-y("R1"), 0.01, "R1 crosses the page at 90 there, its glyphs (93 to 106) moving 7px")
 	assert.InDelta(t, 20, y("R3")-y("R2"), 0.01)
 }
 
@@ -51,7 +51,7 @@ func TestStaleRowHeightInCSSTable(t *testing.T) {
 	}
 	r := run(t, doc, 400, 100)
 	y := func(s string) float64 { return find(t, r, s).Y }
-	assert.InDelta(t, 30, y("R2")-y("R1"), 0.01)
+	assert.InDelta(t, 27, y("R2")-y("R1"), 0.01)
 }
 
 func TestStaleRowHeightSkipsAvoidRows(t *testing.T) {
@@ -65,7 +65,7 @@ func TestMovedRowKeepsStaleHeight(t *testing.T) {
 	r := run(t, rowsTable("<tr>", "<caption>aaaa bbbb cccc</caption>"), 400, 100)
 	y := func(s string) float64 { return find(t, r, s).Y }
 	assert.InDelta(t, 100, y("R3"), 0.01, "R3 crosses the page and moves")
-	assert.InDelta(t, 30, y("R4")-y("R3"), 0.01, "at 190 in the screen layout it crosses 200")
+	assert.InDelta(t, 27, y("R4")-y("R3"), 0.01, "at 190 in the screen layout its glyphs cross 200")
 	assert.InDelta(t, 20, y("R5")-y("R4"), 0.01)
 }
 
