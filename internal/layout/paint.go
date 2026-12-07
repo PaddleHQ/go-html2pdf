@@ -175,7 +175,7 @@ func (p *Painter) text(it *Item) {
 		return
 	}
 	p.fill(it.Color)
-	opts := pdf.TextOptions{CharSpacing: it.LetterSp, WordSpacing: it.WordSp, Kern: it.Kern}
+	opts := pdf.TextOptions{CharSpacing: it.LetterSp, WordSpacing: it.WordSp, Kern: it.Kern, Fixed: !it.Kern}
 	p.Page.DrawTextWith(it.Face, it.Size, it.X, it.Base, it.Text, opts)
 }
 

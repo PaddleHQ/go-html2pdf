@@ -2,5 +2,5 @@
 object 0 kind=0 scale=0.45 viewport=1200px pageheight=1752px pages=1 first=0
 page 1 (object page 1)
   rect x=0 y=0 w=1200 h=80 color=#0066cc
-  text x=0 y=0 w=160.29 h=16 base=13 size=14 color=#ffffff font=Helvetica "Wide content shrinks to fit"
-  text x=0 y=94 w=27.23 h=16 base=107 size=14 color=#000000 font=Helvetica "Text"
+  text x=0 y=0 w=161 h=16 base=13 size=14 color=#ffffff font=Helvetica "Wide content shrinks to fit"
+  text x=0 y=94 w=27 h=16 base=107 size=14 color=#000000 font=Helvetica "Text"

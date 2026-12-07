@@ -2,4 +2,4 @@
 object 0 kind=0 scale=1.13 viewport=478px pageheight=698px pages=1 first=0
 page 1 (object page 1)
   rect x=0 y=0 w=600 h=50 color=#cc6600
-  text x=0 y=0 w=51.35 h=16 base=13 size=14 color=#000000 font=Helvetica "Zoomed"
+  text x=0 y=0 w=51 h=16 base=13 size=14 color=#000000 font=Helvetica "Zoomed"

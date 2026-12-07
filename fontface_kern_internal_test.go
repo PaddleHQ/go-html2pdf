@@ -3,6 +3,7 @@ package html2pdf
 import (
 	"encoding/base64"
 	"fmt"
+	"math"
 	"os"
 	"strings"
 	"testing"
@@ -50,9 +51,10 @@ func checkKerning(t *testing.T, head, family string, a, b rune) {
 		sum := (f.Advance(a) + f.Advance(b)) * 20 / 1000
 		k := f.Kern(f.GlyphID(a), f.GlyphID(b)) * 20 / 1000
 		require.Negative(t, k, "%s has no %s kerning", family, pair)
-		want := sum
+		// Unkerned text is laid out word by word in whole pixels.
+		want := math.Round(font.FixedAdvance(f.Advance(a), 20) + font.FixedAdvance(f.Advance(b), 20))
 		if tc.kern {
-			want += k
+			want = sum + k
 		}
 		assert.True(t, near(it.W, want), "%s, %q: width %v, want %v (advances %v)", family, tc.style, it.W, want, sum)
 		assert.Equal(t, tc.kern, it.Kern, "%s, %q", family, tc.style)

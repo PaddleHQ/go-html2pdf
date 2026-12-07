@@ -1,65 +1,65 @@
 # tables: width=500 page=0 height=548 overflow=498 background=#00000000
 page 1
-  text x=174.52 y=4 w=150.96 h=18 base=17 size=13 color=#000000 font=Helvetica-Bold "Auto layout with caption"
-  rect x=2 y=28 w=50.85 h=28 color=#dddddd border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
-  text x=9 y=33 w=26.73 h=18 base=46 size=13 color=#000000 font=Helvetica-Bold "Item"
-  rect x=54.85 y=28 w=396.9 h=28 color=#dddddd border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
-  text x=61.85 y=33 w=71.51 h=18 base=46 size=13 color=#000000 font=Helvetica-Bold "Description"
-  rect x=453.76 y=28 w=44.24 h=28 color=#dddddd border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
-  text x=460.76 y=33 w=21.67 h=18 base=46 size=13 color=#000000 font=Helvetica-Bold "Qty"
-  rect x=2 y=58 w=50.85 h=28 border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
-  text x=9 y=63 w=8.67 h=18 base=76 size=13 color=#000000 font=Helvetica "A"
-  rect x=54.85 y=58 w=396.9 h=28 border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
-  text x=61.85 y=63 w=302.74 h=18 base=76 size=13 color=#000000 font=Helvetica "A longer description that needs to wrap inside its cell"
-  rect x=453.76 y=58 w=44.24 h=28 border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
-  text x=460.76 y=63 w=7.23 h=18 base=76 size=13 color=#000000 font=Helvetica "1"
-  rect x=2 y=88 w=50.85 h=28 border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
-  text x=9 y=93 w=8.67 h=18 base=106 size=13 color=#000000 font=Helvetica "B"
-  rect x=54.85 y=88 w=396.9 h=28 border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
-  text x=61.85 y=93 w=31.07 h=18 base=106 size=13 color=#000000 font=Helvetica "Short"
-  rect x=453.76 y=88 w=44.24 h=28 border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
-  text x=460.76 y=93 w=14.46 h=18 base=106 size=13 color=#000000 font=Helvetica "20"
-  rect x=2 y=118 w=449.76 h=28 border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
-  text x=9 y=123 w=28.9 h=18 base=136 size=13 color=#000000 font=Helvetica "Total"
-  rect x=453.76 y=118 w=44.24 h=28 border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
-  text x=460.76 y=123 w=14.46 h=18 base=136 size=13 color=#000000 font=Helvetica "21"
+  text x=174 y=4 w=152 h=18 base=17 size=13 color=#000000 font=Helvetica-Bold "Auto layout with caption"
+  rect x=2 y=28 w=50.81 h=28 color=#dddddd border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
+  text x=9 y=33 w=27 h=18 base=46 size=13 color=#000000 font=Helvetica-Bold "Item"
+  rect x=54.81 y=28 w=396.57 h=28 color=#dddddd border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
+  text x=61.81 y=33 w=71 h=18 base=46 size=13 color=#000000 font=Helvetica-Bold "Description"
+  rect x=453.39 y=28 w=44.61 h=28 color=#dddddd border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
+  text x=460.39 y=33 w=22 h=18 base=46 size=13 color=#000000 font=Helvetica-Bold "Qty"
+  rect x=2 y=58 w=50.81 h=28 border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
+  text x=9 y=63 w=9 h=18 base=76 size=13 color=#000000 font=Helvetica "A"
+  rect x=54.81 y=58 w=396.57 h=28 border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
+  text x=61.81 y=63 w=306 h=18 base=76 size=13 color=#000000 font=Helvetica "A longer description that needs to wrap inside its cell"
+  rect x=453.39 y=58 w=44.61 h=28 border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
+  text x=460.39 y=63 w=7 h=18 base=76 size=13 color=#000000 font=Helvetica "1"
+  rect x=2 y=88 w=50.81 h=28 border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
+  text x=9 y=93 w=9 h=18 base=106 size=13 color=#000000 font=Helvetica "B"
+  rect x=54.81 y=88 w=396.57 h=28 border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
+  text x=61.81 y=93 w=31 h=18 base=106 size=13 color=#000000 font=Helvetica "Short"
+  rect x=453.39 y=88 w=44.61 h=28 border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
+  text x=460.39 y=93 w=14 h=18 base=106 size=13 color=#000000 font=Helvetica "20"
+  rect x=2 y=118 w=449.39 h=28 border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
+  text x=9 y=123 w=29 h=18 base=136 size=13 color=#000000 font=Helvetica "Total"
+  rect x=453.39 y=118 w=44.61 h=28 border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
+  text x=460.39 y=123 w=14 h=18 base=136 size=13 color=#000000 font=Helvetica "21"
   rect x=2 y=166 w=75 h=28 border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
-  text x=9 y=171 w=60.7 h=18 base=184 size=13 color=#000000 font=Helvetica "Spans two"
+  text x=9 y=171 w=61 h=18 base=184 size=13 color=#000000 font=Helvetica "Spans two"
   rect x=79 y=166 w=82 h=58 border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
-  text x=86 y=186 w=67.91 h=18 base=199 size=13 color=#000000 font=Helvetica "Spans rows"
-  rect x=2 y=196 w=39.88 h=28 border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
-  text x=9 y=201 w=6.5 h=18 base=214 size=13 color=#000000 font=Helvetica "x"
-  rect x=43.88 y=196 w=33.12 h=28 border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
-  text x=50.88 y=201 w=6.5 h=18 base=214 size=13 color=#000000 font=Helvetica "y"
-  rect x=2 y=226 w=39.88 h=58 border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
-  text x=9 y=246 w=11.56 h=18 base=259 size=13 color=#000000 font=Helvetica "r2"
-  rect x=43.88 y=226 w=33.12 h=28 border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
-  text x=50.88 y=231 w=7.23 h=18 base=244 size=13 color=#000000 font=Helvetica "p"
+  text x=86 y=186 w=68 h=18 base=199 size=13 color=#000000 font=Helvetica "Spans rows"
+  rect x=2 y=196 w=40.38 h=28 border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
+  text x=9 y=201 w=7 h=18 base=214 size=13 color=#000000 font=Helvetica "x"
+  rect x=44.38 y=196 w=32.62 h=28 border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
+  text x=51.38 y=201 w=7 h=18 base=214 size=13 color=#000000 font=Helvetica "y"
+  rect x=2 y=226 w=40.38 h=58 border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
+  text x=9 y=246 w=12 h=18 base=259 size=13 color=#000000 font=Helvetica "r2"
+  rect x=44.38 y=226 w=32.62 h=28 border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
+  text x=51.38 y=231 w=7 h=18 base=244 size=13 color=#000000 font=Helvetica "p"
   rect x=79 y=226 w=82 h=28 border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
-  text x=86 y=231 w=7.23 h=18 base=244 size=13 color=#000000 font=Helvetica "q"
-  rect x=43.88 y=256 w=33.12 h=28 border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
-  text x=50.88 y=261 w=6.5 h=18 base=274 size=13 color=#000000 font=Helvetica "s"
+  text x=86 y=231 w=7 h=18 base=244 size=13 color=#000000 font=Helvetica "q"
+  rect x=44.38 y=256 w=32.62 h=28 border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
+  text x=51.38 y=261 w=7 h=18 base=274 size=13 color=#000000 font=Helvetica "s"
   rect x=79 y=256 w=82 h=28 border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
-  text x=86 y=261 w=3.61 h=18 base=274 size=13 color=#000000 font=Helvetica "t"
-  rect x=0 y=302 w=78.13 h=30 color=#dddddd border[t:2 solid #0066cc r:2 solid #0066cc b:2 solid #0066cc l:2 solid #0066cc]
-  text x=8 y=308 w=62.13 h=18 base=321 size=13 color=#000000 font=Helvetica-Bold "Collapsed"
-  rect x=74.13 y=302 w=65.84 h=30 color=#dddddd border[t:2 solid #0066cc r:2 solid #0066cc b:2 solid #0066cc l:2 solid #0066cc]
-  text x=82.13 y=308 w=49.84 h=18 base=321 size=13 color=#000000 font=Helvetica-Bold "Borders"
-  rect x=0 y=328 w=78.13 h=30 border[t:2 solid #0066cc r:2 solid #0066cc b:2 solid #0066cc l:2 solid #0066cc]
-  text x=8 y=334 w=21.68 h=18 base=347 size=13 color=#000000 font=Helvetica "one"
-  rect x=74.13 y=328 w=65.84 h=30 border[t:2 solid #0066cc r:2 solid #0066cc b:2 solid #0066cc l:2 solid #0066cc]
-  text x=82.13 y=334 w=20.23 h=18 base=347 size=13 color=#000000 font=Helvetica "two"
-  rect x=0 y=354 w=78.13 h=34 border[t:4 solid #cc0000 r:4 solid #cc0000 b:4 solid #cc0000 l:4 solid #cc0000]
-  text x=10 y=362 w=29.63 h=18 base=375 size=13 color=#000000 font=Helvetica "three"
-  rect x=74.13 y=354 w=65.84 h=34 border[t:2 solid #0066cc r:2 solid #0066cc b:2 solid #0066cc l:2 solid #0066cc]
-  text x=82.13 y=362 w=22.4 h=18 base=375 size=13 color=#000000 font=Helvetica "four"
+  text x=86 y=261 w=4 h=18 base=274 size=13 color=#000000 font=Helvetica "t"
+  rect x=0 y=302 w=78 h=30 color=#dddddd border[t:2 solid #0066cc r:2 solid #0066cc b:2 solid #0066cc l:2 solid #0066cc]
+  text x=8 y=308 w=62 h=18 base=321 size=13 color=#000000 font=Helvetica-Bold "Collapsed"
+  rect x=74 y=302 w=66 h=30 color=#dddddd border[t:2 solid #0066cc r:2 solid #0066cc b:2 solid #0066cc l:2 solid #0066cc]
+  text x=82 y=308 w=50 h=18 base=321 size=13 color=#000000 font=Helvetica-Bold "Borders"
+  rect x=0 y=328 w=78 h=30 border[t:2 solid #0066cc r:2 solid #0066cc b:2 solid #0066cc l:2 solid #0066cc]
+  text x=8 y=334 w=22 h=18 base=347 size=13 color=#000000 font=Helvetica "one"
+  rect x=74 y=328 w=66 h=30 border[t:2 solid #0066cc r:2 solid #0066cc b:2 solid #0066cc l:2 solid #0066cc]
+  text x=82 y=334 w=20 h=18 base=347 size=13 color=#000000 font=Helvetica "two"
+  rect x=0 y=354 w=78 h=34 border[t:4 solid #cc0000 r:4 solid #cc0000 b:4 solid #cc0000 l:4 solid #cc0000]
+  text x=10 y=362 w=30 h=18 base=375 size=13 color=#000000 font=Helvetica "three"
+  rect x=74 y=354 w=66 h=34 border[t:2 solid #0066cc r:2 solid #0066cc b:2 solid #0066cc l:2 solid #0066cc]
+  text x=82 y=362 w=22 h=18 base=375 size=13 color=#000000 font=Helvetica "four"
   rect x=6 y=410 w=46 h=46 border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
-  text x=13 y=424 w=31.79 h=18 base=437 size=13 color=#000000 font=Helvetica "Fixed"
+  text x=13 y=424 w=32 h=18 base=437 size=13 color=#000000 font=Helvetica "Fixed"
   rect x=58 y=410 w=236 h=46 border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
-  text x=65 y=415 w=190.75 h=18 base=428 size=13 color=#000000 font=Helvetica "layout with a very long unbroken-"
-  text x=65 y=433 w=81.61 h=18 base=446 size=13 color=#000000 font=Helvetica "string-in-a-cell"
-  rect x=2 y=480 w=70.01 h=50 border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
-  text x=39.73 y=489 w=25.28 h=18 base=502 size=13 color=#000000 font=Helvetica "right"
-  text x=25.27 y=507 w=39.74 h=18 base=520 size=13 color=#000000 font=Helvetica "bottom"
-  rect x=74.01 y=480 w=105.02 h=50 border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
-  text x=87.51 y=496 w=78.03 h=18 base=509 size=13 color=#000000 font=Helvetica "centre middle"
+  text x=65 y=415 w=193 h=18 base=428 size=13 color=#000000 font=Helvetica "layout with a very long unbroken-"
+  text x=65 y=433 w=81 h=18 base=446 size=13 color=#000000 font=Helvetica "string-in-a-cell"
+  rect x=2 y=480 w=70 h=50 border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
+  text x=40 y=489 w=25 h=18 base=502 size=13 color=#000000 font=Helvetica "right"
+  text x=25 y=507 w=40 h=18 base=520 size=13 color=#000000 font=Helvetica "bottom"
+  rect x=74 y=480 w=105 h=50 border[t:1 solid #333333 r:1 solid #333333 b:1 solid #333333 l:1 solid #333333]
+  text x=87.5 y=496 w=78 h=18 base=509 size=13 color=#000000 font=Helvetica "centre middle"

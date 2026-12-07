@@ -144,9 +144,9 @@ func TestFlexContentSizing(t *testing.T) {
 	r := run(t, reset+`<div style="display:flex"><span style="background:red">aaaa</span>bb<b style="background:blue">aaaa</b></div>
 		<p><span style="display:inline-flex;background:red"><i style="width:30px"></i><i style="width:20px"></i></span></p>`, 400, 0)
 	rd, bl := rects(r, red), rects(r, blue)
-	// in Qt's hinted metrics a and b, 5.56px wide, are 6px
-	assert.InDelta(t, 24, rd[0].W, 0.01, "content sizing: red w")
-	assert.InDelta(t, 24+12, bl[0].X, 0.01, "content sizing: blue x")
+	// a and b are 5.56px wide: "aaaa" is 22.25, 22 in whole pixels, and "bb" 11
+	assert.InDelta(t, 22, rd[0].W, 0.01, "content sizing: red w")
+	assert.InDelta(t, 22+11, bl[0].X, 0.01, "content sizing: blue x")
 	assert.InDelta(t, 50, rd[1].W, 0.01, "inline-flex width")
 	// equal columns: long text wraps inside flex:1 items instead of overflowing
 	r = run(t, reset+`<div style="display:flex"><div style="flex:1;background:red">aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa</div>

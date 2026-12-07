@@ -1,18 +1,18 @@
 # z-index: width=400 page=0 height=310 overflow=300 background=#00000000
 page 1
   rect x=10 y=120 w=100 h=60 color=#00aa00
-  text x=10 y=120 w=33.45 h=20 base=135 size=14 color=#000000 font=Helvetica "C z-1"
-  text x=0 y=0 w=67.69 h=20 base=15 size=14 color=#000000 font=Helvetica "In-flow text"
+  text x=10 y=120 w=34 h=20 base=135 size=14 color=#000000 font=Helvetica "C z-1"
+  text x=0 y=0 w=68 h=20 base=15 size=14 color=#000000 font=Helvetica "In-flow text"
   rect x=0 y=150 w=200 h=40 color=#eeee00
-  text x=0 y=150 w=59.12 h=20 base=165 size=14 color=#000000 font=Helvetica "D relative"
+  text x=0 y=150 w=59 h=20 base=165 size=14 color=#000000 font=Helvetica "D relative"
   rect x=50 y=50 w=100 h=100 color=#0000cc
-  text x=50 y=50 w=28.01 h=20 base=65 size=14 color=#000000 font=Helvetica "B z1"
+  text x=50 y=50 w=28 h=20 base=65 size=14 color=#000000 font=Helvetica "B z1"
   rect x=0 y=190 w=300 h=60 color=#00cccc
-  text x=0 y=190 w=28.01 h=20 base=205 size=14 color=#000000 font=Helvetica "E z1"
+  text x=0 y=190 w=28 h=20 base=205 size=14 color=#000000 font=Helvetica "E z1"
   rect x=0 y=190 w=40 h=120 color=#cc00cc
-  text x=0 y=190 w=17.12 h=20 base=205 size=14 color=#000000 font=Helvetica "E1"
-  text x=0 y=210 w=30.35 h=20 base=225 size=14 color=#000000 font=Helvetica "z100"
+  text x=0 y=190 w=17 h=20 base=205 size=14 color=#000000 font=Helvetica "E1"
+  text x=0 y=210 w=30 h=20 base=225 size=14 color=#000000 font=Helvetica "z100"
   rect x=10 y=10 w=100 h=100 color=#cc0000
-  text x=10 y=10 w=28.01 h=20 base=25 size=14 color=#000000 font=Helvetica "A z2"
+  text x=10 y=10 w=28 h=20 base=25 size=14 color=#000000 font=Helvetica "A z2"
   rect x=0 y=220 w=100 h=60 color=#888888
-  text x=0 y=220 w=27.23 h=20 base=235 size=14 color=#000000 font=Helvetica "F z2"
+  text x=0 y=220 w=28 h=20 base=235 size=14 color=#000000 font=Helvetica "F z2"

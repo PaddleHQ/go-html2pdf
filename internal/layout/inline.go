@@ -29,6 +29,9 @@ type frag struct {
 	text  string
 	face  *font.Face
 	w     float64
+	// adj is how much wider than w line breaking counts the fragment: a word
+	// is measured together with the space before it (see pushWord).
+	adj   float64
 	x     float64
 	level uint8   // bidi embedding level
 	items []Item  // atom content, positioned relative to the atom's margin box
@@ -47,10 +50,16 @@ type lineBuilder struct {
 	lineW  float64
 	pend   []frag
 	pendW  float64
-	open   []*Box // inline boxes open at the start of the current line
-	first  bool
-	space  bool // last character was a collapsible space (or line start)
-	lines  int
+	// lineAdj and pendAdj sum the adj of the line's and the pending
+	// fragments; gap is the exact width of a collapsible space just added
+	// and gapBox its text box, which the next word there is measured with.
+	lineAdj, pendAdj float64
+	gap              float64
+	gapBox           *Box
+	open             []*Box // inline boxes open at the start of the current line
+	first            bool
+	space            bool // last character was a collapsible space (or line start)
+	lines            int
 
 	// pagination: the top of each line laid out, and the index of a line
 	// that must start a page (-1 for none), see layoutInline
@@ -360,8 +369,12 @@ func (lb *lineBuilder) atomBox(k *Box) {
 }
 
 func (lb *lineBuilder) push(f frag) {
+	if f.kind != fSpace {
+		lb.gapBox = nil
+	}
 	lb.pend = append(lb.pend, f)
 	lb.pendW += f.w
+	lb.pendAdj += f.adj
 }
 
 // commit moves the pending unbreakable unit onto the line, wrapping first
@@ -370,12 +383,18 @@ func (lb *lineBuilder) commit() {
 	if len(lb.pend) == 0 {
 		return
 	}
-	if lb.lineW+lb.pendW > lb.lw+eps && lb.hasContent() {
+	if lb.lineW+lb.lineAdj+lb.pendW+lb.pendAdj > lb.lw+eps && lb.hasContent() {
 		lb.finish(false)
+		// The space measured with the first word stays on the line above.
+		for i := range lb.pend {
+			lb.pend[i].adj = 0
+		}
+		lb.pendAdj = 0
 	}
 	lb.line = append(lb.line, lb.pend...)
 	lb.lineW += lb.pendW
-	lb.pend, lb.pendW = lb.pend[:0], 0
+	lb.lineAdj += lb.pendAdj
+	lb.pend, lb.pendW, lb.pendAdj = lb.pend[:0], 0, 0
 }
 
 func (lb *lineBuilder) hasContent() bool {
@@ -506,7 +525,10 @@ func (t *textAdder) init() {
 	t.preserve = ws == wsPre || ws == wsPreWrap
 	t.keepNL = t.preserve || ws == wsPreLine
 	t.wrap = ws != wsPre && ws != wsNowrap
-	t.spaceW = t.primary.Advance(' ')*st.FontSize/1000 + st.LetterSp + st.WordSp
+	t.spaceW = t.lb.c.spaceWidth(st, t.sel)
+	if st.Kerning() && !t.primary.IsStandard() {
+		t.spaceW = t.primary.Advance(' ')*st.FontSize/1000 + st.LetterSp + st.WordSp
+	}
 }
 
 // breakOpportunity ends the unbreakable unit at a zero-width space.
@@ -548,7 +570,9 @@ func (t *textAdder) space(r rune, level uint8) {
 	lb.space = true
 	kp := t.kprev(primary, level)
 	t.prevR, t.prevF, t.prevLevel = ' ', primary, level
-	f := frag{kind: fSpace, kprev: kp, box: t.tb, text: " ", face: primary, w: t.spaceW + pairKern(st, primary, kp, ' '), level: level}
+	kern := pairKern(st, primary, kp, ' ')
+	f := frag{kind: fSpace, kprev: kp, box: t.tb, text: " ", face: primary, w: t.spaceW + kern, level: level}
+	gap := font.FixedAdvance(primary.Advance(' '), st.FontSize) + st.LetterSp + st.WordSp + kern
 	if !t.wrap {
 		lb.push(f)
 		return
@@ -557,6 +581,7 @@ func (t *textAdder) space(r rune, level uint8) {
 	if lb.hasContent() {
 		lb.line = append(lb.line, f)
 		lb.lineW += f.w
+		lb.gap, lb.gapBox = gap, t.tb
 	}
 }
 
@@ -637,16 +662,30 @@ func (lb *lineBuilder) pushWord(tb *Box, f *font.Face, s string, wrap bool, leve
 	if kern == 0 {
 		prev = 0
 	}
-	w := measureText(st, f, s, kern2) + kern
+	w, adj := lb.wordWidth(tb, measureText(st, f, s, kern2), kern, kern2)
 	// Break a word when allowed: with break-all wherever it overflows the
 	// line, as WebKit does; with break-word only one longer than a line.
-	overflows := st.BreakAll && lb.lineW+lb.pendW+w > lb.lw+eps || st.BreakWord && lb.pendW+w > lb.lw
+	overflows := st.BreakAll && lb.lineW+lb.lineAdj+lb.pendW+lb.pendAdj+w+adj > lb.lw+eps || st.BreakWord && lb.pendW+w > lb.lw
 	if wrap && overflows && lb.lw > st.FontSize {
 		lb.commit()
 		lb.breakWord(tb, f, []rune(s), level, wordKern{kern, prev, kern2})
 		return
 	}
-	lb.push(frag{kind: fText, kprev: prev, box: tb, text: s, face: f, w: w, level: level})
+	lb.push(frag{kind: fText, kprev: prev, box: tb, text: s, face: f, w: w, adj: adj, level: level})
+}
+
+// wordWidth returns the width of a word in text box tb, exact wide with
+// kerning kern with the character before it, and how much wider line
+// breaking counts it. Unkerned, QtWebKit lays a word out in whole pixels,
+// but breaks lines measuring it together with the space before it.
+func (lb *lineBuilder) wordWidth(tb *Box, exact, kern float64, kerned bool) (w, adj float64) {
+	if kerned {
+		return exact + kern, 0
+	}
+	if lb.gapBox == tb && len(lb.pend) == 0 {
+		adj = pixelRound(lb.gap+exact) - pixelRound(exact) - pixelRound(lb.gap)
+	}
+	return pixelRound(exact) + kern, adj
 }
 
 // wordKern is the kerning of a word: with the character prev before it,
@@ -694,13 +733,16 @@ func clusterEnd(rs []rune, n int) int {
 // between clusters.
 func (lb *lineBuilder) fitRunes(st *Style, f *font.Face, rs []rune, k wordKern) (n int, cw float64) {
 	adv := func(i int) float64 {
-		a := f.Advance(rs[i])*st.FontSize/1000 + st.LetterSp
+		a := font.FixedAdvance(f.Advance(rs[i]), st.FontSize) + st.LetterSp
+		if k.pairs {
+			a = f.Advance(rs[i])*st.FontSize/1000 + st.LetterSp
+		}
 		if i > 0 && k.pairs {
 			a += f.Kern(f.GlyphID(rs[i-1]), f.GlyphID(rs[i])) * st.FontSize / 1000
 		}
 		return a
 	}
-	avail := lb.lw - lb.lineW
+	avail := lb.lw - lb.lineW - lb.lineAdj
 	n, cw = 0, k.kern
 	for n < len(rs) {
 		end, w := clusterEnd(rs, n), cw
@@ -851,6 +893,7 @@ func (lb *lineBuilder) finish(last bool) {
 	lb.y = y + lineH
 	lb.line = lb.line[:0]
 	lb.lineW = 0
+	lb.lineAdj, lb.gapBox = 0, nil
 	lb.first = false
 	lb.lines++
 	lb.startLine()
@@ -1380,12 +1423,8 @@ func (c *ctx) minMax(b *Box) (mn, mx float64) {
 // inlineBoxMinMax is minMax for a block container of inline content.
 func (c *ctx) inlineBoxMinMax(b *Box) (mn, mx float64) {
 	var cur float64
-	slack := c.mmSlack
-	c.mmSlack = 0
 	c.inlineMinMax(b.Kids, &mn, &mx, &cur)
-	// A word's exact width can exceed the line's hinted one.
-	mx = max(mx, c.endMinMaxLine(cur), mn)
-	c.mmSlack = slack
+	mx = max(mx, cur, mn)
 	if ind := b.St.TextIndent; ind > 0 {
 		mn, mx = mn+ind, mx+ind
 	}
@@ -1441,7 +1480,7 @@ func (c *ctx) inlineMinMax(kids []*Box, mn, mx, cur *float64) {
 	for _, k := range kids {
 		switch {
 		case k.Kind == KBreak:
-			*mx = max(*mx, c.endMinMaxLine(*cur))
+			*mx = max(*mx, *cur)
 			*cur = 0
 		case k.Kind == KText:
 			c.textMinMax(k, mn, mx, cur)
@@ -1452,53 +1491,15 @@ func (c *ctx) inlineMinMax(kids []*Box, mn, mx, cur *float64) {
 			*cur += e
 			c.inlineMinMax(k.Kids, mn, mx, cur)
 		default:
-			slack := c.mmSlack
 			kn, kx := c.outerMinMax(k)
-			c.mmSlack = slack
 			*mn = max(*mn, kn)
 			*cur += kx
 		}
 	}
 }
 
-// QtWebKit takes intrinsic widths from Qt's hinted metrics, whose advances
-// are whole pixels, but breaks lines with the exact widths: text set at its
-// max-content width wraps when the exact width is wider by two pixels or
-// more (measured against wkhtmltopdf; one and a third does not wrap).
-const hintSlack = 2
-
-// fitWidth returns the intrinsic width of text that is exact wide as laid
-// out and hinted wide in Qt's hinted metrics.
-func fitWidth(exact, hinted float64) float64 {
-	if exact-hinted < hintSlack {
-		return max(exact, hinted)
-	}
-	return hinted
-}
-
-// endMinMaxLine returns the max-content width of a line of inline content
-// measured as cur with hinted advances (see fitWidth), and starts the next
-// line.
-func (c *ctx) endMinMaxLine(cur float64) float64 {
-	slack := c.mmSlack
-	c.mmSlack = 0
-	return fitWidth(cur+slack, cur)
-}
-
-// measureRunsHinted is measureRuns as Qt's hinted metrics have it: every
-// glyph advance rounded to whole pixels, and no kerning.
-func (c *ctx) measureRunsHinted(st *Style, sel *font.Selection, s string) float64 {
-	w := 0.0
-	for _, r := range s {
-		w += pixelRound(c.faceFor(sel, r).Advance(r)*st.FontSize/1000) + st.LetterSp
-		if r == ' ' {
-			w += st.WordSp
-		}
-	}
-	return w
-}
-
-// textMeasure measures the text of a text box for its intrinsic widths.
+// textMeasure measures the text of a text box for its intrinsic widths, as
+// QtWebKit does word by word: each word and each space in whole pixels.
 type textMeasure struct {
 	c    *ctx
 	st   *Style
@@ -1506,14 +1507,9 @@ type textMeasure struct {
 	kern bool // kerned as laid out
 	ws   WhiteSpace
 	wrap bool
-	// hinted measures with whole-pixel advances (see fitWidth).
-	hinted bool
 }
 
 func (m *textMeasure) measure(s string) float64 {
-	if m.hinted {
-		return m.c.measureRunsHinted(m.st, m.sel, s)
-	}
 	return m.c.measureRuns(m.st, m.sel, s, m.kern)
 }
 
@@ -1535,7 +1531,7 @@ func (c *ctx) textMinMax(k *Box, mn, mx, cur *float64) {
 	}
 	for li, ln := range lines {
 		if li > 0 {
-			*mx = max(*mx, c.endMinMaxLine(*cur))
+			*mx = max(*mx, *cur)
 			*cur = 0
 		}
 		m.line(ln, mn, cur)
@@ -1545,13 +1541,9 @@ func (c *ctx) textMinMax(k *Box, mn, mx, cur *float64) {
 // line adds a line of the text to the intrinsic widths.
 func (m *textMeasure) line(ln string, mn, cur *float64) {
 	w := m.lineWidth(ln, *cur)
-	m.hinted = true
-	wh := m.lineWidth(ln, *cur)
-	m.hinted = false
-	*cur += wh
-	m.c.mmSlack += w - wh
+	*cur += w
 	if !m.wrap {
-		*mn = max(*mn, w, wh)
+		*mn = max(*mn, w)
 		return
 	}
 	if m.st.BreakWord || m.st.BreakAll {
@@ -1591,14 +1583,24 @@ func (m *textMeasure) collapsed(ln string, cur float64) float64 {
 		}
 		return m.measure(s)
 	}
-	w := m.measure(strings.Join(fields, " "))
+	spaces := max(len(fields)-1, 0)
 	if lead {
-		w += m.measure(" ")
+		spaces++
 	}
 	if trail {
-		w += m.measure(" ")
+		spaces++
+	}
+	w := float64(spaces) * m.c.spaceWidth(m.st, m.sel)
+	for _, f := range fields {
+		w += pixelRound(m.measure(f))
 	}
 	return w
+}
+
+// spaceWidth is the width of a collapsible space in the style as laid out:
+// its advance in whole pixels, as QtWebKit rounds it, with the spacing.
+func (c *ctx) spaceWidth(st *Style, sel *font.Selection) float64 {
+	return pixelRound(font.FixedAdvance(sel.Primary().Advance(' '), st.FontSize)) + st.LetterSp + st.WordSp
 }
 
 // kernAfter returns the kerning between prev, drawn with prevF, and r,
@@ -1614,8 +1616,13 @@ func (m *textMeasure) kernAfter(prevF, f *font.Face, prev, r rune) float64 {
 // the break opportunities addText takes.
 func (m *textMeasure) word(word string) float64 {
 	st := m.st
-	w, seg, segH := 0.0, 0.0, 0.0 // segH: seg in hinted advances
-	end := func() { w, seg, segH = max(w, seg, segH), 0, 0 }
+	w, seg := 0.0, 0.0
+	end := func() {
+		if !m.kern {
+			seg = pixelRound(seg)
+		}
+		w, seg = max(w, seg), 0
+	}
 	var prevR rune
 	var prevF *font.Face
 	n := 0 // characters in the current piece
@@ -1631,13 +1638,14 @@ func (m *textMeasure) word(word string) float64 {
 			n, prevF = 0, nil
 		}
 		rf := m.c.faceFor(m.sel, r)
-		adv := rf.Advance(r) * st.FontSize / 1000
-		a := adv + st.LetterSp
+		a := font.FixedAdvance(rf.Advance(r), st.FontSize) + st.LetterSp
+		if m.kern {
+			a = rf.Advance(r)*st.FontSize/1000 + st.LetterSp
+		}
 		if seg > 0 {
 			a += m.kernAfter(prevF, rf, prevR, r)
 		}
 		seg += a
-		segH += pixelRound(adv) + st.LetterSp
 		n++
 		prevR, prevF = r, rf
 		if breakAfter(r, runeAt(rs, i+1), n) {

@@ -162,8 +162,8 @@ func TestTable(t *testing.T) {
 	assert.InDelta(t, 60, w.Y+w.H, 0.01, "bottom-aligned text end")
 	// auto table shrinks to its content
 	r = run(t, reset+`<style>table{border-spacing:0} td{padding:0;background:red}</style><table><tr><td>aaaa</td></tr></table>`, 400, 0)
-	// in Qt's hinted metrics, a's 5.56px advance is 6px
-	assert.InDelta(t, 24, rects(r, red)[0].W, 0.01, "auto table cell width")
+	// "aaaa" is 22.25px, 22 in whole pixels
+	assert.InDelta(t, 22, rects(r, red)[0].W, 0.01, "auto table cell width")
 }
 
 func TestPaginationKeepsBoxesWhole(t *testing.T) {
@@ -491,25 +491,40 @@ func TestAtomOnlyLinesInQuirksMode(t *testing.T) {
 	assert.InDelta(t, 20, bl[0].Y, 0.01, "quirks: text keeps the strut")
 }
 
-// QtWebKit measures intrinsic widths with Qt's hinted metrics, whole-pixel
-// advances, and breaks lines with the exact ones: text set at a max-content
-// width two or more pixels narrower than its exact width wraps.
-func TestIntrinsicWidthsUseHintedAdvances(t *testing.T) {
-	float := func(text string) *Result {
-		return run(t, reset+`<div style="float:left;background:red">`+text+`</div>`, 400, 0)
+// TestIntrinsicWidthsInWholePixelWords checks QtWebKit's simple text
+// measure, as wkhtmltopdf 0.12.6 lays shrink-to-fit boxes out: intrinsic
+// widths take each word and each space in whole pixels, while line breaking
+// rounds a word together with the space before it, so text set at its
+// max-content width wraps when that comes out a pixel wider.
+func TestIntrinsicWidthsInWholePixelWords(t *testing.T) {
+	float := func(size int, text string) *Result {
+		return run(t, reset+fmt.Sprintf(`<div style="float:left;background:red;font-size:%dpx">%s</div>`, size, text), 400, 0)
 	}
-	// W is 9.44px wide at 10px, 9 hinted; a space 2.78, 3 hinted.
-	rd := rects(float("WWWW"), red)
+	// At 10px W is 9.44 (28.31 for three), a space 2.78: 28+3+28 either way.
+	r := float(10, "WWW WWW")
+	rd := rects(r, red)
 	require.Len(t, rd, 1)
-	assert.InDelta(t, 37.76, rd[0].W, 0.01, "less than two pixels apart: the exact width")
-	rd = rects(float("WWWWW"), red)
-	require.Len(t, rd, 1)
-	assert.InDelta(t, 47.2, rd[0].W, 0.01, "a word's min-content width is never less than its exact width")
-	r := float("WWW WWW")
+	assert.InDelta(t, 59, rd[0].W, 0.01, "words and space in whole pixels")
+	assert.InDelta(t, 20, rd[0].H, 0.01, "one line")
+	// At 12px "aa" is 13.34, a space 3.33: 13+3+13 is 29, but the space and
+	// the second word together are 16.67, 17.
+	r = float(12, "aa aa")
 	rd = rects(r, red)
 	require.Len(t, rd, 1)
-	assert.InDelta(t, 57, rd[0].W, 0.01, "hinted max-content width")
-	assert.InDelta(t, 40, rd[0].H, 0.01, "the exact text wraps at it")
+	assert.InDelta(t, 29, rd[0].W, 0.01, "max-content width")
+	assert.InDelta(t, 40, rd[0].H, 0.01, "the second word wraps")
+	rd = rects(float(10, "WWWWW"), red)
+	require.Len(t, rd, 1)
+	assert.InDelta(t, 47, rd[0].W, 0.01, "a word's width in whole pixels")
+}
+
+// TestTextRunsStartOnWholePixels checks that a run of text after another
+// starts where the words and spaces before it end in whole pixels, as in
+// wkhtmltopdf 0.12.6, not where their exact advances do.
+func TestTextRunsStartOnWholePixels(t *testing.T) {
+	// At 12px "aa" is 13.34 and a space 3.33: 13 and 3.
+	r := run(t, reset+`<p style="font-size:12px"><span>aa aa </span><b>bb</b></p>`, 400, 0)
+	assert.InDelta(t, 32, find(t, r, "bb").X, 0.01)
 }
 
 // QtWebKit sizes an image that failed to load to its alt text, draws a

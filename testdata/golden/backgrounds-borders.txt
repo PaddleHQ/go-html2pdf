@@ -1,31 +1,31 @@
 # backgrounds-borders: width=420 page=0 height=984 overflow=412 background=#fafafa
 page 1
   rect x=8 y=8 w=404 h=48 color=#cc0000
-  text x=12 y=12 w=100.44 h=18 base=25 size=13 color=#ffffff font=Helvetica "Solid background"
+  text x=12 y=12 w=101 h=18 base=25 size=13 color=#ffffff font=Helvetica "Solid background"
   rect x=8 y=64 w=404 h=54 color=#ddeeff border[t:3 solid #003366 r:3 solid #003366 b:3 solid #003366 l:3 solid #003366]
-  text x=15 y=71 w=70.08 h=18 base=84 size=13 color=#000000 font=Helvetica "Solid border"
+  text x=15 y=71 w=71 h=18 base=84 size=13 color=#000000 font=Helvetica "Solid border"
   rect x=8 y=126 w=404 h=52 border[t:2 dashed #333333 r:2 dashed #333333 b:2 dashed #333333 l:2 dashed #333333]
-  text x=14 y=132 w=44.8 h=18 base=145 size=13 color=#000000 font=Helvetica "Dashed"
+  text x=14 y=132 w=45 h=18 base=145 size=13 color=#000000 font=Helvetica "Dashed"
   rect x=8 y=186 w=404 h=52 border[t:2 dotted #333333 r:2 dotted #333333 b:2 dotted #333333 l:2 dotted #333333]
-  text x=14 y=192 w=38.3 h=18 base=205 size=13 color=#000000 font=Helvetica "Dotted"
+  text x=14 y=192 w=38 h=18 base=205 size=13 color=#000000 font=Helvetica "Dotted"
   rect x=8 y=246 w=404 h=60 border[t:6 double #333333 r:6 double #333333 b:6 double #333333 l:6 double #333333]
-  text x=18 y=256 w=41.18 h=18 base=269 size=13 color=#000000 font=Helvetica "Double"
+  text x=18 y=256 w=41 h=18 base=269 size=13 color=#000000 font=Helvetica "Double"
   rect x=8 y=314 w=404 h=60 border[t:6 groove #888888 r:6 groove #888888 b:6 groove #888888 l:6 groove #888888]
-  text x=18 y=324 w=42.63 h=18 base=337 size=13 color=#000000 font=Helvetica "Groove"
+  text x=18 y=324 w=43 h=18 base=337 size=13 color=#000000 font=Helvetica "Groove"
   rect x=8 y=382 w=404 h=58 border[t:4 solid #cc0000 r:2 solid #00aa00 b:6 solid #0000cc l:1 solid #000000]
-  text x=13 y=390 w=68.63 h=18 base=403 size=13 color=#000000 font=Helvetica "Mixed sides"
+  text x=13 y=390 w=69 h=18 base=403 size=13 color=#000000 font=Helvetica "Mixed sides"
   rect x=8 y=448 w=404 h=52 color=#99bbdd border[t:2 solid #003366 r:2 solid #003366 b:2 solid #003366 l:2 solid #003366] radius[12 12 12 12]
-  text x=14 y=454 w=58.53 h=18 base=467 size=13 color=#000000 font=Helvetica "Radius 12"
+  text x=14 y=454 w=58 h=18 base=467 size=13 color=#000000 font=Helvetica "Radius 12"
   rect x=8 y=508 w=404 h=48 color=#bbdd99 radius[8 24 0 4]
-  text x=12 y=512 w=100.41 h=18 base=525 size=13 color=#000000 font=Helvetica "Per-corner radius"
+  text x=12 y=512 w=101 h=18 base=525 size=13 color=#000000 font=Helvetica "Per-corner radius"
   rect x=8 y=564 w=68 h=68 color=#ffaa00 radius[34 34 34 34]
-  text x=12 y=568 w=38.3 h=18 base=581 size=13 color=#000000 font=Helvetica "Round"
+  text x=12 y=568 w=38 h=18 base=581 size=13 color=#000000 font=Helvetica "Round"
   rect x=8 y=640 w=404 h=48 color=#0000c840
-  text x=12 y=644 w=67.91 h=18 base=657 size=13 color=#000000 font=Helvetica "Translucent"
+  text x=12 y=644 w=68 h=18 base=657 size=13 color=#000000 font=Helvetica "Translucent"
   rect x=8 y=696 w=404 h=48 color=#cc000080
-  text x=12 y=700 w=58.53 h=18 base=713 size=13 color=#00000080 font=Helvetica "Opacity .5"
-  text x=12 y=756 w=49.86 h=18 base=769 size=13 color=#000000 font=Helvetica "Gradient"
+  text x=12 y=700 w=59 h=18 base=713 size=13 color=#00000080 font=Helvetica "Opacity .5"
+  text x=12 y=756 w=50 h=18 base=769 size=13 color=#000000 font=Helvetica "Gradient"
   rect x=8 y=808 w=404 h=48 bgimage="data:image/png;base64,iVBORw0KGg...(130 bytes)" repeat=repeat pos="0% 0%" size="auto"
-  text x=12 y=812 w=108.38 h=18 base=825 size=13 color=#000000 font=Helvetica "Background image"
-  text x=16 y=872 w=41.18 h=18 base=885 size=13 color=#000000 font=Helvetica "Outline"
-  text x=12 y=932 w=46.97 h=18 base=945 size=13 color=#000000 font=Helvetica "Shadow"
+  text x=12 y=812 w=108 h=18 base=825 size=13 color=#000000 font=Helvetica "Background image"
+  text x=16 y=872 w=41 h=18 base=885 size=13 color=#000000 font=Helvetica "Outline"
+  text x=12 y=932 w=47 h=18 base=945 size=13 color=#000000 font=Helvetica "Shadow"

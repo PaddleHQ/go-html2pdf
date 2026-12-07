@@ -108,9 +108,6 @@ type ctx struct {
 	// bodyColor is the body's color once its style is computed: QtWebKit's
 	// -webkit-text, the document text color.
 	bodyColor *Color
-	// mmSlack is how much wider the exact widths of the text measured on
-	// the current line of an intrinsic width are (see endMinMaxLine).
-	mmSlack float64
 	// rowStruts is how far the table rows laid out since it was reset moved
 	// down to start a page (see tableLayout.row).
 	rowStruts float64
@@ -395,7 +392,7 @@ func (c *ctx) measureRuns(st *Style, sel *font.Selection, s string, kern bool) f
 			}
 			prevF, prevG = f, g
 		} else {
-			w += f.Advance(r)*st.FontSize/1000 + st.LetterSp
+			w += font.FixedAdvance(f.Advance(r), st.FontSize) + st.LetterSp
 			prevF = nil
 		}
 		if r == ' ' {
@@ -444,7 +441,7 @@ func measureText(st *Style, f *font.Face, s string, kern bool) float64 {
 	w := 0.0
 	if !kern {
 		for _, r := range s {
-			w += f.Advance(r)*st.FontSize/1000 + st.LetterSp
+			w += font.FixedAdvance(f.Advance(r), st.FontSize) + st.LetterSp
 			if r == ' ' {
 				w += st.WordSp
 			}

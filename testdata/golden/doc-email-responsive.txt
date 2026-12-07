@@ -5,31 +5,31 @@ object 0 kind=0 scale=0.6 viewport=896px pageheight=1308px pages=1 first=0
 page 1 (object page 1)
   rect x=0 y=0 w=896 h=534 color=#ffffff
   rect x=0 y=0 w=896 h=54 color=#1a73e8
-  text x=383.48 y=16 w=129.04 h=22 base=33 size=18 color=#ffffff font=Helvetica-Bold "Acme Supplies"
-  text x=16 y=84 w=137.72 h=16 base=97 size=14 color=#333333 font=Helvetica "Thanks for your order!"
-  text x=16 y=114 w=58.06 h=13 base=124 size=11 color=#888888 font=Helvetica-Bold "BILLED TO"
-  text x=16 y=133 w=59.92 h=16 base=146 size=14 color=#333333 font=Helvetica "Jane Doe"
-  text x=16 y=149 w=83.26 h=16 base=162 size=14 color=#333333 font=Helvetica "1 Main Street"
-  text x=16 y=165 w=66.14 h=16 base=178 size=14 color=#333333 font=Helvetica "Springfield"
-  text x=16 y=193 w=47.67 h=13 base=203 size=11 color=#888888 font=Helvetica-Bold "RECEIPT"
-  text x=16 y=212 w=64.6 h=16 base=225 size=14 color=#333333 font=Helvetica "No. 10042"
-  text x=16 y=228 w=85.6 h=16 base=241 size=14 color=#333333 font=Helvetica "9 March 2024"
-  text x=16 y=244 w=77.81 h=16 base=257 size=14 color=#333333 font=Helvetica "Paid by card"
+  text x=383.5 y=16 w=129 h=22 base=33 size=18 color=#ffffff font=Helvetica-Bold "Acme Supplies"
+  text x=16 y=84 w=138 h=16 base=97 size=14 color=#333333 font=Helvetica "Thanks for your order!"
+  text x=16 y=114 w=58 h=13 base=124 size=11 color=#888888 font=Helvetica-Bold "BILLED TO"
+  text x=16 y=133 w=60 h=16 base=146 size=14 color=#333333 font=Helvetica "Jane Doe"
+  text x=16 y=149 w=83 h=16 base=162 size=14 color=#333333 font=Helvetica "1 Main Street"
+  text x=16 y=165 w=66 h=16 base=178 size=14 color=#333333 font=Helvetica "Springfield"
+  text x=16 y=193 w=48 h=13 base=203 size=11 color=#888888 font=Helvetica-Bold "RECEIPT"
+  text x=16 y=212 w=65 h=16 base=225 size=14 color=#333333 font=Helvetica "No. 10042"
+  text x=16 y=228 w=86 h=16 base=241 size=14 color=#333333 font=Helvetica "9 March 2024"
+  text x=16 y=244 w=78 h=16 base=257 size=14 color=#333333 font=Helvetica "Paid by card"
   rect x=16 y=280 w=764 h=33 border[b:1 solid #e5e5e5]
-  text x=16 y=288 w=105.81 h=16 base=301 size=14 color=#333333 font=Helvetica "Widget, blue (x2)"
+  text x=16 y=288 w=105 h=16 base=301 size=14 color=#333333 font=Helvetica "Widget, blue (x2)"
   rect x=780 y=280 w=100 h=33 border[b:1 solid #e5e5e5]
-  text x=837.19 y=288 w=42.81 h=16 base=301 size=14 color=#333333 font=Helvetica "$20.00"
+  text x=837 y=288 w=43 h=16 base=301 size=14 color=#333333 font=Helvetica "$20.00"
   rect x=16 y=313 w=764 h=33 border[b:1 solid #e5e5e5]
-  text x=16 y=321 w=91.06 h=16 base=334 size=14 color=#333333 font=Helvetica "Gadget deluxe"
+  text x=16 y=321 w=91 h=16 base=334 size=14 color=#333333 font=Helvetica "Gadget deluxe"
   rect x=780 y=313 w=100 h=33 border[b:1 solid #e5e5e5]
-  text x=837.19 y=321 w=42.81 h=16 base=334 size=14 color=#333333 font=Helvetica "$45.50"
+  text x=837 y=321 w=43 h=16 base=334 size=14 color=#333333 font=Helvetica "$45.50"
   rect x=16 y=346 w=764 h=33 border[b:1 solid #e5e5e5]
-  text x=16 y=354 w=54.47 h=16 base=367 size=14 color=#333333 font=Helvetica "Shipping"
+  text x=16 y=354 w=54 h=16 base=367 size=14 color=#333333 font=Helvetica "Shipping"
   rect x=780 y=346 w=100 h=33 border[b:1 solid #e5e5e5]
-  text x=844.97 y=354 w=35.03 h=16 base=367 size=14 color=#333333 font=Helvetica "$5.00"
-  text x=776.95 y=391 w=103.05 h=22 base=408 size=18 color=#333333 font=Helvetica-Bold "Total $70.50"
+  text x=845 y=354 w=35 h=16 base=367 size=14 color=#333333 font=Helvetica "$5.00"
+  text x=777 y=391 w=103 h=22 base=408 size=18 color=#333333 font=Helvetica-Bold "Total $70.50"
   rect x=16 y=433 w=864 h=40 color=#1a73e8
-  text x=398.99 y=445 w=98.03 h=16 base=458 size=14 color=#ffffff font=Helvetica "View your order"
-  link x=398.99 y=445 w=98.03 h=16 url="https://example.com/orders/10042"
+  text x=399 y=445 w=98 h=16 base=458 size=14 color=#ffffff font=Helvetica "View your order"
+  link x=399 y=445 w=98 h=16 url="https://example.com/orders/10042"
   rect x=0 y=489 w=896 h=45 color=#f7f7f7
-  text x=204.67 y=505 w=486.66 h=13 base=515 size=11 color=#999999 font=Helvetica "Acme Supplies, 2 Market Square, Springfield. You received this email because you placed an order."
+  text x=205 y=505 w=486 h=13 base=515 size=11 color=#999999 font=Helvetica "Acme Supplies, 2 Market Square, Springfield. You received this email because you placed an order."
