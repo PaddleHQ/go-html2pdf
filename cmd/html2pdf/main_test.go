@@ -374,37 +374,18 @@ func TestTaggedPDFFlag(t *testing.T) {
 	assert.NotContains(t, s, "/StructTreeRoot", "output is tagged without --tagged-pdf")
 }
 
-// TestCanceledLeavesNoFile checks that a conversion stopped by a signal
-// while the PDF is being written, which cancels run's context, leaves
-// neither the output nor its temporary file.
+// TestCanceledLeavesNoFile checks that a conversion stopped by a signal,
+// which cancels run's context, leaves no output behind. That a temporary
+// file already written is removed is TestWriteFileCanceledAfterWrite's.
 func TestCanceledLeavesNoFile(t *testing.T) {
 	dir := workdir(t)
 	big := "<p>" + strings.Repeat("Lorem ipsum dolor sit amet. ", 40) + "</p>"
 	require.NoError(t, os.WriteFile("big.html", []byte(strings.Repeat(big, 300)), 0o644))
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	sawTmp := make(chan bool, 1)
-	stderr := &hookWriter{on: "Printing pages (3/3)", hook: func() {
-		go func() {
-			// Cancel as soon as the temporary file exists.
-			deadline := time.Now().Add(5 * time.Second)
-			for time.Now().Before(deadline) {
-				if m, _ := filepath.Glob(filepath.Join(dir, ".out.pdf.*.tmp")); len(m) > 0 {
-					cancel()
-					sawTmp <- true
-					return
-				}
-			}
-			sawTmp <- false
-		}()
-	}}
+	stderr := &hookWriter{on: "Printing pages (3/3)", hook: cancel}
 	status := run(ctx, []string{"--no-pdf-compression", "big.html", "out.pdf"}, strings.NewReader(""), io.Discard, stderr)
-	select {
-	case saw := <-sawTmp:
-		require.True(t, saw, "no temporary file was seen")
-	case <-time.After(10 * time.Second):
-		t.Fatalf("no %q on stderr: %s", stderr.on, stderr.String())
-	}
+	require.True(t, stderr.done, "no %q on stderr: %s", stderr.on, stderr.String())
 	assert.Equal(t, exitError, status, "stderr: %s", stderr.String())
 	assert.Contains(t, stderr.String(), "conversion stopped: context canceled", "stderr")
 	entries, err := os.ReadDir(dir)
