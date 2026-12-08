@@ -267,6 +267,8 @@ func (c *ctx) tableColumns(b *Box, g *grid) {
 // addCellWidths widens the columns of a cell to its min/max content widths.
 func (c *ctx) addCellWidths(g *grid, cell *tCell, hs float64) {
 	mn, mx, pct := c.cellMinMax(cell)
+	// QtWebKit keeps a cell's intrinsic widths in whole pixels, rounded up.
+	mn, mx = pixelCeil(mn), pixelCeil(mx)
 	if cell.cs == 1 {
 		g.minW[cell.col] = max(g.minW[cell.col], mn)
 		g.maxW[cell.col] = max(g.maxW[cell.col], mx)
@@ -499,7 +501,7 @@ func (g *grid) spreadAuto(out []float64, avail float64, t colTotals) float64 {
 	total := t.auto
 	for i := range out {
 		if g.kind(i) == colAuto && total > 0 {
-			cw := max(out[i], avail*g.maxW[i]/total)
+			cw := max(out[i], pixelTrunc(avail*g.maxW[i]/total))
 			avail -= cw
 			total -= g.maxW[i]
 			out[i] = cw
@@ -517,7 +519,7 @@ func (g *grid) spreadFixed(out []float64, avail float64, t colTotals) float64 {
 	total := t.fixed
 	for i := range out {
 		if g.kind(i) == colFixed && total > 0 {
-			cw := avail * g.maxW[i] / total
+			cw := pixelTrunc(avail * g.maxW[i] / total)
 			avail -= cw
 			total -= g.maxW[i]
 			out[i] += cw
@@ -536,7 +538,7 @@ func (g *grid) spreadPercent(out []float64, avail float64, t colTotals) float64 
 	total := t.pct
 	for i := 0; i < len(out) && avail > 0 && total > 0; i++ {
 		if g.kind(i) == colPct {
-			cw := avail * g.pct[i] / total
+			cw := pixelTrunc(avail * g.pct[i] / total)
 			avail -= cw
 			total -= g.pct[i]
 			out[i] += cw
@@ -552,7 +554,7 @@ func spreadEvenly(out []float64, avail float64) float64 {
 		return avail
 	}
 	for i, left := len(out)-1, len(out); i >= 0; i, left = i-1, left-1 {
-		cw := avail / float64(left)
+		cw := pixelTrunc(avail / float64(left))
 		avail -= cw
 		out[i] += cw
 	}
@@ -585,7 +587,7 @@ func (g *grid) kind(i int) colKind {
 func (g *grid) allocPercent(out []float64, tw, totalPct, avail float64) float64 {
 	for i := range out {
 		if g.kind(i) == colPct {
-			cw := max(g.minW[i], g.pct[i]*tw/100)
+			cw := max(g.minW[i], pixelTrunc(g.pct[i]*tw/100))
 			avail += out[i] - cw
 			out[i] = cw
 		}
@@ -593,7 +595,7 @@ func (g *grid) allocPercent(out []float64, tw, totalPct, avail float64) float64 
 	if totalPct <= 100 {
 		return avail
 	}
-	excess := tw * (totalPct - 100) / 100
+	excess := pixelTrunc(tw * (totalPct - 100) / 100)
 	for i := len(out) - 1; i >= 0; i-- {
 		if g.kind(i) != colPct {
 			continue
@@ -623,7 +625,7 @@ func (g *grid) reduce(out []float64, k colKind, avail float64) float64 {
 			continue
 		}
 		d := out[i] - g.minW[i]
-		cut := avail * d / beyond
+		cut := pixelTrunc(avail * d / beyond)
 		out[i] += cut
 		avail -= cut
 		beyond -= d
