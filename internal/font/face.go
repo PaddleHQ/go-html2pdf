@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"strings"
 	"sync"
@@ -248,6 +249,13 @@ func (f *Face) glyphIDUncached(t *ttFont, r rune) uint16 {
 		return t.lookup('-')
 	}
 	return 0
+}
+
+// FixedAdvance returns an advance width adv (1/1000 em) at size, in the
+// units of size, as Qt lays text out: truncated to its 26.6 fixed point,
+// 1/64 of a unit.
+func FixedAdvance(adv, size float64) float64 {
+	return math.Floor(adv*size/1000*64+1e-6) / 64
 }
 
 // GlyphAdvance returns the advance width of a glyph.

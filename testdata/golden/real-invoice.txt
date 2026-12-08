@@ -2,78 +2,78 @@
 page 1
   rect x=54 y=20 w=692 h=539 color=#ffffff border[t:1 solid #dddddd r:1 solid #dddddd b:1 solid #dddddd l:1 solid #dddddd]
   rect x=85 y=51 w=630 h=62 border[b:2 solid #00aa55]
-  rect x=85 y=59 w=157.72 h=30
-  text x=85 y=59 w=157.72 h=30 base=81 size=22 color=#00aa55 font=Helvetica-Bold "Acme Supplies"
-  rect x=576.2 y=51 w=138.8 h=46
-  text x=576.2 y=51 w=138.8 h=28 base=72 size=20 color=#333333 font=Helvetica-Bold ls=1 "TAX INVOICE"
-  heading x=576.2 y=51 w=138.8 h=28 level=1 "Tax invoice"
-  text x=585.6 y=80 w=129.4 h=16 base=92 size=12 color=#888888 font=Helvetica "Invoice #INV-2024-0042"
+  rect x=85 y=59 w=158 h=30
+  text x=85 y=59 w=158 h=30 base=81 size=22 color=#00aa55 font=Helvetica-Bold "Acme Supplies"
+  rect x=576 y=51 w=139 h=46
+  text x=576 y=51 w=139 h=28 base=72 size=20 color=#333333 font=Helvetica-Bold ls=1 "TAX INVOICE"
+  heading x=576 y=51 w=139 h=28 level=1 "Tax invoice"
+  text x=585 y=80 w=130 h=16 base=92 size=12 color=#888888 font=Helvetica "Invoice #INV-2024-0042"
   rect x=85 y=133 w=210 h=73
-  text x=85 y=133 w=58.06 h=15 base=144 size=11 color=#888888 font=Helvetica-Bold "BILLED TO"
+  text x=85 y=133 w=58 h=15 base=144 size=11 color=#888888 font=Helvetica-Bold "BILLED TO"
   heading x=85 y=133 w=210 h=15 level=4 "Billed to"
-  text x=85 y=152 w=93.91 h=18 base=165 size=13 color=#333333 font=Helvetica-Bold "Jane Customer"
-  text x=85 y=170 w=106.94 h=18 base=183 size=13 color=#333333 font=Helvetica "12 Example Street"
-  text x=85 y=188 w=104.78 h=18 base=201 size=13 color=#333333 font=Helvetica "Springfield, 12345"
+  text x=85 y=152 w=95 h=18 base=165 size=13 color=#333333 font=Helvetica-Bold "Jane Customer"
+  text x=85 y=170 w=108 h=18 base=183 size=13 color=#333333 font=Helvetica "12 Example Street"
+  text x=85 y=188 w=105 h=18 base=201 size=13 color=#333333 font=Helvetica "Springfield, 12345"
   rect x=295 y=133 w=210 h=73
-  text x=295 y=133 w=32.38 h=15 base=144 size=11 color=#888888 font=Helvetica-Bold "FROM"
+  text x=295 y=133 w=32 h=15 base=144 size=11 color=#888888 font=Helvetica-Bold "FROM"
   heading x=295 y=133 w=210 h=15 level=4 "From"
-  text x=295 y=152 w=140.87 h=18 base=165 size=13 color=#333333 font=Helvetica-Bold "Acme Supplies Pty Ltd"
-  text x=295 y=170 w=100.42 h=18 base=183 size=13 color=#333333 font=Helvetica "99 Industrial Way"
-  text x=295 y=188 w=120.69 h=18 base=201 size=13 color=#333333 font=Helvetica "ABN 12 345 678 901"
+  text x=295 y=152 w=141 h=18 base=165 size=13 color=#333333 font=Helvetica-Bold "Acme Supplies Pty Ltd"
+  text x=295 y=170 w=101 h=18 base=183 size=13 color=#333333 font=Helvetica "99 Industrial Way"
+  text x=295 y=188 w=123 h=18 base=201 size=13 color=#333333 font=Helvetica "ABN 12 345 678 901"
   rect x=505 y=133 w=210 h=73
-  text x=505 y=133 w=47.06 h=15 base=144 size=11 color=#888888 font=Helvetica-Bold "DETAILS"
+  text x=505 y=133 w=47 h=15 base=144 size=11 color=#888888 font=Helvetica-Bold "DETAILS"
   heading x=505 y=133 w=210 h=15 level=4 "Details"
-  text x=505 y=152 w=125.01 h=18 base=165 size=13 color=#333333 font=Helvetica "Issued: 1 March 2024"
-  text x=505 y=170 w=117.78 h=18 base=183 size=13 color=#333333 font=Helvetica "Due: 31 March 2024"
-  text x=505 y=188 w=82.36 h=18 base=201 size=13 color=#333333 font=Helvetica "Terms: Net 30"
-  rect x=85 y=226 w=445.41 h=32 color=#00aa55
-  text x=93 y=234 w=66.01 h=16 base=246 size=12 color=#ffffff font=Helvetica-Bold "Description"
-  rect x=530.41 y=226 w=39.02 h=32 color=#00aa55
-  text x=538.41 y=234 w=20 h=16 base=246 size=12 color=#ffffff font=Helvetica-Bold "Qty"
-  rect x=569.43 y=226 w=77.32 h=32 color=#00aa55
-  text x=577.43 y=234 w=55.34 h=16 base=246 size=12 color=#ffffff font=Helvetica-Bold "Unit price"
-  rect x=646.75 y=226 w=68.25 h=32 color=#00aa55
-  text x=654.75 y=234 w=45.32 h=16 base=246 size=12 color=#ffffff font=Helvetica-Bold "Amount"
-  rect x=85 y=258 w=445.41 h=35 border[b:1 solid #e5e5e5]
-  text x=93 y=266 w=394.51 h=18 base=279 size=13 color=#333333 font=Helvetica "Widget, large, anodised finish with a longer product name that wraps"
-  rect x=530.41 y=258 w=39.02 h=35 border[b:1 solid #e5e5e5]
-  text x=554.2 y=266 w=7.23 h=18 base=279 size=13 color=#333333 font=Helvetica "4"
-  rect x=569.43 y=258 w=77.32 h=35 border[b:1 solid #e5e5e5]
-  text x=598.99 y=266 w=39.75 h=18 base=279 size=13 color=#333333 font=Helvetica "$25.00"
-  rect x=646.75 y=258 w=68.25 h=35 border[b:1 solid #e5e5e5]
-  text x=660.02 y=266 w=46.98 h=18 base=279 size=13 color=#333333 font=Helvetica "$100.00"
-  rect x=85 y=293 w=445.41 h=35 border[b:1 solid #e5e5e5]
-  text x=93 y=301 w=42.64 h=18 base=314 size=13 color=#333333 font=Helvetica "Gadget"
-  rect x=530.41 y=293 w=39.02 h=35 border[b:1 solid #e5e5e5]
-  text x=554.2 y=301 w=7.23 h=18 base=314 size=13 color=#333333 font=Helvetica "1"
-  rect x=569.43 y=293 w=77.32 h=35 border[b:1 solid #e5e5e5]
-  text x=591.76 y=301 w=46.98 h=18 base=314 size=13 color=#333333 font=Helvetica "$149.50"
-  rect x=646.75 y=293 w=68.25 h=35 border[b:1 solid #e5e5e5]
-  text x=660.02 y=301 w=46.98 h=18 base=314 size=13 color=#333333 font=Helvetica "$149.50"
-  rect x=85 y=328 w=445.41 h=35 border[b:1 solid #e5e5e5]
-  text x=93 y=336 w=46.94 h=18 base=349 size=13 color=#333333 font=Helvetica "Delivery"
-  rect x=530.41 y=328 w=39.02 h=35 border[b:1 solid #e5e5e5]
-  text x=554.2 y=336 w=7.23 h=18 base=349 size=13 color=#333333 font=Helvetica "1"
-  rect x=569.43 y=328 w=77.32 h=35 border[b:1 solid #e5e5e5]
-  text x=598.99 y=336 w=39.75 h=18 base=349 size=13 color=#333333 font=Helvetica "$12.00"
-  rect x=646.75 y=328 w=68.25 h=35 border[b:1 solid #e5e5e5]
-  text x=667.25 y=336 w=39.75 h=18 base=349 size=13 color=#333333 font=Helvetica "$12.00"
+  text x=505 y=152 w=126 h=18 base=165 size=13 color=#333333 font=Helvetica "Issued: 1 March 2024"
+  text x=505 y=170 w=118 h=18 base=183 size=13 color=#333333 font=Helvetica "Due: 31 March 2024"
+  text x=505 y=188 w=82 h=18 base=201 size=13 color=#333333 font=Helvetica "Terms: Net 30"
+  rect x=85 y=226 w=446.3 h=32 color=#00aa55
+  text x=93 y=234 w=66 h=16 base=246 size=12 color=#ffffff font=Helvetica-Bold "Description"
+  rect x=531.3 y=226 w=38.9 h=32 color=#00aa55
+  text x=539.3 y=234 w=20 h=16 base=246 size=12 color=#ffffff font=Helvetica-Bold "Qty"
+  rect x=570.2 y=226 w=76.72 h=32 color=#00aa55
+  text x=578.2 y=234 w=55 h=16 base=246 size=12 color=#ffffff font=Helvetica-Bold "Unit price"
+  rect x=646.92 y=226 w=68.08 h=32 color=#00aa55
+  text x=654.92 y=234 w=45 h=16 base=246 size=12 color=#ffffff font=Helvetica-Bold "Amount"
+  rect x=85 y=258 w=446.3 h=35 border[b:1 solid #e5e5e5]
+  text x=93 y=266 w=397 h=18 base=279 size=13 color=#333333 font=Helvetica "Widget, large, anodised finish with a longer product name that wraps"
+  rect x=531.3 y=258 w=38.9 h=35 border[b:1 solid #e5e5e5]
+  text x=555.2 y=266 w=7 h=18 base=279 size=13 color=#333333 font=Helvetica "4"
+  rect x=570.2 y=258 w=76.72 h=35 border[b:1 solid #e5e5e5]
+  text x=598.92 y=266 w=40 h=18 base=279 size=13 color=#333333 font=Helvetica "$25.00"
+  rect x=646.92 y=258 w=68.08 h=35 border[b:1 solid #e5e5e5]
+  text x=660 y=266 w=47 h=18 base=279 size=13 color=#333333 font=Helvetica "$100.00"
+  rect x=85 y=293 w=446.3 h=35 border[b:1 solid #e5e5e5]
+  text x=93 y=301 w=43 h=18 base=314 size=13 color=#333333 font=Helvetica "Gadget"
+  rect x=531.3 y=293 w=38.9 h=35 border[b:1 solid #e5e5e5]
+  text x=555.2 y=301 w=7 h=18 base=314 size=13 color=#333333 font=Helvetica "1"
+  rect x=570.2 y=293 w=76.72 h=35 border[b:1 solid #e5e5e5]
+  text x=591.92 y=301 w=47 h=18 base=314 size=13 color=#333333 font=Helvetica "$149.50"
+  rect x=646.92 y=293 w=68.08 h=35 border[b:1 solid #e5e5e5]
+  text x=660 y=301 w=47 h=18 base=314 size=13 color=#333333 font=Helvetica "$149.50"
+  rect x=85 y=328 w=446.3 h=35 border[b:1 solid #e5e5e5]
+  text x=93 y=336 w=47 h=18 base=349 size=13 color=#333333 font=Helvetica "Delivery"
+  rect x=531.3 y=328 w=38.9 h=35 border[b:1 solid #e5e5e5]
+  text x=555.2 y=336 w=7 h=18 base=349 size=13 color=#333333 font=Helvetica "1"
+  rect x=570.2 y=328 w=76.72 h=35 border[b:1 solid #e5e5e5]
+  text x=598.92 y=336 w=40 h=18 base=349 size=13 color=#333333 font=Helvetica "$12.00"
+  rect x=646.92 y=328 w=68.08 h=35 border[b:1 solid #e5e5e5]
+  text x=667 y=336 w=40 h=18 base=349 size=13 color=#333333 font=Helvetica "$12.00"
   rect x=475 y=383 w=48 h=18
-  text x=475 y=383 w=47.7 h=18 base=396 size=13 color=#333333 font=Helvetica "Subtotal"
-  rect x=523 y=383 w=46.98 h=18
-  text x=523 y=383 w=46.98 h=18 base=396 size=13 color=#333333 font=Helvetica "$261.50"
-  rect x=475 y=409 w=65.01 h=18
-  text x=475 y=409 w=65.01 h=18 base=422 size=13 color=#333333 font=Helvetica "GST (10%)"
-  rect x=540.01 y=409 w=39.75 h=18
-  text x=540.01 y=409 w=39.75 h=18 base=422 size=13 color=#333333 font=Helvetica "$26.15"
+  text x=475 y=383 w=48 h=18 base=396 size=13 color=#333333 font=Helvetica "Subtotal"
+  rect x=523 y=383 w=47 h=18
+  text x=523 y=383 w=47 h=18 base=396 size=13 color=#333333 font=Helvetica "$261.50"
+  rect x=475 y=409 w=66 h=18
+  text x=475 y=409 w=66 h=18 base=422 size=13 color=#333333 font=Helvetica "GST (10%)"
+  rect x=541 y=409 w=40 h=18
+  text x=541 y=409 w=40 h=18 base=422 size=13 color=#333333 font=Helvetica "$26.15"
   rect x=475 y=435 w=240 h=35 border[t:2 solid #333333]
-  rect x=475 y=445 w=66.68 h=21
-  text x=475 y=445 w=66.67 h=21 base=460 size=15 color=#333333 font=Helvetica-Bold "Total due"
-  rect x=541.67 y=445 w=54.21 h=21
-  text x=541.67 y=445 w=54.21 h=21 base=460 size=15 color=#333333 font=Helvetica-Bold "$287.65"
+  rect x=475 y=445 w=67 h=21
+  text x=475 y=445 w=67 h=21 base=460 size=15 color=#333333 font=Helvetica-Bold "Total due"
+  rect x=542 y=445 w=54 h=21
+  text x=542 y=445 w=54 h=21 base=460 size=15 color=#333333 font=Helvetica-Bold "$287.65"
   rect x=85 y=500 w=630 h=28 border[t:1 solid #dddddd]
-  text x=218.73 y=513 w=129.01 h=15 base=524 size=11 color=#888888 font=Helvetica "Pay by bank transfer or at "
-  text x=347.73 y=513 w=86.2 h=15 base=524 size=11 color=#00aa55 font=Helvetica "example.com/pay"
-  rect x=347.73 y=524.79 w=86.2 h=0.61 color=#00aa55
-  text x=433.93 y=513 w=147.35 h=15 base=524 size=11 color=#888888 font=Helvetica ". Thank you for your business."
-  link x=347.73 y=513 w=86.2 h=15 url="https://example.com/pay"
+  text x=219 y=513 w=129 h=15 base=524 size=11 color=#888888 font=Helvetica "Pay by bank transfer or at "
+  text x=348 y=513 w=86 h=15 base=524 size=11 color=#00aa55 font=Helvetica "example.com/pay"
+  rect x=348 y=524.79 w=86 h=0.61 color=#00aa55
+  text x=434 y=513 w=147 h=15 base=524 size=11 color=#888888 font=Helvetica ". Thank you for your business."
+  link x=348 y=513 w=86 h=15 url="https://example.com/pay"

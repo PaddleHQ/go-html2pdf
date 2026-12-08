@@ -1,16 +1,16 @@
 # vars-calc: width=500 page=0 height=253 overflow=500 background=#00000000
 page 1
   rect x=20 y=4 w=480 h=30 color=#003366
-  text x=30 y=10 w=145.18 h=18 base=23 size=13 color=#ffffff font=Helvetica "calc(100% - var(--gutter))"
+  text x=30 y=10 w=146 h=18 base=23 size=13 color=#ffffff font=Helvetica "calc(100% - var(--gutter))"
   rect x=135 y=38 w=250 h=30 color=#aa3300
-  text x=145 y=44 w=152.1 h=18 base=57 size=13 color=#ffffff font=Helvetica "gutter of calc(50% + 20px)"
+  text x=145 y=44 w=153 h=18 base=57 size=13 color=#ffffff font=Helvetica "gutter of calc(50% + 20px)"
   rect x=20 y=72 w=286 h=36 color=#003366 border[t:3 solid #003366 r:3 solid #003366 b:3 solid #003366 l:3 solid #003366]
-  text x=33 y=81 w=214.57 h=18 base=94 size=13 color=#ffffff font=Helvetica "min(100%, 260px) with a var() border"
+  text x=33 y=81 w=217 h=18 base=94 size=13 color=#ffffff font=Helvetica "min(100%, 260px) with a var() border"
   rect x=0 y=112 w=150 h=45 color=#99bbdd
-  text x=0 y=112 w=34.67 h=18 base=125 size=13 color=#000000 font=Helvetica "clamp"
-  text x=23 y=170 w=36.83 h=19 base=184 size=13 color=#000000 font=Helvetica-Bold "Note: "
-  text x=59.83 y=170 w=154.62 h=19 base=184 size=13 color=#000000 font=Helvetica "custom property in ::before"
+  text x=0 y=112 w=35 h=18 base=125 size=13 color=#000000 font=Helvetica "clamp"
+  text x=23 y=170 w=37 h=19 base=184 size=13 color=#000000 font=Helvetica-Bold "Note: "
+  text x=60 y=170 w=156 h=19 base=184 size=13 color=#000000 font=Helvetica "custom property in ::before"
   rect x=0 y=202 w=500 h=18 color=#dddddd border[l:4 solid #000000]
-  text x=4 y=202 w=244.93 h=18 base=215 size=13 color=#000000 font=Helvetica "invalid at computed-value time and a cycle"
+  text x=4 y=202 w=248 h=18 base=215 size=13 color=#000000 font=Helvetica "invalid at computed-value time and a cycle"
   rect x=0 y=233 w=309.67 h=20 color=#bbdd99
   rect x=317.67 y=233 w=182.33 h=20 color=#bbdd99

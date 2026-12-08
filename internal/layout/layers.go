@@ -4,6 +4,8 @@ import (
 	"math"
 	"slices"
 	"sort"
+
+	"github.com/PaddleHQ/go-html2pdf/internal/font"
 )
 
 // Painting order and clipping.
@@ -187,7 +189,10 @@ func itemKern(it *Item, prev, r rune) float64 {
 // textAdvance is the advance of r in the text item it, with its letter
 // and word spacing.
 func textAdvance(it *Item, r rune) float64 {
-	w := it.Face.Advance(r)*it.Size/1000 + it.LetterSp
+	w := font.FixedAdvance(it.Face.Advance(r), it.Size) + it.LetterSp
+	if it.Kern {
+		w = it.Face.Advance(r)*it.Size/1000 + it.LetterSp
+	}
 	if r == ' ' {
 		w += it.WordSp
 	}

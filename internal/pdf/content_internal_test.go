@@ -524,3 +524,22 @@ func TestTextStateRandom(t *testing.T) {
 		}
 	}
 }
+
+// TestFixedAdvances checks that with Fixed each glyph advances by its width
+// truncated to 1/64 of a unit, as Qt draws text: the remainder is a TJ
+// adjustment after the glyph.
+func TestFixedAdvances(t *testing.T) {
+	f := kernFixture(t)
+	const size = 13.0
+	g := f.GlyphID('A')
+	a := f.GlyphAdvance(g)
+	adj := a - font.FixedAdvance(a, size)*1000/size
+	require.Greater(t, adj, 0.001, "A's advance at 13 is a whole number of 1/64")
+	want := fmt.Sprintf("<%04X> %s <%04X>", g, strings.TrimRight(strings.TrimRight(fmt.Sprintf("%.3f", adj), "0"), "."), g)
+	for _, fixed := range []bool{false, true} {
+		d := New()
+		d.AddPage(200, 100).DrawTextWith(f, size, 10, 20, "AA", TextOptions{Fixed: fixed})
+		got := pageContents(t, d)[0]
+		assert.Equal(t, fixed, strings.Contains(got, want), "fixed=%v: %s in %q", fixed, want, got)
+	}
+}

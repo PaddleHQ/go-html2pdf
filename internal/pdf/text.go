@@ -46,6 +46,9 @@ type TextOptions struct {
 	// Kern applies the font's pair kerning (Face.Kern) between adjacent
 	// characters. Standard fonts are never kerned.
 	Kern bool
+	// Fixed advances each glyph of an embedded font by its advance at the
+	// size truncated as Qt does (font.FixedAdvance).
+	Fixed bool
 }
 
 // DrawTextWith is DrawText with options. The advance is the sum of each
@@ -150,6 +153,10 @@ func (p *Page) appendGlyphText(b []byte, f *font.Face, fr *fontRes, size float64
 		b = appendHex4(b, gid)
 		if r == ' ' {
 			pending = wordAdj
+		}
+		if o.Fixed {
+			a := f.GlyphAdvance(gid)
+			pending += a - font.FixedAdvance(a, size)*1000/size
 		}
 		prevGID = gid
 	}
