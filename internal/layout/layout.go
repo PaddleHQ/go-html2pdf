@@ -127,6 +127,9 @@ type ctx struct {
 	screenMemo   map[screenKey]screenRow
 	screenAt     int
 	screenReplay int
+	// screenShift is how far below its printed position the screen layout
+	// left the table row being laid out, for the rows of tables nested in it.
+	screenShift float64
 	// baseline of the last line box laid out (for inline-block alignment)
 	lastBaseline float64
 	treeOrd      int     // boxes built so far (Box.ord)

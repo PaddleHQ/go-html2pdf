@@ -845,12 +845,12 @@ func (t *tableLayout) screenHeights(ri int, s snapshot, cur, h float64) screenRo
 		return screenRow{}
 	}
 	cells := r.cells
-	key := screenKey{r, cur, h}
+	key := screenKey{r, cur, h, c.screenShift}
 	if sc, ok := c.screenMemo[key]; ok && c.screenReplay > 0 {
 		sc.apply(cells)
 		return sc
 	}
-	at := t.top + t.screen[ri]
+	at := t.top + t.screen[ri] + c.screenShift
 	// Unlike pagination, this counts a row taller than a page: QtWebKit sizes
 	// it by its content laid out there too.
 	if math.Abs(at-cur) < eps || !c.crossesBoundary(at, h) {
@@ -895,8 +895,8 @@ func (t *tableLayout) sizesByScreen() bool {
 
 // screenKey identifies a row laid out at a position with a height.
 type screenKey struct {
-	r      *tRow
-	cur, h float64
+	r             *tRow
+	cur, h, shift float64
 }
 
 // breaksBefore reports whether row ri, at cur, is forced onto a new page.
@@ -1035,9 +1035,16 @@ func (t *tableLayout) placeRow(ri int, y float64) float64 {
 	if r.b != nil && r.b.St.H.U == UPx {
 		h = r.b.St.H.V
 	}
+	// QtWebKit lays the cells out where the screen layout left them, so the
+	// rows of tables nested in them start from there too.
+	shift := c.screenShift
+	if t.sizesByScreen() {
+		c.screenShift += t.top + t.screen[ri] - y
+	}
 	for _, cell := range r.cells {
 		h = t.placeCell(cell, y, h)
 	}
+	c.screenShift = shift
 	// cells spanning down from earlier rows end here
 	for _, cell := range t.endsAt[ri] {
 		if cell.row < ri {
