@@ -28,3 +28,38 @@ func TestTableMinMaxIgnoresMinAndMaxWidth(t *testing.T) {
 		})
 	}
 }
+
+// TestMinContentWordAcrossInlines checks that a word split across inline
+// elements counts whole in a cell's min-content width, as in QtWebKit,
+// where only white space or a hyphen ends it.
+func TestMinContentWordAcrossInlines(t *testing.T) {
+	cellW := func(content string) float64 {
+		r := run(t, reset+`<table width="1" cellspacing=0 cellpadding=0><tr>
+			<td style="background:red">`+content+`</td></tr></table>`, 800, 0)
+		rd := rects(r, red)
+		require.Len(t, rd, 1)
+		return rd[0].W
+	}
+	whole := cellW("aaaabbbb cc")
+	assert.InDelta(t, whole, cellW("<span>aaaa</span>bbbb cc"), 0.01)
+	assert.InDelta(t, whole, cellW("<span>aa<b></b>aa</span>bbbb cc"), 0.01)
+	assert.Less(t, cellW("<span>aaaa </span>bbbb cc"), whole, "a space ends the word")
+	assert.InDelta(t, cellW("aaaa-bbbb cc"), cellW("<span>aaaa-</span>bbbb cc"), 0.01, "so does a hyphen")
+}
+
+// TestMaxContentStripsTrailingSpace checks that a collapsible space ending
+// a block's last line counts in neither of its intrinsic widths, as
+// QtWebKit strips it.
+func TestMaxContentStripsTrailingSpace(t *testing.T) {
+	floatW := func(content string) float64 {
+		r := run(t, reset+`<div style="float:left;background:red">`+content+`</div>`, 800, 0)
+		rd := rects(r, red)
+		require.Len(t, rd, 1)
+		return rd[0].W
+	}
+	want := floatW("<b>Payment method:</b>")
+	assert.InDelta(t, want, floatW("<b>Payment method: </b>"), 0.01)
+	assert.InDelta(t, want, floatW("<b>Payment method: </b> "), 0.01)
+	assert.InDelta(t, want, floatW("<b>Payment method: </b><br>"), 0.01, "before a forced break too")
+	assert.Greater(t, floatW(`<b>Payment method: </b><span style="white-space:pre">x</span>`), want, "only at the end of a line")
+}
