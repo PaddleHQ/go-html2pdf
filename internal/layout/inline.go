@@ -1422,9 +1422,10 @@ func (c *ctx) minMax(b *Box) (mn, mx float64) {
 
 // inlineBoxMinMax is minMax for a block container of inline content.
 func (c *ctx) inlineBoxMinMax(b *Box) (mn, mx float64) {
-	var cur float64
-	c.inlineMinMax(b.Kids, &mn, &mx, &cur)
-	mx = max(mx, cur, mn)
+	var iw inlineWidths
+	c.inlineMinMax(b.Kids, &iw)
+	iw.endLine()
+	mn, mx = iw.mn, max(iw.mx, iw.mn)
 	if ind := b.St.TextIndent; ind > 0 {
 		mn, mx = mn+ind, mx+ind
 	}
@@ -1476,24 +1477,51 @@ func (c *ctx) outerMinMax(b *Box) (mn, mx float64) {
 	return mn + e, mx + e
 }
 
-func (c *ctx) inlineMinMax(kids []*Box, mn, mx, cur *float64) {
+// inlineWidths collects the intrinsic widths of inline content. Besides
+// mn and mx so far, cur is the width of the line, run that of the text
+// since the last break opportunity, which QtWebKit carries across inline
+// boundaries, and trail that of a collapsible space ending the line, which
+// it strips.
+type inlineWidths struct {
+	mn, mx, cur, run, trail float64
+}
+
+// endRun ends the text run at a break opportunity.
+func (iw *inlineWidths) endRun() {
+	iw.mn = max(iw.mn, iw.run)
+	iw.run = 0
+}
+
+// endLine ends the line at a forced break or the end of the content.
+func (iw *inlineWidths) endLine() {
+	iw.mx = max(iw.mx, iw.cur-iw.trail)
+	iw.cur, iw.trail = 0, 0
+	iw.endRun()
+}
+
+func (c *ctx) inlineMinMax(kids []*Box, iw *inlineWidths) {
 	for _, k := range kids {
 		switch {
 		case k.Kind == KBreak:
-			*mx = max(*mx, *cur)
-			*cur = 0
+			iw.endLine()
 		case k.Kind == KText:
-			c.textMinMax(k, mn, mx, cur)
+			c.textMinMax(k, iw)
 		case k.St.Position == posAbsolute:
 		case k.Kind == KInline:
 			st := k.St
 			e := c.hExtra(k, 0) + st.Margin[left].px(0) + st.Margin[right].px(0)
-			*cur += e
-			c.inlineMinMax(k.Kids, mn, mx, cur)
+			iw.cur += e
+			iw.run += e
+			if e > 0 {
+				iw.trail = 0
+			}
+			c.inlineMinMax(k.Kids, iw)
 		default:
+			iw.endRun()
 			kn, kx := c.outerMinMax(k)
-			*mn = max(*mn, kn)
-			*cur += kx
+			iw.mn = max(iw.mn, kn)
+			iw.cur += kx
+			iw.trail = 0
 		}
 	}
 }
@@ -1514,7 +1542,7 @@ func (m *textMeasure) measure(s string) float64 {
 }
 
 // textMinMax is inlineMinMax for the text box k.
-func (c *ctx) textMinMax(k *Box, mn, mx, cur *float64) {
+func (c *ctx) textMinMax(k *Box, iw *inlineWidths) {
 	st := k.St
 	ws := st.WhiteSpace
 	keepNL := ws == wsPre || ws == wsPreWrap || ws == wsPreLine
@@ -1531,33 +1559,80 @@ func (c *ctx) textMinMax(k *Box, mn, mx, cur *float64) {
 	}
 	for li, ln := range lines {
 		if li > 0 {
-			*mx = max(*mx, *cur)
-			*cur = 0
+			iw.endLine()
 		}
-		m.line(ln, mn, cur)
+		m.line(ln, iw)
 	}
 }
 
-// line adds a line of the text to the intrinsic widths.
-func (m *textMeasure) line(ln string, mn, cur *float64) {
-	w := m.lineWidth(ln, *cur)
-	*cur += w
+// line adds a line of the text to the intrinsic widths. Its first word
+// continues the run before it, and its last word runs on, unless white
+// space separates them.
+func (m *textMeasure) line(ln string, iw *inlineWidths) {
+	after := iw.trail > 0
+	w := m.lineWidth(ln, iw.cur, after)
+	m.trailing(ln, w, after, iw)
+	iw.cur += w
 	if !m.wrap {
-		*mn = max(*mn, w)
+		iw.endRun()
+		iw.mn = max(iw.mn, w)
 		return
 	}
 	if m.st.BreakWord || m.st.BreakAll {
-		*mn = max(*mn, m.st.FontSize)
+		iw.endRun()
+		iw.mn = max(iw.mn, m.st.FontSize)
 		return
 	}
+	if ln == "" {
+		return
+	}
+	if ascii.IsSpace(ln[0]) {
+		iw.endRun()
+	}
+	i := 0
 	for word := range ascii.Fields(ln) {
-		*mn = max(*mn, m.word(word))
+		if i > 0 {
+			iw.endRun()
+		}
+		i++
+		first, last, widest := m.word(word)
+		iw.mn = max(iw.mn, widest)
+		iw.run += first
+		if last >= 0 {
+			iw.endRun()
+			iw.run = last
+		}
+	}
+	if ascii.IsSpace(ln[len(ln)-1]) {
+		iw.endRun()
+	}
+}
+
+// trailing sets iw.trail for a line of the text w wide, laid after a
+// collapsible space if after is set: the width of the collapsible space it
+// ends in, if it has other characters.
+func (m *textMeasure) trailing(ln string, w float64, after bool, iw *inlineWidths) {
+	if m.ws == wsPre || m.ws == wsPreWrap {
+		if ln != "" {
+			iw.trail = 0
+		}
+		return
+	}
+	trimmed := strings.TrimRight(ln, " \t\n\r\f")
+	switch {
+	case strings.TrimLeft(trimmed, " \t\n\r\f") == "":
+	case len(trimmed) == len(ln):
+		iw.trail = 0
+	case m.kern:
+		iw.trail = w - m.lineWidth(trimmed, iw.cur, after)
+	default:
+		iw.trail = m.c.spaceWidth(m.st, m.sel)
 	}
 }
 
 // lineWidth returns the width of a line of the text, cur being the width
 // before it on the line.
-func (m *textMeasure) lineWidth(ln string, cur float64) float64 {
+func (m *textMeasure) lineWidth(ln string, cur float64, afterSpace bool) float64 {
 	if m.ws == wsPre || m.ws == wsPreWrap {
 		ln = strings.ReplaceAll(ln, "\t", "        ")
 		if m.kern {
@@ -1571,16 +1646,16 @@ func (m *textMeasure) lineWidth(ln string, cur float64) float64 {
 		}
 		return w
 	}
-	return m.collapsed(ln, cur)
+	return m.collapsed(ln, cur, afterSpace)
 }
 
 // collapsed returns the width of a line of text with its white space
 // collapsed, cur being the width before it on the line.
-func (m *textMeasure) collapsed(ln string, cur float64) float64 {
+func (m *textMeasure) collapsed(ln string, cur float64, afterSpace bool) float64 {
 	fields := slices.Collect(ascii.Fields(ln))
 	lead, trail := false, false // collapsed spaces at either end
 	if len(fields) > 0 {
-		lead = ascii.IsSpace(ln[0]) && cur > 0
+		lead = ascii.IsSpace(ln[0]) && cur > 0 && !afterSpace
 		trail = ascii.IsSpace(ln[len(ln)-1])
 	}
 	if m.kern {
@@ -1622,16 +1697,19 @@ func (m *textMeasure) kernAfter(prevF, f *font.Face, prev, r rune) float64 {
 	return f.Kern(f.GlyphID(prev), f.GlyphID(r)) * m.st.FontSize / 1000
 }
 
-// word returns the min-content width of a word: its widest piece between
-// the break opportunities addText takes.
-func (m *textMeasure) word(word string) float64 {
+// word measures the pieces of a word between the break opportunities
+// addText takes: the first, the last (-1 if it is the first) and the
+// widest.
+func (m *textMeasure) word(word string) (first, last, widest float64) {
 	st := m.st
-	w, seg := 0.0, 0.0
+	seg := 0.0
+	var pieces []float64
 	end := func() {
 		if !m.kern {
 			seg = pixelRound(seg)
 		}
-		w, seg = max(w, seg), 0
+		pieces = append(pieces, seg)
+		seg = 0
 	}
 	var prevR rune
 	var prevF *font.Face
@@ -1664,5 +1742,13 @@ func (m *textMeasure) word(word string) float64 {
 		}
 	}
 	end()
-	return w
+	return pieces[0], lastPiece(pieces), slices.Max(pieces)
+}
+
+// lastPiece returns the last of a word's pieces, or -1 if it has one.
+func lastPiece(pieces []float64) float64 {
+	if len(pieces) < 2 {
+		return -1
+	}
+	return pieces[len(pieces)-1]
 }

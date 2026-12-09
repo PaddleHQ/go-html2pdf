@@ -103,6 +103,22 @@ func TestMovedRowKeepsStaleHeight(t *testing.T) {
 	assert.InDelta(t, 20, y("R5")-y("R4"), 0.01)
 }
 
+// TestNestedRowSizedAtOuterScreenOffset checks that a row of a table nested
+// in a row is sized where the screen layout left both: QtWebKit lays the
+// outer row's cells out there before moving them.
+func TestNestedRowSizedAtOuterScreenOffset(t *testing.T) {
+	doc := reset + `<style>table{border-spacing:0} td{padding:0}</style><table width="100%">` +
+		`<tr><td style="height:10px"></td></tr><tr><td>aaaa bbbb cccc dddd eeee</td></tr>` +
+		`<tr><td><table width="100%"><tr><td>aaaa bbbb</td></tr><tr><td>aaaa bbbb</td></tr>` +
+		`<tr><td>R3</td></tr><tr><td>END</td></tr></table></td></tr></table>`
+	r := run(t, doc, 400, 200)
+	y := func(s string) float64 { return find(t, r, s).Y }
+	// The outer row sits 80px lower in the screen layout, and R3 80px lower
+	// in its table there: at 190, where its glyphs cross the page at 200.
+	assert.InDelta(t, 70, y("R3"), 0.01)
+	assert.InDelta(t, 27, y("END")-y("R3"), 0.01)
+}
+
 func TestRowTallerThanPageKeepsStaleHeight(t *testing.T) {
 	var b strings.Builder
 	b.WriteString(reset + `<style>table{border-spacing:0} td{padding:0}</style><table width="100%">`)
