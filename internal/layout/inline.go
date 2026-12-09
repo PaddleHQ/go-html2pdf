@@ -744,15 +744,25 @@ func (lb *lineBuilder) fitRunes(st *Style, f *font.Face, rs []rune, k wordKern) 
 	}
 	avail := lb.lw - lb.lineW - lb.lineAdj
 	n, cw = 0, k.kern
+	// QFontMetrics rounds each simple glyph to a whole pixel before the break
+	// sum; cw stays the 26.6 advance that is drawn. Kerned runs stay exact.
+	fit := cw
 	for n < len(rs) {
-		end, w := clusterEnd(rs, n), cw
+		end := clusterEnd(rs, n)
+		w, fw := cw, fit
 		for i := n; i < end; i++ {
-			w += adv(i)
+			a := adv(i)
+			w += a
+			if k.pairs {
+				fw += a
+			} else {
+				fw += pixelRound(a)
+			}
 		}
-		if w > avail && (n > 0 || lb.hasContent()) {
+		if fw > avail && (n > 0 || lb.hasContent()) {
 			break
 		}
-		n, cw = end, w
+		n, cw, fit = end, w, fw
 	}
 	return n, cw
 }

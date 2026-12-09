@@ -1,6 +1,7 @@
 package layout
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -40,6 +41,18 @@ func TestWordBreak(t *testing.T) {
 	for style, want := range cases {
 		t.Run(style, func(t *testing.T) {
 			assert.Equal(t, want, lineTexts(t, `<p style="`+style+`">`+text+`</p>`, 60))
+		})
+	}
+}
+
+// QtWebKit breaks simple text on QFontMetrics widths, each glyph rounded to a
+// whole pixel: ten 10px Helvetica "i"s sum to 22.19 in 26.6 advances but 20 rounded, so 21px holds ten.
+func TestWordBreakGlyphRounding(t *testing.T) {
+	text := strings.Repeat("i", 20)
+	want := []string{strings.Repeat("i", 10), strings.Repeat("i", 10)}
+	for _, style := range []string{"word-break:break-all", "word-break:break-word", "overflow-wrap:break-word"} {
+		t.Run(style, func(t *testing.T) {
+			assert.Equal(t, want, lineTexts(t, `<p style="`+style+`">`+text+`</p>`, 21))
 		})
 	}
 }
