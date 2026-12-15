@@ -298,12 +298,13 @@ and these limits apply:
   the GPOS `kern` feature (pair adjustments for the Latin or default
   script) or else the legacy `kern` table, applies between characters of
   one element drawn in the same font, and is not applied to right-to-left
-  text or the base-14 fonts. There is no other OpenType shaping (no
-  ligatures, mark positioning or contextual forms): Arabic is shaped
-  through Unicode presentation forms (needs a font that has them, such as
-  Arial), other complex scripts (Indic, Syriac, …) are not shaped. Text is
-  stored in visual order, so copying right-to-left text out of the PDF depends
-  on the viewer.
+  text or the base-14 fonts. Words in the Indic scripts, Sinhala, Thai, Lao,
+  Tibetan, Myanmar and Khmer, and words with combining marks, are shaped
+  with go-text (a Go port of HarfBuzz): ligatures, reordering and mark
+  positioning, as the font defines them. Arabic is shaped through Unicode
+  presentation forms (needs a font that has them, such as Arial); Syriac,
+  Thaana and N'Ko are not shaped. Text is stored in visual order, so copying
+  right-to-left text out of the PDF depends on the viewer.
 - **Images.** PNG, JPEG, GIF and SVG. SVG limits: no markers, masks, filters,
   patterns or `textPath`; an inline `<svg>` is styled by the page's style
   sheets as well as its own `<style>` and attributes, and inherits `color`,
