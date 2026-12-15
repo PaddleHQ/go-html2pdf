@@ -28,10 +28,16 @@ func TestScriptFamilies(t *testing.T) {
 	for r, want := range map[rune]string{
 		'中': chineseFamilies[0], '。': chineseFamilies[0], 'Ａ': chineseFamilies[0],
 		'の': japaneseFamilies[0], 'ー': japaneseFamilies[0], '한': koreanFamilies[0], 'a': "", 'Ж': "",
+		'ก': "noto sans thai", '\u0E48': "noto sans thai", 'ກ': "noto sans lao",
+		'क': "noto sans devanagari", 'ক': "noto sans bengali", 'ਕ': "noto sans gurmukhi",
+		'ક': "noto sans gujarati", 'କ': "noto sans oriya", 'க': "noto sans tamil",
+		'క': "noto sans telugu", 'ಕ': "noto sans kannada", 'ക': "noto sans malayalam",
+		'ක': "noto sans sinhala", 'က': "noto sans myanmar", 'ក': "noto sans khmer",
+		'ሀ': "noto sans ethiopic",
 	} {
 		assert.Equal(t, want, first(r), "first family for %U", r)
 	}
-	for _, l := range [][]string{chineseFamilies, japaneseFamilies, koreanFamilies, fallbackFamilies} {
+	for _, l := range [][]string{chineseFamilies, japaneseFamilies, koreanFamilies, thaiFamilies, laoFamilies, fallbackFamilies} {
 		for _, f := range l {
 			assert.Equal(t, strings.ToLower(f), f, "family %q is not lower case", f)
 		}

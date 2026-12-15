@@ -382,6 +382,13 @@ func (c *ctx) runs(sel *font.Selection, s string) []textRun {
 // It is measureText, done in one pass with the choice of faces: for text
 // drawn in one face the result is the same.
 func (c *ctx) measureRuns(st *Style, sel *font.Selection, s string, kern bool) float64 {
+	if font.NeedsShaping(s) {
+		w := 0.0
+		for _, run := range c.runs(sel, s) {
+			w += measureText(st, run.face, run.text, kern && !run.face.IsStandard())
+		}
+		return w
+	}
 	w, k := 0.0, 0.0
 	var prevF *font.Face
 	var prevG uint16
@@ -441,6 +448,22 @@ func (c *ctx) textWidth(st *Style, f *font.Face, s string) float64 {
 // measureText returns the width of s drawn in face f in the style's size
 // and spacing, with pair kerning if kern is set.
 func measureText(st *Style, f *font.Face, s string, kern bool) float64 {
+	if f.IsStandard() || !font.NeedsShaping(s) {
+		return plainWidth(st, f, s, kern)
+	}
+	w := 0.0
+	for seg, shaped := range font.Segments(s) {
+		if shaped {
+			w += shapedWidth(st, f, seg)
+		} else {
+			w += plainWidth(st, f, seg, kern)
+		}
+	}
+	return w
+}
+
+// plainWidth is measureText for text drawn one glyph per character.
+func plainWidth(st *Style, f *font.Face, s string, kern bool) float64 {
 	w := 0.0
 	if !kern {
 		for _, r := range s {
@@ -464,6 +487,23 @@ func measureText(st *Style, f *font.Face, s string, kern bool) float64 {
 		prev = g
 	}
 	return w + k*st.FontSize/1000
+}
+
+// shapedWidth returns the width of s as Face.Shape draws it, with the
+// style's spacing after each character.
+func shapedWidth(st *Style, f *font.Face, s string) float64 {
+	runes := []rune(s)
+	w := 0.0
+	for _, g := range f.Shape(runes) {
+		w += g.Advance * st.FontSize / 1000
+	}
+	for _, r := range runes {
+		w += st.LetterSp
+		if r == ' ' {
+			w += st.WordSp
+		}
+	}
+	return w
 }
 
 func (c *ctx) shift(from, to int, dx, dy float64) {

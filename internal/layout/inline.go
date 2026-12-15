@@ -659,6 +659,9 @@ func (lb *lineBuilder) pushWord(tb *Box, f *font.Face, s string, wrap bool, leve
 	st := tb.St
 	kern2 := kerned(st, f, level)
 	kern := pairKern(st, f, prev, firstRune(s))
+	if font.NeedsShaping(s) {
+		kern = 0 // the PDF writer kerns no pair into a shaped word
+	}
 	if kern == 0 {
 		prev = 0
 	}
@@ -716,6 +719,27 @@ func (lb *lineBuilder) breakWord(tb *Box, f *font.Face, rs []rune, level uint8, 
 	lb.space = false
 }
 
+// fitShaped is fitRunes for a word drawn shaped: it breaks only between
+// the clusters shaping forms, so a conjunct stays whole, and measures each
+// piece as it is drawn.
+func (lb *lineBuilder) fitShaped(st *Style, f *font.Face, rs []rune, kern, avail float64) (n int, cw float64) {
+	ends := []int{}
+	for _, g := range f.Shape(rs) {
+		if g.Cluster > 0 && (len(ends) == 0 || ends[len(ends)-1] != g.Cluster) {
+			ends = append(ends, g.Cluster)
+		}
+	}
+	ends = append(ends, len(rs))
+	for _, end := range ends {
+		w := kern + measureText(st, f, string(rs[:end]), false)
+		if w > avail && (n > 0 || lb.hasContent()) {
+			break
+		}
+		n, cw = end, w
+	}
+	return n, cw
+}
+
 // clusterEnd returns the end of the grapheme cluster that starts at rs[n].
 func clusterEnd(rs []rune, n int) int {
 	end := n + 1
@@ -732,6 +756,14 @@ func clusterEnd(rs []rune, n int) int {
 // one grapheme cluster on an empty line, and their width. It breaks only
 // between clusters.
 func (lb *lineBuilder) fitRunes(st *Style, f *font.Face, rs []rune, k wordKern) (n int, cw float64) {
+	if !f.IsStandard() && font.NeedsShaping(string(rs)) {
+		return lb.fitShaped(st, f, rs, k.kern, lb.lw-lb.lineW-lb.lineAdj)
+	}
+	return lb.fitPlain(st, f, rs, k)
+}
+
+// fitPlain is fitRunes for a word drawn one glyph per character.
+func (lb *lineBuilder) fitPlain(st *Style, f *font.Face, rs []rune, k wordKern) (n int, cw float64) {
 	adv := func(i int) float64 {
 		a := font.FixedAdvance(f.Advance(rs[i]), st.FontSize) + st.LetterSp
 		if k.pairs {
@@ -1308,7 +1340,9 @@ func (ls *lineSet) text(vi int, vis []int, cache metricsCache) int {
 	m := cache.get(ls.c, st)
 	b := ls.base - f.box.Shift
 	if st.Visibility != visHidden && strings.TrimSpace(text) != "" {
+		at := len(ls.c.items) // textItem may append decorations after the text
 		ls.textItem(f, text, endRun, b, m)
+		ls.c.items[at].SpaceAfter = vj < len(vis) && strings.HasPrefix(ls.line[vis[vj]].text, " ")
 	}
 	ls.link.add(ls.c, f.box.Link, f.box.tag, f.x, endRun, b-m.a, b+m.d)
 	return vj
