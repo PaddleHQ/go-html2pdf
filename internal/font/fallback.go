@@ -33,6 +33,41 @@ var (
 	}
 )
 
+// Thai and Lao families, sans-serif first. Without them, fallbackFamilies
+// picks whichever installed font covers the script first, such as FreeSerif.
+var (
+	thaiFamilies = []string{
+		"noto sans thai", "noto sans thai ui", "thonburi", "leelawadee ui", "leelawadee",
+		"tahoma", "garuda", "loma", "noto serif thai",
+	}
+	laoFamilies = []string{
+		"noto sans lao", "noto sans lao ui", "lao sangam mn", "lao ui", "dokchampa",
+		"phetsarath ot", "noto serif lao",
+	}
+)
+
+// notoScripts are the scripts whose Noto font to prefer, sans-serif first,
+// over whichever installed font fallbackFamilies finds first. A script
+// added here likely belongs in complexScripts (shape.go) too.
+var notoScripts = []struct {
+	script *unicode.RangeTable
+	name   string
+}{
+	{unicode.Devanagari, "devanagari"},
+	{unicode.Bengali, "bengali"},
+	{unicode.Gurmukhi, "gurmukhi"},
+	{unicode.Gujarati, "gujarati"},
+	{unicode.Oriya, "oriya"},
+	{unicode.Tamil, "tamil"},
+	{unicode.Telugu, "telugu"},
+	{unicode.Kannada, "kannada"},
+	{unicode.Malayalam, "malayalam"},
+	{unicode.Sinhala, "sinhala"},
+	{unicode.Myanmar, "myanmar"},
+	{unicode.Khmer, "khmer"},
+	{unicode.Ethiopic, "ethiopic"},
+}
+
 // scriptFamilies returns the families preferred for r's script, if any.
 func scriptFamilies(r rune) [][]string {
 	switch {
@@ -42,6 +77,15 @@ func scriptFamilies(r rune) [][]string {
 		return [][]string{japaneseFamilies, chineseFamilies, koreanFamilies}
 	case isHanOrCJKSymbol(r):
 		return [][]string{chineseFamilies, japaneseFamilies, koreanFamilies}
+	case unicode.In(r, unicode.Thai):
+		return [][]string{thaiFamilies}
+	case unicode.In(r, unicode.Lao):
+		return [][]string{laoFamilies}
+	}
+	for _, n := range notoScripts {
+		if unicode.Is(n.script, r) {
+			return [][]string{{"noto sans " + n.name, "noto serif " + n.name}}
+		}
 	}
 	return nil
 }

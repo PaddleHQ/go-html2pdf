@@ -3,6 +3,7 @@ package layout
 import (
 	"math"
 	"slices"
+	"sort"
 	"strings"
 	"unicode"
 
@@ -552,8 +553,16 @@ func (t *textAdder) flush() {
 	if len(t.word) == 0 {
 		return
 	}
-	t.lb.pushWord(t.tb, t.wordFace, string(t.word), t.wrap, t.wordLevel, t.wordPrev)
+	word := string(t.word)
+	t.lb.pushWord(t.tb, t.wordFace, word, t.wrap, t.wordLevel, t.wordPrev)
+	lastShaped := false
+	for _, shaped := range font.Segments(word) {
+		lastShaped = shaped
+	}
 	t.prevR, t.prevF, t.prevLevel = t.word[len(t.word)-1], t.wordFace, t.wordLevel
+	if lastShaped {
+		t.prevR = 0 // no kerning out of a shaped word; see font.Segments
+	}
 	t.word = t.word[:0]
 }
 
@@ -612,7 +621,11 @@ func (t *textAdder) preservedSpace(r rune, level uint8) {
 // after it in the text box, or 0.
 func (t *textAdder) char(r, next rune, level uint8) {
 	lb := t.lb
-	f := lb.c.faceFor(t.sel, r)
+	var prev *font.Face
+	if len(t.word) > 0 {
+		prev = t.wordFace
+	}
+	f := lb.c.faceAfter(t.sel, prev, r)
 	if f != t.wordFace || level != t.wordLevel {
 		t.flush()
 		t.wordFace, t.wordLevel = f, level
@@ -659,6 +672,9 @@ func (lb *lineBuilder) pushWord(tb *Box, f *font.Face, s string, wrap bool, leve
 	st := tb.St
 	kern2 := kerned(st, f, level)
 	kern := pairKern(st, f, prev, firstRune(s))
+	if font.NeedsShaping(s) {
+		kern = 0 // no kerning into a shaped word; see font.Segments
+	}
 	if kern == 0 {
 		prev = 0
 	}
@@ -698,8 +714,9 @@ type wordKern struct {
 
 // breakWord adds the word rs, breaking it across lines.
 func (lb *lineBuilder) breakWord(tb *Box, f *font.Face, rs []rune, level uint8, k wordKern) {
+	shaped := !f.IsStandard() && font.NeedsShaping(string(rs)) // once, not per line: a word may be long
 	for len(rs) > 0 {
-		n, cw := lb.fitRunes(tb.St, f, rs, k)
+		n, cw := lb.fitRunes(tb.St, f, rs, k, shaped)
 		if n == 0 {
 			lb.finish(false)
 			k.kern, k.prev = 0, 0 // the piece starts a line
@@ -714,6 +731,52 @@ func (lb *lineBuilder) breakWord(tb *Box, f *font.Face, rs []rune, level uint8, 
 	}
 	// finish marked a line start; a space after the word still counts.
 	lb.space = false
+}
+
+// fitShaped is fitRunes for a word drawn shaped: it breaks only between
+// the clusters shaping forms, so a conjunct stays whole, and measures each
+// piece as it is drawn.
+func (lb *lineBuilder) fitShaped(st *Style, f *font.Face, rs []rune, k wordKern, avail float64) (n int, cw float64) {
+	// Shape a window of the word, doubling it until the line fills, so a long
+	// word costs about a line of shaping per line rather than the whole rest.
+	for size := 64; ; size *= 2 {
+		window := rs[:min(size, len(rs))]
+		whole := len(window) == len(rs)
+		ends := clusterBreaks(f, window, whole)
+		width := func(i int) float64 { return k.kern + measureText(st, f, string(rs[:ends[i]]), k.pairs) }
+		if !whole && (len(ends) == 0 || width(len(ends)-1) <= avail) {
+			continue
+		}
+		// Wider prefixes are never narrower, so search for the first that overflows.
+		i := sort.Search(len(ends), func(i int) bool { return width(i) > avail })
+		if i == 0 {
+			if lb.hasContent() {
+				return 0, 0
+			}
+			i = 1
+		}
+		return ends[i-1], width(i - 1)
+	}
+}
+
+// clusterBreaks returns where a shaped word may break: before each cluster
+// but the first, and at its end if whole is set. A window cut from a longer
+// word drops the breaks near the cut, where it may have split a syllable.
+func clusterBreaks(f *font.Face, rs []rune, whole bool) []int {
+	const cutMargin = 16 // longer than any syllable of the scripts shaped
+	var ends []int
+	for _, g := range f.Shape(rs) {
+		if g.Cluster > 0 && (len(ends) == 0 || ends[len(ends)-1] != g.Cluster) {
+			ends = append(ends, g.Cluster)
+		}
+	}
+	if whole {
+		return append(ends, len(rs))
+	}
+	for len(ends) > 0 && ends[len(ends)-1] > len(rs)-cutMargin {
+		ends = ends[:len(ends)-1]
+	}
+	return ends
 }
 
 // clusterEnd returns the end of the grapheme cluster that starts at rs[n].
@@ -731,7 +794,15 @@ func clusterEnd(rs []rune, n int) int {
 // fitRunes returns how many of rs fit on the rest of the line, at least
 // one grapheme cluster on an empty line, and their width. It breaks only
 // between clusters.
-func (lb *lineBuilder) fitRunes(st *Style, f *font.Face, rs []rune, k wordKern) (n int, cw float64) {
+func (lb *lineBuilder) fitRunes(st *Style, f *font.Face, rs []rune, k wordKern, shaped bool) (n int, cw float64) {
+	if shaped {
+		return lb.fitShaped(st, f, rs, k, lb.lw-lb.lineW-lb.lineAdj)
+	}
+	return lb.fitPlain(st, f, rs, k)
+}
+
+// fitPlain is fitRunes for a word drawn one glyph per character.
+func (lb *lineBuilder) fitPlain(st *Style, f *font.Face, rs []rune, k wordKern) (n int, cw float64) {
 	adv := func(i int) float64 {
 		a := font.FixedAdvance(f.Advance(rs[i]), st.FontSize) + st.LetterSp
 		if k.pairs {
@@ -1308,7 +1379,9 @@ func (ls *lineSet) text(vi int, vis []int, cache metricsCache) int {
 	m := cache.get(ls.c, st)
 	b := ls.base - f.box.Shift
 	if st.Visibility != visHidden && strings.TrimSpace(text) != "" {
+		at := len(ls.c.items) // textItem may append decorations after the text
 		ls.textItem(f, text, endRun, b, m)
+		ls.c.items[at].SpaceAfter = vj < len(vis) && strings.HasPrefix(ls.line[vis[vj]].text, " ")
 	}
 	ls.link.add(ls.c, f.box.Link, f.box.tag, f.x, endRun, b-m.a, b+m.d)
 	return vj
@@ -1735,7 +1808,7 @@ func (m *textMeasure) word(word string) (first, last, widest float64) {
 			end()
 			n, prevF = 0, nil
 		}
-		rf := m.c.faceFor(m.sel, r)
+		rf := m.c.faceAfter(m.sel, prevF, r)
 		a := font.FixedAdvance(rf.Advance(r), st.FontSize) + st.LetterSp
 		if m.kern {
 			a = rf.Advance(r)*st.FontSize/1000 + st.LetterSp

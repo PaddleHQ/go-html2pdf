@@ -43,6 +43,9 @@ type source struct {
 	tt     *ttFont
 	err    error
 	cache  *tableCache // shared by the faces of one file
+
+	shapeOnce sync.Once
+	shape     *faceShaper // nil until Face.Shape, and for fonts go-text cannot read
 }
 
 // Face is a single font face: either a TrueType/OpenType face (from a file or from

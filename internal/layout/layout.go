@@ -3,6 +3,7 @@ package layout
 import (
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/css"
 	"github.com/PaddleHQ/go-html2pdf/internal/dom"
@@ -350,6 +351,23 @@ func (c *ctx) faceFor(sel *font.Selection, r rune) *font.Face {
 	return sel.Primary()
 }
 
+// The Indic full stops, which Unicode gives no script of their own.
+const (
+	danda       = '\u0964'
+	doubleDanda = '\u0965'
+)
+
+// faceAfter returns the face used to draw r after a character drawn in
+// prev, which is nil at the start of a word. A joiner, a combining mark or a danda
+// stays in prev when it has a glyph there: in another face it would end
+// the cluster that shaping forms, as in ශ්‍රී.
+func (c *ctx) faceAfter(sel *font.Selection, prev *font.Face, r rune) *font.Face {
+	if prev != nil && (unicode.Is(unicode.Inherited, r) || r == danda || r == doubleDanda) && prev.Has(r) {
+		return prev
+	}
+	return c.faceFor(sel, r)
+}
+
 // textRun is a piece of text drawn in one face.
 type textRun struct {
 	face *font.Face
@@ -362,7 +380,7 @@ func (c *ctx) runs(sel *font.Selection, s string) []textRun {
 	start := 0
 	var cur *font.Face
 	for i, r := range s {
-		f := c.faceFor(sel, r)
+		f := c.faceAfter(sel, cur, r)
 		if cur != nil && f != cur {
 			out = append(out, textRun{cur, s[start:i]})
 			start = i
@@ -382,6 +400,13 @@ func (c *ctx) runs(sel *font.Selection, s string) []textRun {
 // It is measureText, done in one pass with the choice of faces: for text
 // drawn in one face the result is the same.
 func (c *ctx) measureRuns(st *Style, sel *font.Selection, s string, kern bool) float64 {
+	if font.NeedsShaping(s) {
+		w := 0.0
+		for _, run := range c.runs(sel, s) {
+			w += measureText(st, run.face, run.text, kern && !run.face.IsStandard())
+		}
+		return w
+	}
 	w, k := 0.0, 0.0
 	var prevF *font.Face
 	var prevG uint16
@@ -441,6 +466,22 @@ func (c *ctx) textWidth(st *Style, f *font.Face, s string) float64 {
 // measureText returns the width of s drawn in face f in the style's size
 // and spacing, with pair kerning if kern is set.
 func measureText(st *Style, f *font.Face, s string, kern bool) float64 {
+	if f.IsStandard() || !font.NeedsShaping(s) {
+		return plainWidth(st, f, s, kern)
+	}
+	w := 0.0
+	for seg, shaped := range font.Segments(s) {
+		if shaped {
+			w += shapedWidth(st, f, seg)
+		} else {
+			w += plainWidth(st, f, seg, kern)
+		}
+	}
+	return w
+}
+
+// plainWidth is measureText for text drawn one glyph per character.
+func plainWidth(st *Style, f *font.Face, s string, kern bool) float64 {
 	w := 0.0
 	if !kern {
 		for _, r := range s {
@@ -464,6 +505,17 @@ func measureText(st *Style, f *font.Face, s string, kern bool) float64 {
 		prev = g
 	}
 	return w + k*st.FontSize/1000
+}
+
+// shapedWidth returns the width of s, a word with no spaces, as Face.Shape
+// draws it, with the style's letter spacing after each character.
+func shapedWidth(st *Style, f *font.Face, s string) float64 {
+	runes := []rune(s)
+	w := 0.0
+	for _, g := range f.Shape(runes) {
+		w += g.Advance * st.FontSize / 1000
+	}
+	return w + float64(len(runes))*st.LetterSp
 }
 
 func (c *ctx) shift(from, to int, dx, dy float64) {

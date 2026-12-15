@@ -76,6 +76,7 @@ type Item struct {
 	Radio      bool      // ICheck: a radio button, not a checkbox
 	On         bool      // ICheck, IField: checked
 	Kern       bool      // IText: apply the face's pair kerning
+	SpaceAfter bool      // IText: a space in another run follows on the line
 	Deco       *Deco
 	// layer is the positioned box (see layers.go) the item belongs to.
 	layer int32
@@ -175,7 +176,7 @@ func (p *Painter) text(it *Item) {
 		return
 	}
 	p.fill(it.Color)
-	opts := pdf.TextOptions{CharSpacing: it.LetterSp, WordSpacing: it.WordSp, Kern: it.Kern, Fixed: !it.Kern}
+	opts := pdf.TextOptions{CharSpacing: it.LetterSp, WordSpacing: it.WordSp, Kern: it.Kern, Fixed: !it.Kern, SpaceAfter: it.SpaceAfter}
 	p.Page.DrawTextWith(it.Face, it.Size, it.X, it.Base, it.Text, opts)
 }
 
