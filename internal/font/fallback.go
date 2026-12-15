@@ -1,6 +1,7 @@
 package font
 
 import (
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -10,9 +11,9 @@ import (
 // Glyph fallback through the system fonts: the script's preferred families,
 // then fallbackFamilies, then every other family, in a fixed order.
 
-// CJK families, most common first. Each script prefers its own list, then
-// the others (which share the Han repertoire). Han text prefers Japanese, so
-// kanji match the kana beside them.
+// CJK families, most common first. Kana and Hangul prefer their own list,
+// then the others (which share the Han repertoire). Han prefers the pan-CJK
+// Japanese families, then Chinese.
 var (
 	chineseFamilies = []string{
 		"pingfang sc", "hiragino sans gb", "heiti sc", "stheiti", "songti sc",
@@ -21,12 +22,16 @@ var (
 		"ar pl ukai cn", "microsoft yahei", "simsun", "simhei", "droid sans fallback",
 		"pingfang tc", "noto sans cjk tc", "source han sans tc", "microsoft jhenghei", "mingliu",
 	}
-	japaneseFamilies = []string{
+	// Japanese-style families that also cover simplified and traditional Han
+	// (not the Japanese-only subsets "noto sans jp" and "source han sans jp").
+	// Kana and Han prefer them, so kanji match the kana beside them and Chinese
+	// words still draw in one font.
+	panCJKJapaneseFamilies = []string{"noto sans cjk jp", "source han sans"}
+	japaneseFamilies       = slices.Concat(panCJKJapaneseFamilies, []string{
 		"hiragino sans", "hiragino kaku gothic pron", "hiragino kaku gothic pro",
-		"noto sans cjk jp", "noto sans jp", "source han sans jp", "source han sans",
-		"noto serif cjk jp", "ipaexgothic", "ipagothic", "takaogothic", "vl gothic",
-		"yu gothic", "meiryo", "ms gothic", "hiragino mincho pron",
-	}
+		"noto sans jp", "source han sans jp", "noto serif cjk jp", "ipaexgothic", "ipagothic",
+		"takaogothic", "vl gothic", "yu gothic", "meiryo", "ms gothic", "hiragino mincho pron",
+	})
 	koreanFamilies = []string{
 		"apple sd gothic neo", "noto sans cjk kr", "noto sans kr", "source han sans kr",
 		"source han sans k", "noto serif cjk kr", "nanumgothic", "un dotum", "malgun gothic",
@@ -42,7 +47,7 @@ func scriptFamilies(r rune) [][]string {
 	case unicode.In(r, unicode.Hiragana, unicode.Katakana) || r == 0x30FC:
 		return [][]string{japaneseFamilies, chineseFamilies, koreanFamilies}
 	case isHanOrCJKSymbol(r):
-		return [][]string{japaneseFamilies, chineseFamilies, koreanFamilies}
+		return [][]string{panCJKJapaneseFamilies, chineseFamilies, japaneseFamilies, koreanFamilies}
 	}
 	return nil
 }
