@@ -26,8 +26,8 @@ func TestScriptFamilies(t *testing.T) {
 		return ""
 	}
 	for r, want := range map[rune]string{
-		'中': chineseFamilies[0], '。': chineseFamilies[0], 'Ａ': chineseFamilies[0],
-		'の': japaneseFamilies[0], 'ー': japaneseFamilies[0], '한': koreanFamilies[0], 'a': "", 'Ж': "",
+		'中': panCJKJapaneseFamilies[0], '。': panCJKJapaneseFamilies[0], 'Ａ': panCJKJapaneseFamilies[0],
+		'の': panCJKJapaneseFamilies[0], 'ー': panCJKJapaneseFamilies[0], '한': koreanFamilies[0], 'a': "", 'Ж': "",
 		'ก': "noto sans thai", '\u0E48': "noto sans thai", 'ກ': "noto sans lao",
 		'क': "noto sans devanagari", 'ক': "noto sans bengali", 'ਕ': "noto sans gurmukhi",
 		'ક': "noto sans gujarati", 'କ': "noto sans oriya", 'க': "noto sans tamil",
@@ -37,9 +37,25 @@ func TestScriptFamilies(t *testing.T) {
 	} {
 		assert.Equal(t, want, first(r), "first family for %U", r)
 	}
+	// A Japanese-only font lacks simplified characters such as 东, so Han
+	// prefers pan-CJK Japanese fonts and then Chinese, keeping a word in one font.
+	assert.Equal(t, [][]string{panCJKJapaneseFamilies, chineseFamilies, japaneseFamilies, koreanFamilies}, scriptFamilies('东'))
 	for _, l := range [][]string{chineseFamilies, japaneseFamilies, koreanFamilies, thaiFamilies, laoFamilies, fallbackFamilies} {
 		for _, f := range l {
 			assert.Equal(t, strings.ToLower(f), f, "family %q is not lower case", f)
+		}
+	}
+}
+
+// The pan-CJK Japanese families must cover simplified and traditional Han,
+// or Chinese words would mix them with a Chinese font. It checks only the
+// fonts installed, so it needs Noto Sans CJK or Source Han Sans to test anything.
+func TestPanCJKJapaneseCoverage(t *testing.T) {
+	for _, fam := range panCJKJapaneseFamilies {
+		for _, f := range installedFonts().byFamily[fam] {
+			for _, r := range "东们这體們" {
+				assert.True(t, f.Has(r), "%s lacks %c", f.PostScriptName(), r)
+			}
 		}
 	}
 }
@@ -52,7 +68,12 @@ func TestCJKSystemFallback(t *testing.T) {
 	cases := []struct {
 		r     rune
 		lists []string
-	}{{'中', chineseFamilies}, {'あ', japaneseFamilies}, {'한', koreanFamilies}}
+	}{
+		{'中', slices.Concat(panCJKJapaneseFamilies, chineseFamilies)},
+		{'东', slices.Concat(panCJKJapaneseFamilies, chineseFamilies)},
+		{'あ', japaneseFamilies},
+		{'한', koreanFamilies},
+	}
 	for _, tc := range cases {
 		f := c.Fallback(tc.r, 400, false)
 		if f == nil {
