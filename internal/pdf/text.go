@@ -126,25 +126,34 @@ func appendWinAnsiText(b []byte, s string) []byte {
 	return append(b, ')')
 }
 
+// maxGlyphDrift is how far, in points, a glyph may sit from its exact
+// position: under half a device pixel at 300 dpi.
+const maxGlyphDrift = 0.1
+
 // appendGlyphText shows s in an embedded font, recording the glyphs used.
 // Word spacing and kerning are TJ adjustments, as Tw ignores two-byte codes.
+// Kerning and fixed advances adjust nearly every glyph by a fraction of a
+// point, so they are carried until they reach maxGlyphDrift or another
+// adjustment is written. Nothing is written after the last glyph: the next
+// run is placed with Td, which ignores where this one ended.
 func (p *Page) appendGlyphText(b []byte, f *font.Face, fr *fontRes, size float64, s string, o TextOptions) []byte {
 	wordAdj := -o.WordSpacing * 1000 / size
+	maxCarry := maxGlyphDrift * 1000 / size
 	start := len(b)
 	b = append(b, '[')
 	open, sep, array := false, false, false
-	pending, prevGID := 0.0, uint16(0)
+	carry, word, prevGID := 0.0, 0.0, uint16(0)
 	for i, r := range s {
 		gid := p.useGlyph(f, fr, r)
 		if o.Kern && i > 0 {
-			pending -= f.Kern(prevGID, gid)
+			carry -= f.Kern(prevGID, gid)
 		}
-		if pending != 0 {
+		if word != 0 || math.Abs(carry) >= maxCarry {
 			var adj bool
-			if b, adj = appendTJAdjust(b, pending, open); adj {
+			if b, adj = appendTJAdjust(b, word+carry, open); adj {
 				open, sep, array = false, true, true
 			}
-			pending = 0
+			carry, word = 0, 0
 		}
 		if !open {
 			b = appendHexOpen(b, sep)
@@ -152,15 +161,15 @@ func (p *Page) appendGlyphText(b []byte, f *font.Face, fr *fontRes, size float64
 		}
 		b = appendHex4(b, gid)
 		if r == ' ' {
-			pending = wordAdj
+			word = wordAdj
 		}
 		if o.Fixed {
 			a := f.GlyphAdvance(gid)
-			pending += a - font.FixedAdvance(a, size)*1000/size
+			carry += a - font.FixedAdvance(a, size)*1000/size
 		}
 		prevGID = gid
 	}
-	return finishGlyphText(b, start, open, array, pending)
+	return finishGlyphText(b, start, open, array)
 }
 
 // appendTJAdjust appends a TJ adjustment unless it rounds to zero, closing an
@@ -187,12 +196,11 @@ func appendHexOpen(b []byte, sep bool) []byte {
 
 // finishGlyphText closes the TJ array started at b[start], or turns it into
 // a plain Tj string if it holds no adjustment.
-func finishGlyphText(b []byte, start int, open, array bool, pending float64) []byte {
+func finishGlyphText(b []byte, start int, open, array bool) []byte {
 	if open {
 		b = append(b, '>')
 	}
-	b, adj := appendTJAdjust(b, pending, false) // after a trailing space
-	if array || adj {
+	if array {
 		return append(b, "] TJ"...)
 	}
 	b = append(b[:start], b[start+1:]...)

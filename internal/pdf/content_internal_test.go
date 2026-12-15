@@ -2,6 +2,7 @@ package pdf
 
 import (
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"path/filepath"
 	"regexp"
@@ -24,7 +25,7 @@ type shownText struct {
 	fill         string // operands and operator of the last g/rg
 	x, y         float64
 	text         string
-	adv          float64 // horizontal advance in text space, when the font is known
+	starts       []float64 // each glyph's offset from x in text space, when the font is known
 }
 
 type textGState struct {
@@ -43,8 +44,8 @@ type markedSeq struct {
 // interpretText runs the content stream, enforcing the PDF rules on where
 // operators may appear, and returns the text shown with the font, spacing,
 // color and position in effect for each run. For the fonts in faces (by
-// resource name) it also computes each run's advance: glyph widths, Tc, Tw
-// on single-byte spaces and TJ adjustments.
+// resource name) it also computes where each glyph of a run starts, from
+// glyph widths, Tc, Tw on single-byte spaces and TJ adjustments.
 //
 // Marked-content sequences (BMC/BDC … EMC) must nest, and each must lie
 // within one q/Q level and one text object or contain them whole; MCIDs
@@ -80,34 +81,37 @@ func interpretText(t *testing.T, content string, faces map[string]*font.Face) []
 		return v
 	}
 	f := func(i int) float64 { return f2(operands[i]) }
-	// advance returns the advance of a string operand.
-	advance := func(tok string) float64 {
+	// glyphs appends where each glyph of a string operand starts, the first
+	// at w, and returns the starts and the offset after the last glyph.
+	glyphs := func(starts []float64, tok string, w float64) ([]float64, float64) {
 		face := faces[gs.font]
 		if face == nil {
-			return 0
+			return starts, w
 		}
-		s, w := decodeString(t, tok), 0.0
+		s := decodeString(t, tok)
 		if tok[0] == '<' {
 			require.False(t, face.IsStandard() || len(s)%4 != 0, "hex string %s for font %s", tok, gs.font)
 			for i := 0; i < len(s); i += 4 {
 				gid, err := strconv.ParseUint(s[i:i+4], 16, 16)
 				require.NoError(t, err, "bad hex string %s", tok)
+				starts = append(starts, w)
 				w += face.GlyphAdvance(uint16(gid))*gs.size/1000 + gs.tc
 			}
-			return w
+			return starts, w
 		}
 		require.True(t, face.IsStandard(), "literal string %s for embedded font %s", tok, gs.font)
 		for i := 0; i < len(s); i++ {
+			starts = append(starts, w)
 			w += face.Advance(rune(s[i]))*gs.size/1000 + gs.tc
 			if s[i] == ' ' {
 				w += gs.tw
 			}
 		}
-		return w
+		return starts, w
 	}
-	show := func(s string, adv float64) {
+	show := func(s string, starts []float64) {
 		require.True(t, inText && placed && gs.font != "", "text shown outside a text object, without positioning or without a font (inText=%v placed=%v font=%q)", inText, placed, gs.font)
-		out = append(out, shownText{gs.font, gs.size, gs.tc, gs.tw, gs.fill, tm[4], tm[5], s, adv})
+		out = append(out, shownText{gs.font, gs.size, gs.tc, gs.tw, gs.fill, tm[4], tm[5], s, starts})
 		placed = false
 	}
 	for _, tok := range tokenize(t, content) {
@@ -182,20 +186,22 @@ func interpretText(t *testing.T, content string, faces map[string]*font.Face) []
 			tm = Matrix{1, 0, 0, 1, f(0), f(1)}.Mul(tlm)
 			tlm, placed = tm, true
 		case "Tj":
-			show(decodeString(t, operands[0]), advance(operands[0]))
+			starts, _ := glyphs(nil, operands[0], 0)
+			show(decodeString(t, operands[0]), starts)
 		case "TJ":
 			var s strings.Builder
-			adv := 0.0
+			var starts []float64
+			w := 0.0
 			for _, o := range operands {
 				switch {
 				case o[0] == '(' || o[0] == '<':
 					s.WriteString(decodeString(t, o))
-					adv += advance(o)
+					starts, w = glyphs(starts, o, w)
 				case o != "[" && o != "]":
-					adv -= f2(o) * gs.size / 1000
+					w -= f2(o) * gs.size / 1000
 				}
 			}
-			show(s.String(), adv)
+			show(s.String(), starts)
 		}
 		operands = operands[:0]
 	}
@@ -361,27 +367,35 @@ func kernFixture(t *testing.T) *font.Face {
 }
 
 // measure returns the advance of s as layout measures it.
-func measure(f *font.Face, size float64, s string, tc, tw float64, kern bool) float64 {
+func measure(f *font.Face, size float64, s string, tc, tw float64, kern, fixed bool) []float64 {
+	starts := make([]float64, 0, len(s))
 	w, prev := 0.0, -1
 	for _, r := range s {
-		w += f.Advance(r)*size/1000 + tc
-		if r == ' ' {
-			w += tw
-		}
 		g := f.GlyphID(r)
 		if kern && prev >= 0 && !f.IsStandard() {
 			w += f.Kern(uint16(prev), g) * size / 1000
 		}
+		starts = append(starts, w)
+		if a := f.Advance(r); fixed && !f.IsStandard() {
+			w += font.FixedAdvance(a, size)
+		} else {
+			w += a * size / 1000
+		}
+		w += tc
+		if r == ' ' {
+			w += tw
+		}
 		prev = int(g)
 	}
-	return w
+	return starts
 }
 
 // TestTextStateRandom draws random sequences of text, color, path and q/Q
 // operations and checks, with an interpreter that enforces where operators
 // may appear, that every run of text is shown in the font, size, spacing,
-// color and position it was drawn with, and that its advance is what was
-// measured, with word spacing, letter spacing and kerning. Tagged documents
+// color and position it was drawn with, and that each glyph starts where
+// it was measured to, with word spacing, letter spacing, kerning and fixed
+// advances, give or take maxGlyphDrift. Tagged documents
 // add marked content, which the interpreter checks for nesting.
 func TestTextStateRandom(t *testing.T) {
 	kerned := kernFixture(t)
@@ -442,8 +456,8 @@ func TestTextStateRandom(t *testing.T) {
 						}
 						s, kern = string(rs), r.IntN(2) == 0
 					}
-					p.DrawTextWith(f, size, x, y, s, TextOptions{CharSpacing: tc, WordSpacing: tw, Kern: kern})
-					w := shownText{"/" + d.fonts.get(f).name, size, tc, tw, fill, round3(x), round3(y), s, measure(f, size, s, tc, tw, kern)}
+					p.DrawTextWith(f, size, x, y, s, TextOptions{CharSpacing: tc, WordSpacing: tw, Kern: kern, Fixed: !kern})
+					w := shownText{"/" + d.fonts.get(f).name, size, tc, tw, fill, round3(x), round3(y), s, measure(f, size, s, tc, tw, kern, !kern)}
 					if !f.IsStandard() {
 						// glyph ids; Tw does not apply to them
 						w.tw, w.text = 0, ""
@@ -517,29 +531,50 @@ func TestTextStateRandom(t *testing.T) {
 			if faces[g.font] != nil && !faces[g.font].IsStandard() {
 				g.tw = 0
 			}
-			// TJ adjustments are written with three decimals.
-			require.InDelta(t, w.adv, g.adv, 1e-4, "seed %d run %d: advance", seed, i)
-			g.adv = w.adv
+			// TJ adjustments are written with three decimals; embedded fonts
+			// defer small ones up to maxGlyphDrift.
+			drift := 1e-4
+			if faces[g.font] != nil && !faces[g.font].IsStandard() {
+				drift += maxGlyphDrift
+			}
+			require.Len(t, g.starts, len(w.starts), "seed %d run %d: glyphs", seed, i)
+			for k := range w.starts {
+				require.InDelta(t, w.starts[k], g.starts[k], drift, "seed %d run %d glyph %d: start", seed, i, k)
+			}
+			g.starts = w.starts
 			require.Equal(t, w, g, "seed %d run %d", seed, i)
 		}
 	}
 }
 
 // TestFixedAdvances checks that with Fixed each glyph advances by its width
-// truncated to 1/64 of a unit, as Qt draws text: the remainder is a TJ
-// adjustment after the glyph.
+// truncated to 1/64 of a unit, as Qt draws text, give or take maxGlyphDrift:
+// the remainders are carried into a TJ adjustment whenever they reach it.
 func TestFixedAdvances(t *testing.T) {
 	f := kernFixture(t)
 	const size = 13.0
-	g := f.GlyphID('A')
-	a := f.GlyphAdvance(g)
-	adj := a - font.FixedAdvance(a, size)*1000/size
-	require.Greater(t, adj, 0.001, "A's advance at 13 is a whole number of 1/64")
-	want := fmt.Sprintf("<%04X> %s <%04X>", g, strings.TrimRight(strings.TrimRight(fmt.Sprintf("%.3f", adj), "0"), "."), g)
+	a := f.GlyphAdvance(f.GlyphID('A'))
+	rem := a - font.FixedAdvance(a, size)*1000/size
+	require.Greater(t, rem, 0.001, "A's advance at 13 is a whole number of 1/64")
+	s := strings.Repeat("A", 200)
 	for _, fixed := range []bool{false, true} {
 		d := New()
-		d.AddPage(200, 100).DrawTextWith(f, size, 10, 20, "AA", TextOptions{Fixed: fixed})
-		got := pageContents(t, d)[0]
-		assert.Equal(t, fixed, strings.Contains(got, want), "fixed=%v: %s in %q", fixed, want, got)
+		d.AddPage(2000, 100).DrawTextWith(f, size, 10, 20, s, TextOptions{Fixed: fixed})
+		content := pageContents(t, d)[0]
+		got := interpretText(t, content, map[string]*font.Face{"/" + d.fonts.get(f).name: f})
+		require.Len(t, got, 1)
+		want := measure(f, size, s, 0, 0, false, fixed)
+		require.Len(t, got[0].starts, len(want))
+		for k := range want {
+			require.InDelta(t, want[k], got[0].starts[k], maxGlyphDrift+1e-4, "fixed=%v glyph %d", fixed, k)
+		}
+		adjs := strings.Count(content, "<") - 1
+		if !fixed {
+			assert.Zero(t, adjs, "no adjustments without Fixed: %q", content)
+			continue
+		}
+		// One adjustment per maxGlyphDrift of carried remainder, none after the last glyph.
+		perAdj := math.Ceil(maxGlyphDrift * 1000 / size / rem)
+		assert.Equal(t, int((float64(len(s))-1)/perAdj), adjs, "adjustments in %q", content)
 	}
 }
