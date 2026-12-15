@@ -74,19 +74,26 @@ func TestBreakShapedWord(t *testing.T) {
 
 // Breaking a long word that needs shaping takes about one line of shaping
 // per line: it once reshaped the rest of the word for every line, which
-// took about a minute for this 80,000-character word.
+// took about a minute for an 80,000-character word. The test compares two
+// lengths instead of a time limit, so a slow or busy machine does not fail it.
 func TestBreakLongShapedWordQuickly(t *testing.T) {
 	fonts := font.NewEmptyCollection()
 	require.NoError(t, fonts.AddFile(filepath.Join("..", "font", "testdata", "synth-kern.otf")))
-	word := strings.Repeat("A\u0301", 40000)
-	start := time.Now()
-	r := runHTML(t, fonts, `<p style="font:20px 'Synth Kern';word-break:break-all;width:200px">`+word+`</p>`)
-	assert.Less(t, time.Since(start), 15*time.Second) // a minute before; seconds with -race
-	got := ""
-	for _, it := range texts(r) {
-		got += it.Text
+	layOut := func(n int) time.Duration {
+		word := strings.Repeat("A\u0301", n)
+		start := time.Now()
+		r := runHTML(t, fonts, `<p style="font:20px 'Synth Kern';word-break:break-all;width:200px">`+word+`</p>`)
+		d := time.Since(start)
+		got := ""
+		for _, it := range texts(r) {
+			got += it.Text
+		}
+		require.Equal(t, word, got)
+		return d
 	}
-	assert.Equal(t, word, got)
+	short, long := layOut(5000), layOut(20000)
+	// 4 times the length takes about 4 times as long; quadratic work takes 16.
+	assert.Less(t, long, 10*short, "%d characters took %v, %d took %v", 10000, short, 40000, long)
 }
 
 // With kerning on, each piece of a word that needs shaping is as wide as the
