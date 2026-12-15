@@ -26,7 +26,7 @@ const requireHarfBuzzEnv = "HTML2PDF_REQUIRE_HARFBUZZ"
 
 // notoDirs are where Debian and Ubuntu (fonts-noto-core) and Alpine
 // (font-noto-*) install Noto.
-var notoDirs = []string{"/usr/share/fonts/truetype/noto", "/usr/share/fonts/noto"}
+var notoDirs = []string{"/usr/share/fonts/truetype/noto", "/usr/share/fonts/opentype/noto", "/usr/share/fonts/noto"}
 
 // shapedScripts are the complex scripts checked, with their Unicode block
 // and virama (0 for none), which forms conjuncts.
@@ -100,6 +100,21 @@ func TestHarfBuzzInterop(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Sequences with a joiner, such as ශ්‍රී (Sri) and Malayalam chillus, draw
+// as hb-shape shapes them.
+func TestJoinersShapeAsHarfBuzz(t *testing.T) {
+	hb := harfBuzz(t)
+	for script, s := range map[string]string{
+		"Sinhala":    "ශ්\u200dරී",
+		"Devanagari": "क्\u200dष",
+		"Malayalam":  "ന്\u200d",
+	} {
+		path := notoFont(t, script)
+		want := hbShape(t, hb, path, []string{s})
+		assert.Equal(t, want[0], drawnPositions(t, loadFace(t, path), s), "%q", s)
 	}
 }
 
@@ -292,6 +307,20 @@ func TestShapedGlyphExtractsAsItsOwnCharacter(t *testing.T) {
 	_, toUnicode := drawnText(t, f, "จำ สมชาย")
 	aa := fmt.Sprintf("<%04X> <0E32>", f.GlyphID('า'))
 	assert.Contains(t, toUnicode, aa)
+}
+
+// A conjunct glyph that also draws inside a longer cluster, such as क्ष
+// under a reph in र्क्ष, extracts as the conjunct's own characters, whichever
+// cluster comes first.
+func TestSharedConjunctExtractsAsItsOwnCharacters(t *testing.T) {
+	f := loadFace(t, notoFont(t, "Devanagari"))
+	conjunct := f.Shape([]rune("क्ष"))
+	require.Len(t, conjunct, 1)
+	want := fmt.Sprintf("<%04X> <0915094D0937>", conjunct[0].ID)
+	for _, s := range []string{"र्क्ष क्ष", "क्ष र्क्ष"} {
+		_, toUnicode := drawnText(t, f, s)
+		assert.Contains(t, toUnicode, want, "%q", s)
+	}
 }
 
 // Extractors read the gap after a glyph shaping moved as the end of a word,

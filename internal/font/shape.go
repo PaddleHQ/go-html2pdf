@@ -43,10 +43,12 @@ func NeedsShaping(s string) bool {
 }
 
 // Segments yields s in pieces, each with whether it is a word to shape: one
-// with a character of a complex script or a combining mark. Layout measures
-// and the PDF writer draws the same pieces, so their widths agree; the rest,
-// spaces included, keeps one glyph per character. A word with right-to-left
-// characters is not shaped, as it reaches drawing already in visual order.
+// with a character of a complex script or a combining mark. A word ends at
+// a space or after a hyphen. Layout measures and the PDF writer draws the
+// same pieces, so their widths agree, and neither kerns a pair into or out
+// of a shaped word. The rest, spaces included, keeps one glyph per
+// character. A word with right-to-left characters is not shaped, as it
+// reaches drawing already in visual order.
 func Segments(s string) iter.Seq2[string, bool] {
 	return func(yield func(string, bool) bool) {
 		plain := 0 // start of the pending piece that is not shaped
@@ -55,10 +57,7 @@ func Segments(s string) iter.Seq2[string, bool] {
 				i++
 				continue
 			}
-			end := i + strings.IndexByte(s[i:], ' ')
-			if end < i {
-				end = len(s)
-			}
+			end := wordEnd(s, i)
 			if !shapedWord(s[i:end]) {
 				i = end
 				continue
@@ -86,6 +85,18 @@ func shapedWord(w string) bool {
 		shaped = shaped || needsShaping(r)
 	}
 	return shaped
+}
+
+// wordEnd returns where the word starting at i ends: at a space or after a
+// hyphen, where layout breaks a word into pieces it measures apart.
+func wordEnd(s string, i int) int {
+	if n := strings.IndexAny(s[i:], " -"); n >= 0 {
+		if s[i+n] == '-' {
+			return i + n + 1
+		}
+		return i + n
+	}
+	return len(s)
 }
 
 // needsShaping reports whether r belongs to a complex script or is a
@@ -132,13 +143,13 @@ func (f *Face) Shape(text []rune) []ShapedGlyph {
 		}
 		return out
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	st := s.states.Get().(*shapeState) //nolint:forcetypeassert // the pool holds only what its New makes
+	defer s.states.Put(st)
 	out := make([]ShapedGlyph, 0, len(text))
 	for start, end := range scriptRuns(text) {
-		shaped := s.shaper.Shape(shaping.Input{
+		shaped := st.shaper.Shape(shaping.Input{
 			Text: text, RunStart: start, RunEnd: end, Direction: di.DirectionLTR,
-			Face: s.face, Size: fixed.I(s.upem), Script: scriptOf(text[start:end]),
+			Face: st.face, Size: fixed.I(s.upem), Script: scriptOf(text[start:end]),
 			Language: language.NewLanguage("und"),
 		})
 		for _, g := range shaped.Glyphs {
@@ -151,16 +162,27 @@ func (f *Face) Shape(text []rune) []ShapedGlyph {
 	return out
 }
 
-// faceShaper shapes text in one face. The go-text shaper reuses its state
-// between calls, so a lock serializes its use.
+// faceShaper shapes text in one face. go-text's Font is safe to share, but
+// a Face and a shaper hold caches and buffers, so each call takes a pair
+// from a pool: renders running at once shape in parallel.
 type faceShaper struct {
-	mu     sync.Mutex
-	face   *gotext.Face
-	shaper shaping.HarfbuzzShaper
+	font   *gotext.Font
 	upem   int
+	states sync.Pool // of *shapeState
 
 	charsOnce sync.Once
 	chars     map[uint16]rune // glyph => the lowest character the cmap maps to it
+}
+
+type shapeState struct {
+	face   *gotext.Face
+	shaper shaping.HarfbuzzShaper
+}
+
+func newFaceShaper(ft *gotext.Font) *faceShaper {
+	s := &faceShaper{font: ft, upem: int(ft.Upem())}
+	s.states.New = func() any { return &shapeState{face: gotext.NewFace(ft)} }
+	return s
 }
 
 // CharOf returns the character whose own glyph gid is, the lowest if the
@@ -173,7 +195,7 @@ func (f *Face) CharOf(gid uint16) (rune, bool) {
 	}
 	s.charsOnce.Do(func() {
 		s.chars = map[uint16]rune{}
-		for it := s.face.Cmap.Iter(); it.Next(); {
+		for it := s.font.Cmap.Iter(); it.Next(); {
 			r, g := it.Char()
 			if 0xE000 <= r && r <= 0xF8FF {
 				continue // a private-use code says nothing of the text a glyph draws
@@ -192,6 +214,11 @@ func (s *faceShaper) units(v fixed.Int26_6) float64 {
 	return float64(v) / 64 * 1000 / float64(s.upem)
 }
 
+// maxShapedGlyphs keeps faces with more glyphs, such as the CJK ones, on one
+// glyph per character: go-text holds a face's outlines, some 20 MB for a CJK
+// face, and their text needs shaping only for the odd combining mark.
+const maxShapedGlyphs = 20000
+
 // shaper returns the face's shaper, parsing the font on first use, or nil for
 // a face without TrueType data or one go-text cannot read.
 func (f *Face) shaper() *faceShaper {
@@ -200,11 +227,14 @@ func (f *Face) shaper() *faceShaper {
 	}
 	s := f.src
 	s.shapeOnce.Do(func() {
+		if f.NumGlyphs() > maxShapedGlyphs {
+			return
+		}
 		face := s.goTextFace()
 		if face == nil || face.Upem() == 0 {
 			return
 		}
-		s.shape = &faceShaper{face: face, upem: int(face.Upem())}
+		s.shape = newFaceShaper(face.Font)
 	})
 	return s.shape
 }

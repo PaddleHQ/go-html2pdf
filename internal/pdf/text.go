@@ -152,7 +152,7 @@ func (p *Page) appendGlyphText(b []byte, f *font.Face, fr *fontRes, size float64
 		off += len(seg)
 		if !shaped {
 			if space {
-				seg = seg[1:]
+				seg = seg[1:] // the shaped word before drew this space
 			}
 			for _, r := range seg {
 				w.show(w.place(w.plainItem(r)))
@@ -164,7 +164,7 @@ func (p *Page) appendGlyphText(b []byte, f *font.Face, fr *fontRes, size float64
 		if strings.HasPrefix(s[off:], " ") {
 			// The space after the word can join its last span; see showShaped.
 			sp := w.plainItem(' ')
-			sp.text, sp.cluster = " ", -1
+			sp.text, sp.cluster = " ", spaceAfterWord
 			items = append(items, sp)
 			space = true
 		}
@@ -172,7 +172,7 @@ func (p *Page) appendGlyphText(b []byte, f *font.Face, fr *fontRes, size float64
 		if off == len(s) && o.SpaceAfter {
 			tail = " "
 		}
-		w.hasPrev = false // layout kerns no pair into or across a shaped word
+		w.hasPrev = false // no kerning into or out of a shaped word; see font.Segments
 		w.showShaped(items, tail)
 	}
 	return w.finish()
@@ -197,16 +197,19 @@ type glyphWriter struct {
 	placed            []placedGlyph // glyphs of the cluster being written
 }
 
+// spaceAfterWord is the cluster of the space a shaped word draws after it,
+// which belongs to no cluster of the word.
+const spaceAfterWord = -1
+
 // textItem is a glyph to draw and the text it stands for. Unshaped text has
 // one per character; shaped text has the glyphs of each cluster, the first
 // carrying the cluster's characters.
 type textItem struct {
-	gid     uint16
-	text    string
-	runes   int    // characters it ends, set on a cluster's last glyph
-	kernGID uint16 // unshaped: the glyph layout measured, for kerning
-	space   bool   // it draws a lone U+0020, which word spacing follows
-	span    bool   // its text needs /ActualText: it is not one glyph per character
+	gid   uint16
+	text  string
+	runes int  // characters it ends, set on a cluster's last glyph
+	space bool // it draws a lone U+0020, which word spacing follows
+	span  bool // its text needs /ActualText: it is not one glyph per character
 
 	shaped          bool
 	cluster         int
@@ -225,7 +228,7 @@ func (g placedGlyph) moved() bool { return g.dx != 0 || g.dy != 0 }
 // plainItem is r drawn with its own glyph.
 func (w *glyphWriter) plainItem(r rune) textItem {
 	gid := w.p.useGlyph(w.f, w.fr, r)
-	return textItem{gid: gid, runes: 1, kernGID: gid, space: r == ' '}
+	return textItem{gid: gid, runes: 1, space: r == ' '}
 }
 
 // placeCluster places the shaped cluster at items[i] and returns its end and
@@ -249,9 +252,9 @@ func (w *glyphWriter) place(it textItem) placedGlyph {
 	g := placedGlyph{gid: it.gid, dx: it.dx, dy: it.dy}
 	if !it.shaped {
 		if w.o.Kern && w.hasPrev {
-			g.kern = w.f.Kern(w.prev, it.kernGID)
+			g.kern = w.f.Kern(w.prev, it.gid)
 		}
-		w.prev, w.hasPrev = it.kernGID, true
+		w.prev, w.hasPrev = it.gid, true
 	}
 	g.adj = w.adjust(it)
 	if it.space {
@@ -380,7 +383,9 @@ func (p *Page) useGlyphText(fr *fontRes, gid uint16, r rune, text string) {
 	if prev, ok := fr.used[gid]; !ok || r < prev {
 		fr.used[gid] = r
 	}
-	if len([]rune(text)) > 1 {
+	// The shortest text wins, so a conjunct inside a longer cluster still
+	// extracts as its own characters, whatever order the clusters come in.
+	if old, ok := fr.text[gid]; len([]rune(text)) > 1 && (!ok || len(text) < len(old)) {
 		fr.text[gid] = text
 	}
 }

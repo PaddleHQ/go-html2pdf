@@ -3,6 +3,7 @@ package font
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"testing"
 
@@ -32,6 +33,8 @@ func TestNeedsShaping(t *testing.T) {
 
 // Words that need shaping are segments of their own; the text around them,
 // spaces included, is drawn one glyph per character.
+// Words end at spaces and after hyphens, where layout breaks them into
+// pieces it measures apart.
 func TestSegments(t *testing.T) {
 	type seg struct {
 		text   string
@@ -42,6 +45,8 @@ func TestSegments(t *testing.T) {
 		"กรุง Typewriter AV กรุง": {{"กรุง", true}, {" Typewriter AV ", false}, {"กรุง", true}},
 		" नई दिल्ली ":             {{" ", false}, {"नई", true}, {" ", false}, {"दिल्ली", true}, {" ", false}},
 		"Cafe\u0301 12":           {{"Cafe\u0301", true}, {" 12", false}},
+		"Cafe\u0301-WAVY-AV":      {{"Cafe\u0301-", true}, {"WAVY-AV", false}},
+		"AV-नई":                   {{"AV-", false}, {"नई", true}},
 		"":                        nil,
 	} {
 		var got []seg
@@ -72,14 +77,32 @@ func TestShapeStandardFace(t *testing.T) {
 	assert.Equal(t, 1, got[1].Cluster)
 }
 
+// notoFile returns the path of a Noto font file, or skips the test. It
+// fails instead when HTML2PDF_REQUIRE_HARFBUZZ=1, as the CI job that
+// installs the fonts sets.
+func notoFile(t *testing.T, name string) string {
+	t.Helper()
+	dirs := append(filepath.SplitList(os.Getenv("HTML2PDF_NOTO_DIR")), "/usr/share/fonts/truetype/noto", "/usr/share/fonts/opentype/noto", "/usr/share/fonts/noto")
+	for _, dir := range dirs {
+		if p := filepath.Join(dir, name); fileExists(p) {
+			return p
+		}
+	}
+	require.NotEqual(t, "1", os.Getenv("HTML2PDF_REQUIRE_HARFBUZZ"), "%s is missing", name)
+	t.Skipf("%s is missing", name)
+	return ""
+}
+
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
 // With a Devanagari font installed, a conjunct takes fewer glyphs than it
 // has characters and every glyph belongs to a cluster in order.
 func TestShapeDevanagari(t *testing.T) {
-	path := "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf"
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Skip("no Noto Sans Devanagari")
-	}
+	data, err := os.ReadFile(notoFile(t, "NotoSansDevanagari-Regular.ttf"))
+	require.NoError(t, err)
 	c := NewEmptyCollection()
 	require.NoError(t, c.AddData(data, "Deva", 400, false))
 	f := c.Match([]string{"Deva"}, 400, false)
@@ -93,6 +116,25 @@ func TestShapeDevanagari(t *testing.T) {
 			assert.GreaterOrEqual(t, g.Cluster, got[i-1].Cluster)
 		}
 	}
+}
+
+// A CJK face is never shaped, so a mark in its text does not keep the face's
+// outlines in memory: about 20 MB for each of the ten faces of a collection.
+func TestShapeCollectionFaceMemory(t *testing.T) {
+	c := NewEmptyCollection()
+	require.NoError(t, c.AddFile(notoFile(t, "NotoSansCJK-Regular.ttc")))
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	for _, family := range []string{"Noto Sans CJK JP", "Noto Sans CJK KR"} {
+		f := c.Match([]string{family}, 400, false)
+		require.NotNil(t, f)
+		require.NotEmpty(t, f.Shape([]rune("か\u3099")))
+	}
+	runtime.GC()
+	runtime.ReadMemStats(&after)
+	runtime.KeepAlive(c)
+	assert.Less(t, int64(after.HeapAlloc)-int64(before.HeapAlloc), int64(10<<20))
 }
 
 // Documents rendered at once share faces, so shaping must be safe to call

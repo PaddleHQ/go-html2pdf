@@ -3,7 +3,9 @@ package layout
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/css"
 	"github.com/PaddleHQ/go-html2pdf/internal/dom"
@@ -70,17 +72,78 @@ func TestBreakShapedWord(t *testing.T) {
 	}
 }
 
+// Breaking a long word that needs shaping takes about one line of shaping
+// per line: it once reshaped the rest of the word for every line, which
+// took about a minute for this 80,000-character word.
+func TestBreakLongShapedWordQuickly(t *testing.T) {
+	fonts := font.NewEmptyCollection()
+	require.NoError(t, fonts.AddFile(filepath.Join("..", "font", "testdata", "synth-kern.otf")))
+	word := strings.Repeat("A\u0301", 40000)
+	start := time.Now()
+	r := runHTML(t, fonts, `<p style="font:20px 'Synth Kern';word-break:break-all;width:200px">`+word+`</p>`)
+	assert.Less(t, time.Since(start), 15*time.Second) // a minute before; seconds with -race
+	got := ""
+	for _, it := range texts(r) {
+		got += it.Text
+	}
+	assert.Equal(t, word, got)
+}
+
+// With kerning on, each piece of a word that needs shaping is as wide as the
+// PDF writer draws it: pieces broken across lines, the pieces with no
+// character to shape included, and the parts of a hyphenated word.
+func TestBrokenShapedWordKerned(t *testing.T) {
+	fonts := font.NewEmptyCollection()
+	require.NoError(t, fonts.AddFile(filepath.Join("..", "font", "testdata", "synth-kern.otf")))
+	cases := map[string]string{
+		"pieces": `<p style="font:20px 'Synth Kern';font-kerning:normal;word-break:break-all;width:200px">` + strings.Repeat("AB", 20) + "A\u0301" + `</p>`,
+		"hyphen": `<p style="font:20px 'Synth Kern';font-kerning:normal">` + "A\u0301-" + strings.Repeat("AB", 5) + `</p>`,
+		"rest":   `<p style="font:20px 'Synth Kern';font-kerning:normal;word-break:break-all;width:200px">` + "A\u0301" + strings.Repeat("BA", 20) + `</p>`,
+	}
+	for name, html := range cases {
+		t.Run(name, func(t *testing.T) {
+			r := runHTML(t, fonts, html)
+			for _, it := range texts(r) {
+				st := &Style{FontSize: it.Size}
+				assert.InDelta(t, measureText(st, it.Face, it.Text, it.Kern), it.W, 0.01, "%q", it.Text)
+			}
+		})
+	}
+}
+
 func notoDevanagari(t *testing.T) string {
 	t.Helper()
-	dirs := append(filepath.SplitList(os.Getenv("HTML2PDF_NOTO_DIR")), "/usr/share/fonts/truetype/noto", "/usr/share/fonts/noto")
+	return notoFont(t, "NotoSansDevanagari-Regular.ttf")
+}
+
+// notoFont returns the path of a Noto font file, or skips the test. It
+// fails instead when HTML2PDF_REQUIRE_HARFBUZZ=1, as the CI job that
+// installs the fonts sets.
+func notoFont(t *testing.T, name string) string {
+	t.Helper()
+	dirs := append(filepath.SplitList(os.Getenv("HTML2PDF_NOTO_DIR")), "/usr/share/fonts/truetype/noto", "/usr/share/fonts/opentype/noto", "/usr/share/fonts/noto")
 	for _, dir := range dirs {
-		p := filepath.Join(dir, "NotoSansDevanagari-Regular.ttf")
+		p := filepath.Join(dir, name)
 		if _, err := os.Stat(p); err == nil {
 			return p
 		}
 	}
-	t.Skip("Noto Sans Devanagari is missing")
+	require.NotEqual(t, "1", os.Getenv("HTML2PDF_REQUIRE_HARFBUZZ"), "%s is missing", name)
+	t.Skipf("%s is missing", name)
 	return ""
+}
+
+// A joiner draws in the face of the character before it when that face has
+// it, so ශ්‍රී (Sri) shapes as one cluster even when a face earlier in
+// font-family also has a ZWJ.
+func TestJoinerKeepsFaceOfCharacterBefore(t *testing.T) {
+	fonts := font.NewEmptyCollection()
+	require.NoError(t, fonts.AddFile(notoDevanagari(t)))
+	require.NoError(t, fonts.AddFile(notoFont(t, "NotoSansSinhala-Regular.ttf")))
+	r := runHTML(t, fonts, `<p style="font:20px 'Noto Sans Devanagari','Noto Sans Sinhala'">`+"ශ්\u200dරී।"+`</p>`)
+	items := texts(r)
+	require.Len(t, items, 1)
+	assert.Equal(t, "ශ්\u200dරී।", items[0].Text)
 }
 
 // A run followed on its line by a space in another face says so, for the

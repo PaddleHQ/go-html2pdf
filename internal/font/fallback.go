@@ -47,7 +47,8 @@ var (
 )
 
 // notoScripts are the scripts whose Noto font to prefer, sans-serif first,
-// over whichever installed font fallbackFamilies finds first.
+// over whichever installed font fallbackFamilies finds first. A script
+// added here likely belongs in complexScripts (shape.go) too.
 var notoScripts = []struct {
 	script *unicode.RangeTable
 	name   string

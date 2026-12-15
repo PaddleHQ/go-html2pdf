@@ -102,9 +102,9 @@ jobs:
       - name: Install hb-shape and Noto fonts
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends libharfbuzz-bin fonts-noto-core
+          sudo apt-get install --yes --no-install-recommends libharfbuzz-bin fonts-noto-core fonts-noto-cjk
 
       - name: Run interop tests
         env:
           HTML2PDF_REQUIRE_HARFBUZZ: "1"
-        run: go test -run "HarfBuzzInterop|ShapedText|ShapeDevanagari|BreakShapedWord|ShapedGlyph|ShapedSpan|SpaceAfterRun" ./internal/pdf/ ./internal/font/ ./internal/layout/
+        run: go test ./internal/font/ ./internal/layout/ ./internal/pdf/
