@@ -1,6 +1,7 @@
 package pdf
 
 import (
+	"bytes"
 	"crypto/sha1" //nolint:gosec // SHA-1 only derives the font subset tag (ISO 32000-1 9.6.4); not used for security
 	"fmt"
 	"math"
@@ -18,13 +19,14 @@ import (
 type fontRes struct {
 	resource
 	face *font.Face
-	used map[uint16]rune // glyph id => a rune it was drawn for
+	used map[uint16]rune   // glyph id => a rune it was drawn for
+	text map[uint16]string // glyph id => the characters a glyph drawing several stands for
 }
 
 func (d *Document) fontFor(f *font.Face) *fontRes {
 	fr := d.fonts.get(f)
 	if fr == nil {
-		fr = &fontRes{face: f, used: map[uint16]rune{}}
+		fr = &fontRes{face: f, used: map[uint16]rune{}, text: map[uint16]string{}}
 		d.register(&fr.resource, resFont)
 		d.fonts.add(f, fr)
 	}
@@ -49,6 +51,9 @@ type TextOptions struct {
 	// Fixed advances each glyph of an embedded font by its advance at the
 	// size truncated as Qt does (font.FixedAdvance).
 	Fixed bool
+	// SpaceAfter says the text is followed by a space drawn in another
+	// run, which the text's last /ActualText span then holds as text.
+	SpaceAfter bool
 }
 
 // DrawTextWith is DrawText with options. The advance is the sum of each
@@ -131,45 +136,195 @@ func appendWinAnsiText(b []byte, s string) []byte {
 const maxGlyphDrift = 0.1
 
 // appendGlyphText shows s in an embedded font, recording the glyphs used.
-// Word spacing and kerning are TJ adjustments, as Tw ignores two-byte codes.
+// Word spacing, kerning and the offsets shaping gives a glyph are TJ
+// adjustments, as Tw ignores two-byte codes; a vertical offset is a text rise.
 // Kerning and fixed advances adjust nearly every glyph by a fraction of a
-// point, so they are carried until they reach maxGlyphDrift or another
-// adjustment is written. Nothing is written after the last glyph: the next
-// run is placed with Td, which ignores where this one ended.
+// point, so adjustments other than word spacing are carried until they reach
+// maxGlyphDrift. Nothing is written after the last glyph: the next run is
+// placed with Td, which ignores where this one ended.
 func (p *Page) appendGlyphText(b []byte, f *font.Face, fr *fontRes, size float64, s string, o TextOptions) []byte {
-	wordAdj := -o.WordSpacing * 1000 / size
-	maxCarry := maxGlyphDrift * 1000 / size
-	start := len(b)
-	b = append(b, '[')
-	open, sep, array := false, false, false
-	carry, word, prevGID := 0.0, 0.0, uint16(0)
-	for i, r := range s {
-		gid := p.useGlyph(f, fr, r)
-		if o.Kern && i > 0 {
-			carry -= f.Kern(prevGID, gid)
-		}
-		if word != 0 || math.Abs(carry) >= maxCarry {
-			var adj bool
-			if b, adj = appendTJAdjust(b, word+carry, open); adj {
-				open, sep, array = false, true, true
+	w := glyphWriter{p: p, f: f, fr: fr, size: size, o: o, wordAdj: -o.WordSpacing * 1000 / size, b: b, start: len(b)}
+	w.charAdv = o.CharSpacing * 1000 / size
+	w.b = append(w.b, '[')
+	space := false // the shaped word before drew the space the next plain piece starts with
+	off := 0       // where seg starts in s
+	for seg, shaped := range font.Segments(s) {
+		off += len(seg)
+		if !shaped {
+			if space {
+				seg = seg[1:] // the shaped word before drew this space
 			}
-			carry, word = 0, 0
+			for _, r := range seg {
+				w.show(w.place(w.plainItem(r)))
+			}
+			space = false
+			continue
 		}
-		if !open {
-			b = appendHexOpen(b, sep)
-			open = true
+		items := w.shapedItems([]rune(seg))
+		if strings.HasPrefix(s[off:], " ") {
+			// The space after the word can join its last span; see showShaped.
+			sp := w.plainItem(' ')
+			sp.text, sp.cluster = " ", spaceAfterWord
+			items = append(items, sp)
+			space = true
 		}
-		b = appendHex4(b, gid)
-		if r == ' ' {
-			word = wordAdj
+		tail := ""
+		if off == len(s) && o.SpaceAfter {
+			tail = " "
 		}
-		if o.Fixed {
-			a := f.GlyphAdvance(gid)
-			carry += a - font.FixedAdvance(a, size)*1000/size
-		}
-		prevGID = gid
+		w.hasPrev = false // no kerning into or out of a shaped word; see font.Segments
+		w.showShaped(items, tail)
 	}
-	return finishGlyphText(b, start, open, array)
+	return w.finish()
+}
+
+// glyphWriter writes the TJ arrays of appendGlyphText.
+type glyphWriter struct {
+	p       *Page
+	f       *font.Face
+	fr      *fontRes
+	size    float64
+	o       TextOptions
+	wordAdj float64
+	charAdv float64 // Tc in 1/1000 em
+
+	b                 []byte
+	start             int // index of the open array's '['
+	open, sep, array  bool
+	carry, word, rise float64 // adjustments not yet written; see appendGlyphText
+	prev              uint16  // the glyph layout measured before, for kerning
+	hasPrev           bool
+	placed            []placedGlyph // glyphs of the cluster being written
+}
+
+// spaceAfterWord is the cluster of the space a shaped word draws after it,
+// which belongs to no cluster of the word.
+const spaceAfterWord = -1
+
+// textItem is a glyph to draw and the text it stands for. Unshaped text has
+// one per character; shaped text has the glyphs of each cluster, the first
+// carrying the cluster's characters.
+type textItem struct {
+	gid   uint16
+	text  string
+	runes int  // characters it ends, set on a cluster's last glyph
+	space bool // it draws a lone U+0020, which word spacing follows
+	span  bool // its text needs /ActualText: it is not one glyph per character
+
+	shaped          bool
+	cluster         int
+	advance, dx, dy float64 // shaped: the advance and offset Face.Shape gave, in 1/1000 em
+}
+
+// placedGlyph is a glyph with the adjustments around it: kern before it,
+// dx and dy where shaping offsets it, adj and word spacing after it.
+type placedGlyph struct {
+	gid                     uint16
+	kern, dx, dy, adj, word float64
+}
+
+func (g placedGlyph) moved() bool { return g.dx != 0 || g.dy != 0 }
+
+// plainItem is r drawn with its own glyph.
+func (w *glyphWriter) plainItem(r rune) textItem {
+	gid := w.p.useGlyph(w.f, w.fr, r)
+	return textItem{gid: gid, runes: 1, space: r == ' '}
+}
+
+// placeCluster places the shaped cluster at items[i] and returns its end and
+// whether it needs /ActualText.
+func (w *glyphWriter) placeCluster(items []textItem, i int) (end int, span bool) {
+	for end = i; end < len(items) && items[end].cluster == items[i].cluster; end++ {
+		g := w.place(items[end])
+		span = span || items[end].span || g.moved()
+		w.placed = append(w.placed, g)
+	}
+	return end, span
+}
+
+func (w *glyphWriter) showPlaced() {
+	for _, g := range w.placed {
+		w.show(g)
+	}
+}
+
+func (w *glyphWriter) place(it textItem) placedGlyph {
+	g := placedGlyph{gid: it.gid, dx: it.dx, dy: it.dy}
+	if !it.shaped {
+		if w.o.Kern && w.hasPrev {
+			g.kern = w.f.Kern(w.prev, it.gid)
+		}
+		w.prev, w.hasPrev = it.gid, true
+	}
+	g.adj = w.adjust(it)
+	if it.space {
+		g.word = w.wordAdj
+	}
+	return g
+}
+
+func (w *glyphWriter) show(g placedGlyph) {
+	w.carry -= g.kern + g.dx
+	if ts := g.dy * w.size / 1000; ts != w.rise {
+		w.restart(num(ts) + " Ts") // Ts cannot change inside a TJ array
+		w.rise = ts
+	}
+	if w.word != 0 || math.Abs(w.carry) >= maxGlyphDrift*1000/w.size {
+		var adj bool
+		if w.b, adj = appendTJAdjust(w.b, w.word+w.carry, w.open); adj {
+			w.open, w.sep, w.array = false, true, true
+		}
+		w.carry, w.word = 0, 0
+	}
+	if !w.open {
+		w.b = appendHexOpen(w.b, w.sep)
+		w.open = true
+	}
+	w.b = appendHex4(w.b, g.gid)
+	w.carry += g.dx + g.adj // dx undoes the offset before the next glyph
+	w.word = g.word
+}
+
+// adjust returns the TJ adjustment after it, which brings the pen to where
+// layout measured its text to end: the shaped advance, letter spacing once
+// per character of the cluster, word spacing after a space, and for
+// unshaped text with Fixed the advance truncated as Qt does.
+func (w *glyphWriter) adjust(it textItem) float64 {
+	adj := w.charAdv * float64(1-it.runes)
+	if it.shaped {
+		adj += w.f.GlyphAdvance(it.gid) - it.advance
+	} else if w.o.Fixed {
+		a := w.f.GlyphAdvance(it.gid)
+		adj += a - font.FixedAdvance(a, w.size)*1000/w.size
+	}
+	return adj
+}
+
+// restart ends the open array, writes op and opens another. Carried
+// adjustments wait for the next glyph, as neither moves the pen.
+func (w *glyphWriter) restart(op string) {
+	w.close()
+	w.b = append(append(append(w.b, ' '), op...), ' ')
+	w.start = len(w.b)
+	w.b = append(w.b, '[')
+	w.open, w.sep, w.array = false, false, false
+}
+
+// close ends the open array, or drops it if it would show nothing.
+func (w *glyphWriter) close() {
+	if len(w.b) == w.start+1 {
+		w.b = bytes.TrimSuffix(w.b[:w.start], []byte(" "))
+		return
+	}
+	w.b = finishGlyphText(w.b, w.start, w.open, w.array)
+}
+
+func (w *glyphWriter) finish() []byte {
+	w.close()
+	if w.rise != 0 {
+		w.b = append(w.b, " 0 Ts"...)
+	}
+	return w.b
 }
 
 // appendTJAdjust appends a TJ adjustment unless it rounds to zero, closing an
@@ -217,10 +372,22 @@ func (p *Page) useGlyph(f *font.Face, fr *fontRes, r rune) uint16 {
 		// rather than as one of them.
 		r = 0xFFFD
 	}
+	p.useGlyphText(fr, gid, r, "")
+	return gid
+}
+
+// useGlyphText records gid as drawn for r. A glyph that draws several
+// characters, such as a ligature or conjunct, passes them as text and then
+// extracts as them.
+func (p *Page) useGlyphText(fr *fontRes, gid uint16, r rune, text string) {
 	if prev, ok := fr.used[gid]; !ok || r < prev {
 		fr.used[gid] = r
 	}
-	return gid
+	// The shortest text wins, so a conjunct inside a longer cluster still
+	// extracts as its own characters, whatever order the clusters come in.
+	if old, ok := fr.text[gid]; len([]rune(text)) > 1 && (!ok || len(text) < len(old)) {
+		fr.text[gid] = text
+	}
 }
 
 // round3 rounds v to the three decimals content stream numbers are written
@@ -342,9 +509,12 @@ func (f *fontRes) toUnicode(gids []int) []byte {
 		fmt.Fprintf(&b, "%d beginbfchar\n", len(chunk))
 		for _, g := range chunk {
 			line = append(appendHex4(append(line[:0], '<'), uint16(g)), "> <"...)
-			var units [2]uint16
-			for _, u := range utf16.AppendRune(units[:0], extractedRune(f.used[uint16(g)])) {
-				line = appendHex4(line, u)
+			if text, ok := f.text[uint16(g)]; ok {
+				for _, r := range text {
+					line = appendUTF16(line, r)
+				}
+			} else {
+				line = appendUTF16(line, extractedRune(f.used[uint16(g)]))
 			}
 			line = append(line, ">\n"...)
 			b.Write(line)
@@ -353,6 +523,15 @@ func (f *fontRes) toUnicode(gids []int) []byte {
 	}
 	b.WriteString("endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n")
 	return []byte(b.String())
+}
+
+// appendUTF16 appends r as UTF-16 hex.
+func appendUTF16(b []byte, r rune) []byte {
+	var units [2]uint16
+	for _, u := range utf16.AppendRune(units[:0], r) {
+		b = appendHex4(b, u)
+	}
+	return b
 }
 
 // extractedRune returns the character a glyph drawn for r copies as. bidi.Shape

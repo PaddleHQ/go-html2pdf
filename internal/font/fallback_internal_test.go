@@ -28,13 +28,19 @@ func TestScriptFamilies(t *testing.T) {
 	for r, want := range map[rune]string{
 		'中': panCJKJapaneseFamilies[0], '。': panCJKJapaneseFamilies[0], 'Ａ': panCJKJapaneseFamilies[0],
 		'の': panCJKJapaneseFamilies[0], 'ー': panCJKJapaneseFamilies[0], '한': koreanFamilies[0], 'a': "", 'Ж': "",
+		'ก': "noto sans thai", '\u0E48': "noto sans thai", 'ກ': "noto sans lao",
+		'क': "noto sans devanagari", 'ক': "noto sans bengali", 'ਕ': "noto sans gurmukhi",
+		'ક': "noto sans gujarati", 'କ': "noto sans oriya", 'க': "noto sans tamil",
+		'క': "noto sans telugu", 'ಕ': "noto sans kannada", 'ക': "noto sans malayalam",
+		'ක': "noto sans sinhala", 'က': "noto sans myanmar", 'ក': "noto sans khmer",
+		'ሀ': "noto sans ethiopic",
 	} {
 		assert.Equal(t, want, first(r), "first family for %U", r)
 	}
 	// A Japanese-only font lacks simplified characters such as 东, so Han
 	// prefers pan-CJK Japanese fonts and then Chinese, keeping a word in one font.
 	assert.Equal(t, [][]string{panCJKJapaneseFamilies, chineseFamilies, japaneseFamilies, koreanFamilies}, scriptFamilies('东'))
-	for _, l := range [][]string{chineseFamilies, japaneseFamilies, koreanFamilies, fallbackFamilies} {
+	for _, l := range [][]string{chineseFamilies, japaneseFamilies, koreanFamilies, thaiFamilies, laoFamilies, fallbackFamilies} {
 		for _, f := range l {
 			assert.Equal(t, strings.ToLower(f), f, "family %q is not lower case", f)
 		}
