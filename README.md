@@ -275,9 +275,13 @@ and these limits apply:
   whose range includes it and that has a glyph for it: the requested
   family's best-matching face first, then its other faces, then the next
   family in the list (installed families included), and only then an
-  installed font that has it, chosen in a fixed order (well-known CJK
-  families first for Chinese, Japanese and Korean, in the requested weight
-  where the family has it); if none does, a warning naming the script is
+  installed font that has it, chosen in a fixed order, in the requested
+  weight where the family has it: for Han, Noto Sans CJK JP or Source Han
+  Sans first, then the other well-known CJK families; for kana and Hangul,
+  the Japanese and Korean families first; for Thai, Lao, the Indic scripts,
+  Sinhala, Myanmar, Khmer and Ethiopic, the script's Noto Sans font, then
+  its Noto Serif font (Thai and Lao also try their common system fonts).
+  If no installed font has the character, a warning naming the script is
   logged once. The line height comes from the first face whose range
   includes the space. wkhtmltopdf 0.12.6 ignores `unicode-range` (the last
   rule declared for a family draws every character); this follows the CSS
@@ -287,9 +291,13 @@ and these limits apply:
   ASCII: ASCII characters it lacks are drawn as missing glyphs rather than
   taken from a fallback font. On Linux, fonts are found under `/usr/share/fonts`,
   `/usr/local/share/fonts`, `~/.fonts`, `~/.local/share/fonts` and the XDG
-  data directories; for CJK text install e.g. `fonts-noto-cjk` (Debian/Ubuntu;
+  data directories. fontconfig is not used, so its configuration (aliases,
+  `rejectfont`, `selectfont`) has no effect: every font in those directories
+  can be chosen. For CJK text install e.g. `fonts-noto-cjk` (Debian/Ubuntu;
   `google-noto-sans-cjk-fonts` on Fedora, `font-noto-cjk` on Alpine) or
-  `fonts-wqy-zenhei`. Without any TrueType or OpenType font the PDF base-14
+  `fonts-wqy-zenhei`; for the other scripts above, their Noto fonts
+  (`fonts-noto-core` on Debian/Ubuntu; `font-noto-thai`, `font-noto-tamil` and
+  so on on Alpine). Without any TrueType or OpenType font the PDF base-14
   fonts are used (Latin-1 only). Pair kerning is applied like wkhtmltopdf
   applies it: not by default, but under `text-rendering: optimizeLegibility`
   or `geometricPrecision` (inherited, at any font size, letter-spacing or
