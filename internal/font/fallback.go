@@ -11,7 +11,8 @@ import (
 // then fallbackFamilies, then every other family, in a fixed order.
 
 // CJK families, most common first. Each script prefers its own list, then
-// the others (which share the Han repertoire).
+// the others (which share the Han repertoire). Han text prefers Japanese, so
+// kanji match the kana beside them.
 var (
 	chineseFamilies = []string{
 		"pingfang sc", "hiragino sans gb", "heiti sc", "stheiti", "songti sc",
@@ -41,7 +42,7 @@ func scriptFamilies(r rune) [][]string {
 	case unicode.In(r, unicode.Hiragana, unicode.Katakana) || r == 0x30FC:
 		return [][]string{japaneseFamilies, chineseFamilies, koreanFamilies}
 	case isHanOrCJKSymbol(r):
-		return [][]string{chineseFamilies, japaneseFamilies, koreanFamilies}
+		return [][]string{japaneseFamilies, chineseFamilies, koreanFamilies}
 	}
 	return nil
 }

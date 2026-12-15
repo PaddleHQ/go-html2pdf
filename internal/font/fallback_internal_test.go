@@ -26,7 +26,7 @@ func TestScriptFamilies(t *testing.T) {
 		return ""
 	}
 	for r, want := range map[rune]string{
-		'中': chineseFamilies[0], '。': chineseFamilies[0], 'Ａ': chineseFamilies[0],
+		'中': japaneseFamilies[0], '。': japaneseFamilies[0], 'Ａ': japaneseFamilies[0],
 		'の': japaneseFamilies[0], 'ー': japaneseFamilies[0], '한': koreanFamilies[0], 'a': "", 'Ж': "",
 	} {
 		assert.Equal(t, want, first(r), "first family for %U", r)
@@ -46,7 +46,7 @@ func TestCJKSystemFallback(t *testing.T) {
 	cases := []struct {
 		r     rune
 		lists []string
-	}{{'中', chineseFamilies}, {'あ', japaneseFamilies}, {'한', koreanFamilies}}
+	}{{'中', japaneseFamilies}, {'あ', japaneseFamilies}, {'한', koreanFamilies}}
 	for _, tc := range cases {
 		f := c.Fallback(tc.r, 400, false)
 		if f == nil {
