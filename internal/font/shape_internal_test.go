@@ -27,7 +27,7 @@ func TestNeedsShaping(t *testing.T) {
 		"🇬🇧":            true,  // a flag, a ligature of two letters
 		"👍🏽":            true,  // a skin-tone modifier
 		"🧑\u200d🎄":      true,  // a joiner
-		"☺\ufe0e":       false, // text presentation
+		"☺\ufe0e":       true,  // text presentation, hidden by shaping
 		"ש\u0307לום":    false, // a mark inside a right-to-left word
 		"Bangkok กรุง":  true,
 	} {

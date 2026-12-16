@@ -289,6 +289,8 @@ func (p *Page) EndMarked() {
 	if p.marked == 0 {
 		return
 	}
+	// Close the text first: its color glyphs are painted inside the sequence.
+	p.begin(0, false)
 	p.marked--
 	p.op("EMC")
 }

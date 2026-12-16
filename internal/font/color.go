@@ -2,6 +2,7 @@ package font
 
 import (
 	"math"
+	"slices"
 	"sync"
 
 	gotext "github.com/go-text/typesetting/font"
@@ -220,7 +221,7 @@ func (ct *colorTables) convert(gid uint16) (g *ColorGlyph) {
 			g = nil
 		}
 	}()
-	pt, ok := ct.font.COLR.Search(tables.GlyphID(gid))
+	pt, ok := ct.font.COLR.Search(gid)
 	if !ok {
 		return nil
 	}
@@ -230,7 +231,7 @@ func (ct *colorTables) convert(gid uint16) (g *ColorGlyph) {
 		return nil
 	}
 	g = &ColorGlyph{Paint: paint, UnitsPerEm: float64(ct.font.Upem())}
-	if box, ok := ct.font.COLR.ClipList.Search(tables.GlyphID(gid)); ok {
+	if box, ok := ct.font.COLR.ClipList.Search(gid); ok {
 		g.Clip = clipBox(box)
 	} else if b, ok := c.bounds(); ok {
 		g.Clip = b
@@ -272,12 +273,29 @@ func (c *colorConverter) paint(pt tables.PaintTable, depth int) Paint {
 		c.failed = true
 		return nil
 	}
-	d := depth + 1
+	if p := c.structure(pt, depth+1); p != nil {
+		return p
+	}
+	if p := c.fill(pt); p != nil {
+		return p
+	}
+	for _, of := range []func(tables.PaintTable) ([6]float64, tables.PaintTable, bool){affineOf, scaleOf, rotateSkewOf} {
+		if m, child, ok := of(pt); ok {
+			return PaintTransform{Matrix: m, Paint: c.paint(child, depth+1)}
+		}
+	}
+	c.failed = true
+	return nil
+}
+
+// structure converts the paints that hold others: layers, glyph clips,
+// references to color glyphs and composites. It returns nil for others.
+func (c *colorConverter) structure(pt tables.PaintTable, depth int) Paint {
 	switch p := pt.(type) {
 	case tables.PaintColrLayersResolved: // COLR version 0
 		out := make(PaintLayers, 0, len(p))
 		for _, l := range p {
-			out = append(out, PaintGlyph{Outline: c.outline(uint16(l.GlyphID)), Paint: PaintSolid{c.color(l.PaletteIndex, 1)}})
+			out = append(out, PaintGlyph{Outline: c.outline(l.GlyphID), Paint: PaintSolid{c.color(l.PaletteIndex, 1)}})
 		}
 		return out
 	case tables.PaintColrLayers:
@@ -288,9 +306,27 @@ func (c *colorConverter) paint(pt tables.PaintTable, depth int) Paint {
 		}
 		out := make(PaintLayers, 0, len(layers))
 		for _, l := range layers {
-			out = append(out, c.paint(l, d))
+			out = append(out, c.paint(l, depth))
 		}
 		return out
+	case tables.PaintGlyph:
+		return PaintGlyph{Outline: c.outline(p.GlyphID), Paint: c.paint(p.Paint, depth)}
+	case tables.PaintColrGlyph:
+		return c.colrGlyph(p.GlyphID, depth)
+	case tables.PaintComposite:
+		return PaintComposite{
+			Mode:     CompositeMode(p.CompositeMode),
+			Source:   c.paint(p.SourcePaint, depth),
+			Backdrop: c.paint(p.BackdropPaint, depth),
+		}
+	}
+	return nil
+}
+
+// fill converts the paints that fill: solid colors and gradients. It
+// returns nil for others.
+func (c *colorConverter) fill(pt tables.PaintTable) Paint {
+	switch p := pt.(type) {
 	case tables.PaintSolid:
 		return PaintSolid{c.color(p.PaletteIndex, f214(p.Alpha))}
 	case tables.PaintVarSolid:
@@ -300,79 +336,98 @@ func (c *colorConverter) paint(pt tables.PaintTable, depth int) Paint {
 	case tables.PaintVarLinearGradient:
 		return c.linear(p.X0, p.Y0, p.X1, p.Y1, p.X2, p.Y2, c.varColorLine(p.ColorLine))
 	case tables.PaintRadialGradient:
-		return PaintRadialGradient{float64(p.X0), float64(p.Y0), float64(p.Radius0),
-			float64(p.X1), float64(p.Y1), float64(p.Radius1), c.colorLine(p.ColorLine)}
+		return PaintRadialGradient{
+			float64(p.X0), float64(p.Y0), float64(p.Radius0),
+			float64(p.X1), float64(p.Y1), float64(p.Radius1), c.colorLine(p.ColorLine),
+		}
 	case tables.PaintVarRadialGradient:
-		return PaintRadialGradient{float64(p.X0), float64(p.Y0), float64(p.Radius0),
-			float64(p.X1), float64(p.Y1), float64(p.Radius1), c.varColorLine(p.ColorLine)}
+		return PaintRadialGradient{
+			float64(p.X0), float64(p.Y0), float64(p.Radius0),
+			float64(p.X1), float64(p.Y1), float64(p.Radius1), c.varColorLine(p.ColorLine),
+		}
 	case tables.PaintSweepGradient:
-		return PaintSweepGradient{float64(p.CenterX), float64(p.CenterY),
-			sweepAngle(p.StartAngle), sweepAngle(p.EndAngle), c.colorLine(p.ColorLine)}
+		return PaintSweepGradient{
+			float64(p.CenterX), float64(p.CenterY),
+			sweepAngle(p.StartAngle), sweepAngle(p.EndAngle), c.colorLine(p.ColorLine),
+		}
 	case tables.PaintVarSweepGradient:
-		return PaintSweepGradient{float64(p.CenterX), float64(p.CenterY),
-			sweepAngle(p.StartAngle), sweepAngle(p.EndAngle), c.varColorLine(p.ColorLine)}
-	case tables.PaintGlyph:
-		return PaintGlyph{Outline: c.outline(p.GlyphID), Paint: c.paint(p.Paint, d)}
-	case tables.PaintColrGlyph:
-		return c.colrGlyph(p.GlyphID, d)
+		return PaintSweepGradient{
+			float64(p.CenterX), float64(p.CenterY),
+			sweepAngle(p.StartAngle), sweepAngle(p.EndAngle), c.varColorLine(p.ColorLine),
+		}
+	}
+	return nil
+}
+
+// affineOf, scaleOf and rotateSkewOf return the matrix and paint of a paint
+// that transforms another, by kind of transform.
+func affineOf(pt tables.PaintTable) (m [6]float64, child tables.PaintTable, ok bool) {
+	switch p := pt.(type) {
 	case tables.PaintTransform:
 		t := p.Transform
-		return c.transform([6]float64{float64(t.Xx), float64(t.Yx), float64(t.Xy), float64(t.Yy), float64(t.Dx), float64(t.Dy)}, p.Paint, d)
+		return [6]float64{float64(t.Xx), float64(t.Yx), float64(t.Xy), float64(t.Yy), float64(t.Dx), float64(t.Dy)}, p.Paint, true
 	case tables.PaintVarTransform:
 		t := p.Transform
-		return c.transform([6]float64{float64(t.Xx), float64(t.Yx), float64(t.Xy), float64(t.Yy), float64(t.Dx), float64(t.Dy)}, p.Paint, d)
+		return [6]float64{float64(t.Xx), float64(t.Yx), float64(t.Xy), float64(t.Yy), float64(t.Dx), float64(t.Dy)}, p.Paint, true
 	case tables.PaintTranslate:
-		return c.transform(translate(float64(p.Dx), float64(p.Dy)), p.Paint, d)
+		return translate(float64(p.Dx), float64(p.Dy)), p.Paint, true
 	case tables.PaintVarTranslate:
-		return c.transform(translate(float64(p.Dx), float64(p.Dy)), p.Paint, d)
-	case tables.PaintScale:
-		return c.transform(scale(f214(p.ScaleX), f214(p.ScaleY)), p.Paint, d)
-	case tables.PaintVarScale:
-		return c.transform(scale(f214(p.ScaleX), f214(p.ScaleY)), p.Paint, d)
-	case tables.PaintScaleAroundCenter:
-		return c.transform(around(scale(f214(p.ScaleX), f214(p.ScaleY)), p.CenterX, p.CenterY), p.Paint, d)
-	case tables.PaintVarScaleAroundCenter:
-		return c.transform(around(scale(f214(p.ScaleX), f214(p.ScaleY)), p.CenterX, p.CenterY), p.Paint, d)
-	case tables.PaintScaleUniform:
-		return c.transform(scale(f214(p.Scale), f214(p.Scale)), p.Paint, d)
-	case tables.PaintVarScaleUniform:
-		return c.transform(scale(f214(p.Scale), f214(p.Scale)), p.Paint, d)
-	case tables.PaintScaleUniformAroundCenter:
-		return c.transform(around(scale(f214(p.Scale), f214(p.Scale)), p.CenterX, p.CenterY), p.Paint, d)
-	case tables.PaintVarScaleUniformAroundCenter:
-		return c.transform(around(scale(f214(p.Scale), f214(p.Scale)), p.CenterX, p.CenterY), p.Paint, d)
-	case tables.PaintRotate:
-		return c.transform(rotate(f214(p.Angle)), p.Paint, d)
-	case tables.PaintVarRotate:
-		return c.transform(rotate(f214(p.Angle)), p.Paint, d)
-	case tables.PaintRotateAroundCenter:
-		return c.transform(around(rotate(f214(p.Angle)), p.CenterX, p.CenterY), p.Paint, d)
-	case tables.PaintVarRotateAroundCenter:
-		return c.transform(around(rotate(f214(p.Angle)), p.CenterX, p.CenterY), p.Paint, d)
-	case tables.PaintSkew:
-		return c.transform(skew(f214(p.XSkewAngle), f214(p.YSkewAngle)), p.Paint, d)
-	case tables.PaintVarSkew:
-		return c.transform(skew(f214(p.XSkewAngle), f214(p.YSkewAngle)), p.Paint, d)
-	case tables.PaintSkewAroundCenter:
-		return c.transform(around(skew(f214(p.XSkewAngle), f214(p.YSkewAngle)), p.CenterX, p.CenterY), p.Paint, d)
-	case tables.PaintVarSkewAroundCenter:
-		return c.transform(around(skew(f214(p.XSkewAngle), f214(p.YSkewAngle)), p.CenterX, p.CenterY), p.Paint, d)
-	case tables.PaintComposite:
-		return PaintComposite{Mode: CompositeMode(p.CompositeMode), Source: c.paint(p.SourcePaint, d), Backdrop: c.paint(p.BackdropPaint, d)}
+		return translate(float64(p.Dx), float64(p.Dy)), p.Paint, true
 	}
-	c.failed = true
-	return nil
+	return m, nil, false
+}
+
+func scaleOf(pt tables.PaintTable) (m [6]float64, child tables.PaintTable, ok bool) {
+	switch p := pt.(type) {
+	case tables.PaintScale:
+		return scale(f214(p.ScaleX), f214(p.ScaleY)), p.Paint, true
+	case tables.PaintVarScale:
+		return scale(f214(p.ScaleX), f214(p.ScaleY)), p.Paint, true
+	case tables.PaintScaleAroundCenter:
+		return around(scale(f214(p.ScaleX), f214(p.ScaleY)), p.CenterX, p.CenterY), p.Paint, true
+	case tables.PaintVarScaleAroundCenter:
+		return around(scale(f214(p.ScaleX), f214(p.ScaleY)), p.CenterX, p.CenterY), p.Paint, true
+	case tables.PaintScaleUniform:
+		return scale(f214(p.Scale), f214(p.Scale)), p.Paint, true
+	case tables.PaintVarScaleUniform:
+		return scale(f214(p.Scale), f214(p.Scale)), p.Paint, true
+	case tables.PaintScaleUniformAroundCenter:
+		return around(scale(f214(p.Scale), f214(p.Scale)), p.CenterX, p.CenterY), p.Paint, true
+	case tables.PaintVarScaleUniformAroundCenter:
+		return around(scale(f214(p.Scale), f214(p.Scale)), p.CenterX, p.CenterY), p.Paint, true
+	}
+	return m, nil, false
+}
+
+func rotateSkewOf(pt tables.PaintTable) (m [6]float64, child tables.PaintTable, ok bool) {
+	switch p := pt.(type) {
+	case tables.PaintRotate:
+		return rotate(f214(p.Angle)), p.Paint, true
+	case tables.PaintVarRotate:
+		return rotate(f214(p.Angle)), p.Paint, true
+	case tables.PaintRotateAroundCenter:
+		return around(rotate(f214(p.Angle)), p.CenterX, p.CenterY), p.Paint, true
+	case tables.PaintVarRotateAroundCenter:
+		return around(rotate(f214(p.Angle)), p.CenterX, p.CenterY), p.Paint, true
+	case tables.PaintSkew:
+		return skew(f214(p.XSkewAngle), f214(p.YSkewAngle)), p.Paint, true
+	case tables.PaintVarSkew:
+		return skew(f214(p.XSkewAngle), f214(p.YSkewAngle)), p.Paint, true
+	case tables.PaintSkewAroundCenter:
+		return around(skew(f214(p.XSkewAngle), f214(p.YSkewAngle)), p.CenterX, p.CenterY), p.Paint, true
+	case tables.PaintVarSkewAroundCenter:
+		return around(skew(f214(p.XSkewAngle), f214(p.YSkewAngle)), p.CenterX, p.CenterY), p.Paint, true
+	}
+	return m, nil, false
 }
 
 // colrGlyph expands a reference to another color glyph's paint.
 func (c *colorConverter) colrGlyph(gid uint16, depth int) Paint {
-	for _, g := range c.colrRefs {
-		if g == gid {
-			c.failed = true
-			return nil
-		}
+	if slices.Contains(c.colrRefs, gid) {
+		c.failed = true
+		return nil
 	}
-	pt, ok := c.ct.font.COLR.Search(tables.GlyphID(gid))
+	pt, ok := c.ct.font.COLR.Search(gid)
 	if !ok {
 		c.failed = true
 		return nil
@@ -381,10 +436,6 @@ func (c *colorConverter) colrGlyph(gid uint16, depth int) Paint {
 	p := c.paint(pt, depth)
 	c.colrRefs = c.colrRefs[:len(c.colrRefs)-1]
 	return p
-}
-
-func (c *colorConverter) transform(m [6]float64, pt tables.PaintTable, depth int) Paint {
-	return PaintTransform{Matrix: m, Paint: c.paint(pt, depth)}
 }
 
 // linear converts COLR's three-point linear gradient to two points: the

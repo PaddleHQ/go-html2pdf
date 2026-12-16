@@ -258,8 +258,9 @@ and these limits apply:
   `@font-face` with `format("truetype")`/`format("opentype")`, `AddFont`),
   are subset and embedded with full Unicode support. WOFF and WOFF2 web fonts
   (`format("woff")`/`format("woff2")`) are decoded first; WOFF2 font
-  collections are not supported. Variable CFF2 fonts and color emoji fonts
-  are not usable. A family may be declared by several `@font-face` rules,
+  collections are not supported. Variable CFF2 fonts and bitmap color fonts
+  (`sbix`, `CBDT`) are not usable; `COLR` color fonts, version 0 or 1, are
+  drawn as vector graphics. A family may be declared by several `@font-face` rules,
   as Google Fonts does (one rule per weight, style and Unicode subset):
   `font-weight` (a number, `normal`/`bold`, or a range such as `100 900`),
   `font-style` and `unicode-range` (`U+0041`, `U+0100-024F`, `U+4??`,
@@ -281,6 +282,16 @@ and these limits apply:
   the Japanese and Korean families first; for Thai, Lao, the Indic scripts,
   Sinhala, Myanmar, Khmer and Ethiopic, the script's Noto Sans font, then
   its Noto Serif font (Thai and Lao also try their common system fonts).
+  A character drawn as an emoji (one whose default presentation is emoji,
+  or any emoji followed by U+FE0F or a keycap) skips generic families such
+  as `sans-serif`, whose fonts draw emoji as text, and falls back to a
+  `COLR` color font first, then to a monochrome emoji font such as Noto
+  Emoji; a family the list names still draws it if it covers the whole
+  sequence. Flags, skin tones, keycaps and sequences joined by U+200D stay
+  in one font and are shaped, so the font draws each as one glyph. For
+  color emoji install `Noto-COLRv1.ttf` from
+  [googlefonts/noto-emoji](https://github.com/googlefonts/noto-emoji);
+  Alpine's `font-noto-emoji` is the `CBDT` bitmap build, which is not used.
   If no installed font has the character, a warning naming the script is
   logged once. The line height comes from the first face whose range
   includes the space. wkhtmltopdf 0.12.6 ignores `unicode-range` (the last

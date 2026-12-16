@@ -577,17 +577,7 @@ func (s *Selection) EmojiFaceFor(r, next rune) *Face {
 	if f, ok := s.emoji[key]; ok {
 		return f
 	}
-	var f *Face
-	for _, name := range s.families {
-		if _, generic := genericFamilies[name]; generic {
-			continue
-		}
-		if g, _ := s.c.find([]string{name}, s.weight, s.italic, r, false); g != nil &&
-			(next == 0 || g.Has(next) || g.colorLayers && EmojiJoiner(next)) {
-			f = g
-			break
-		}
-	}
+	f := s.namedEmojiFace(r, next)
 	if f == nil {
 		f = s.c.EmojiFallback(r, s.weight, s.italic)
 	}
@@ -599,6 +589,21 @@ func (s *Selection) EmojiFaceFor(r, next rune) *Face {
 	}
 	s.emoji[key] = f
 	return f
+}
+
+// namedEmojiFace returns the face of the first family the list names, not a
+// generic one, that draws r and covers next (see EmojiFaceFor), or nil.
+func (s *Selection) namedEmojiFace(r, next rune) *Face {
+	for _, name := range s.families {
+		if _, generic := genericFamilies[name]; generic {
+			continue
+		}
+		f, _ := s.c.find([]string{name}, s.weight, s.italic, r, false)
+		if f != nil && (next == 0 || f.Has(next) || f.colorLayers && EmojiJoiner(next)) {
+			return f
+		}
+	}
+	return nil
 }
 
 // primary returns the first available font for a family list: the first

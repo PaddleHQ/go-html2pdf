@@ -38,15 +38,18 @@ func EmojiContinues(prev, r rune) bool {
 	return isRegionalIndicator(prev) && isRegionalIndicator(r)
 }
 
-// EmojiJoiner reports whether r is U+FE0F or a zero-width joiner: invisible
-// characters that join an emoji sequence, which stay in its face even when
-// the font has no glyph for them, as shaping hides them (see needsShaping).
-func EmojiJoiner(r rune) bool { return r == emojiPresentation || r == zeroWidthJoiner }
+// EmojiJoiner reports whether r is a presentation selector or a zero-width
+// joiner: invisible characters of an emoji sequence, which stay in its face
+// even when the font has no glyph for them, as shaping hides them (see
+// needsShaping).
+func EmojiJoiner(r rune) bool {
+	return r == emojiPresentation || r == textPresentation || r == zeroWidthJoiner
+}
 
 // isEmojiSequenceChar reports whether r only appears inside an emoji
 // sequence, so that a word holding it is shaped for the font's ligatures.
 func isEmojiSequenceChar(r rune) bool {
-	return r == zeroWidthJoiner || r == combiningKeycap || r == emojiPresentation ||
+	return EmojiJoiner(r) || r == combiningKeycap ||
 		isEmojiModifier(r) || isTagChar(r) || isRegionalIndicator(r)
 }
 

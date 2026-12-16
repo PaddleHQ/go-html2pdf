@@ -273,6 +273,11 @@ func (c *colorPainter) color(col font.Color) (r, g, b, a float64) {
 	return col.R, col.G, col.B, col.A
 }
 
+func (c *colorPainter) alpha(col font.Color) float64 {
+	_, _, _, a := c.color(col) //nolint:dogsled // only the alpha is wanted
+	return a
+}
+
 // setFill makes pt the fill paint. box bounds what is about to be filled, in
 // the current space, for a gradient whose alpha varies, which is painted
 // through a soft mask. The caller saves and restores the state.
@@ -307,7 +312,7 @@ func (c *colorPainter) setGradient(line font.ColorLine, box [4]float64, shading 
 	stops := make([]GradientStop, 0, len(line.Stops))
 	alphas := make([]GradientStop, 0, len(line.Stops))
 	uniform := true
-	_, _, _, a0 := c.color(line.Stops[0].Color)
+	a0 := c.alpha(line.Stops[0].Color)
 	for _, s := range line.Stops {
 		r, g, b, a := c.color(s.Color)
 		stops = append(stops, GradientStop{Offset: s.Offset, R: r, G: g, B: b})
@@ -430,19 +435,8 @@ func colorAt(l font.ColorLine, t float64) font.Color {
 	if n == 0 {
 		return font.Color{}
 	}
-	first, last := l.Stops[0].Offset, l.Stops[n-1].Offset
-	if period := last - first; period > 0 && (t < first || t > last) {
-		switch l.Extend {
-		case font.ExtendRepeat:
-			t = first + math.Mod(math.Mod(t-first, period)+period, period)
-		case font.ExtendReflect:
-			u := math.Mod(math.Mod(t-first, 2*period)+2*period, 2*period)
-			if u > period {
-				u = 2*period - u
-			}
-			t = first + u
-		}
-	}
+	first := l.Stops[0].Offset
+	t = extendOffset(l, t)
 	if t <= first {
 		return l.Stops[0].Color
 	}
@@ -455,11 +449,35 @@ func colorAt(l font.ColorLine, t float64) font.Color {
 			f := (t - a.Offset) / (b.Offset - a.Offset)
 			mix := func(x, y float64) float64 { return x + (y-x)*f }
 			ca, cb := a.Color, b.Color
-			return font.Color{R: mix(ca.R, cb.R), G: mix(ca.G, cb.G), B: mix(ca.B, cb.B), A: mix(ca.A, cb.A),
-				Foreground: ca.Foreground && cb.Foreground}
+			return font.Color{
+				R: mix(ca.R, cb.R), G: mix(ca.G, cb.G), B: mix(ca.B, cb.B), A: mix(ca.A, cb.A),
+				Foreground: ca.Foreground && cb.Foreground,
+			}
 		}
 	}
 	return l.Stops[n-1].Color
+}
+
+// extendOffset maps an offset beyond a sorted line's stops back onto them
+// for the repeat and reflect extend modes; pad leaves it as it is.
+func extendOffset(l font.ColorLine, t float64) float64 {
+	first, last := l.Stops[0].Offset, l.Stops[len(l.Stops)-1].Offset
+	period := last - first
+	if period <= 0 || t >= first && t <= last {
+		return t
+	}
+	switch l.Extend {
+	case font.ExtendPad:
+	case font.ExtendRepeat:
+		t = first + math.Mod(math.Mod(t-first, period)+period, period)
+	case font.ExtendReflect:
+		u := math.Mod(math.Mod(t-first, 2*period)+2*period, 2*period)
+		if u > period {
+			u = 2*period - u
+		}
+		t = first + u
+	}
+	return t
 }
 
 // sweepStep is the angle of the wedges a sweep gradient is drawn with, in
@@ -530,49 +548,64 @@ var blendModes = map[font.CompositeMode]string{
 func (c *colorPainter) composite(p font.PaintComposite) {
 	pg := c.p
 	pg.BeginGroup()
-	src, dst := p.Source, p.Backdrop
-	switch p.Mode {
-	case font.CompositeClear:
-	case font.CompositeSrc:
-		c.paint(src)
-	case font.CompositeDest:
-		c.paint(dst)
-	case font.CompositeDestOver:
-		c.paint(src)
-		c.paint(dst)
-	case font.CompositeSrcIn:
-		c.masked(src, dst, false)
-	case font.CompositeDestIn:
-		c.masked(dst, src, false)
-	case font.CompositeSrcOut:
-		c.masked(src, dst, true)
-	case font.CompositeDestOut:
-		c.masked(dst, src, true)
-	case font.CompositeSrcAtop:
-		c.paint(dst)
-		c.masked(src, dst, false)
-	case font.CompositeDestAtop:
-		c.masked(src, dst, true)
-		c.masked(dst, src, false)
-	case font.CompositeXor:
-		c.masked(src, dst, true)
-		c.masked(dst, src, true)
-	default:
-		c.paint(dst)
+	if !c.porterDuff(p.Mode, p.Source, p.Backdrop) {
+		c.paint(p.Backdrop)
 		if mode, ok := blendModes[p.Mode]; ok {
 			// The source is a group of its own, so it blends with the
 			// backdrop as a whole, not layer by layer.
 			pg.Save()
 			pg.SetBlendMode(mode)
 			pg.BeginGroup()
-			c.paint(src)
+			c.paint(p.Source)
 			pg.EndGroup(1)
 			pg.Restore()
 		} else {
-			c.paint(src)
+			c.paint(p.Source)
 		}
 	}
 	pg.EndGroup(1)
+}
+
+// pdStep paints one of a composite's paints, the source (0) or backdrop
+// (1), through the alpha of the other or, with inverse, its complement.
+type pdStep struct {
+	paint   int
+	masked  bool
+	inverse bool
+}
+
+// porterDuffSteps draws the Porter-Duff modes other than source over and
+// plus from soft masks of the paints' alpha.
+var porterDuffSteps = map[font.CompositeMode][]pdStep{
+	font.CompositeClear:    {},
+	font.CompositeSrc:      {{paint: 0}},
+	font.CompositeDest:     {{paint: 1}},
+	font.CompositeDestOver: {{paint: 0}, {paint: 1}},
+	font.CompositeSrcIn:    {{paint: 0, masked: true}},
+	font.CompositeDestIn:   {{paint: 1, masked: true}},
+	font.CompositeSrcOut:   {{paint: 0, masked: true, inverse: true}},
+	font.CompositeDestOut:  {{paint: 1, masked: true, inverse: true}},
+	font.CompositeSrcAtop:  {{paint: 1}, {paint: 0, masked: true}},
+	font.CompositeDestAtop: {{paint: 0, masked: true, inverse: true}, {paint: 1, masked: true}},
+	font.CompositeXor:      {{paint: 0, masked: true, inverse: true}, {paint: 1, masked: true, inverse: true}},
+}
+
+// porterDuff draws src and dst combined by mode and reports whether it is
+// one of porterDuffSteps.
+func (c *colorPainter) porterDuff(mode font.CompositeMode, src, dst font.Paint) bool {
+	steps, ok := porterDuffSteps[mode]
+	if !ok {
+		return false
+	}
+	paints := [2]font.Paint{src, dst}
+	for _, st := range steps {
+		if st.masked {
+			c.masked(paints[st.paint], paints[1-st.paint], st.inverse)
+		} else {
+			c.paint(paints[st.paint])
+		}
+	}
+	return true
 }
 
 // masked paints pt where mask is painted, or with inverse where it is not,
