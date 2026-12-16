@@ -304,3 +304,65 @@ func TestColorConverterCountsVersion0Layers(t *testing.T) {
 	assert.Nil(t, c.paint(layers, 0))
 	assert.True(t, c.failed, "each layer counts against the paint budget")
 }
+
+func TestColorGlyphBoundsWithoutClipList(t *testing.T) {
+	c := NewEmptyCollection()
+	require.NoError(t, c.AddFile(notoColorPath))
+	f := c.Match([]string{"Noto Color Emoji"}, 400, false)
+	ct := f.src.colorTables()
+	require.NotNil(t, ct)
+	ct.font.COLR.ClipList = tables.ClipList{}
+
+	checked := 0
+	for gid := range f.NumGlyphs() {
+		g := f.ColorGlyph(uint16(gid))
+		if g == nil {
+			continue
+		}
+		checked++
+		ext, ok := drawnExtent(g.Paint, [6]float64{1, 0, 0, 1, 0, 0})
+		require.True(t, ok, "glyph %d", gid)
+		const eps = 1e-6
+		assert.True(t, g.Clip[0] <= ext[0]+eps && g.Clip[1] <= ext[1]+eps &&
+			g.Clip[2] >= ext[2]-eps && g.Clip[3] >= ext[3]-eps,
+			"glyph %d: box %v, drawn %v", gid, g.Clip, ext)
+	}
+	assert.Equal(t, 165, checked)
+}
+
+// drawnExtent returns the extent of the outlines a paint draws, through the
+// transforms above them.
+func drawnExtent(p Paint, m [6]float64) (b [4]float64, ok bool) {
+	b = [4]float64{math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)}
+	var walk func(Paint, [6]float64)
+	walk = func(p Paint, m [6]float64) {
+		switch p := p.(type) {
+		case PaintLayers:
+			for _, l := range p {
+				walk(l, m)
+			}
+		case PaintGlyph:
+			for _, s := range p.Outline {
+				for _, pt := range s.Pts {
+					if s.Op != CubeTo && pt != s.Pts[0] {
+						continue
+					}
+					x, y := m[0]*pt[0]+m[2]*pt[1]+m[4], m[1]*pt[0]+m[3]*pt[1]+m[5]
+					b[0], b[1], b[2], b[3] = min(b[0], x), min(b[1], y), max(b[2], x), max(b[3], y)
+				}
+			}
+		case PaintTransform:
+			n := p.Matrix
+			walk(p.Paint, [6]float64{
+				n[0]*m[0] + n[1]*m[2], n[0]*m[1] + n[1]*m[3],
+				n[2]*m[0] + n[3]*m[2], n[2]*m[1] + n[3]*m[3],
+				n[4]*m[0] + n[5]*m[2] + m[4], n[4]*m[1] + n[5]*m[3] + m[5],
+			})
+		case PaintComposite:
+			walk(p.Source, m)
+			walk(p.Backdrop, m)
+		}
+	}
+	walk(p, m)
+	return b, b[0] <= b[2]
+}

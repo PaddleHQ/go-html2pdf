@@ -233,7 +233,7 @@ func (ct *colorTables) convert(gid uint16) (g *ColorGlyph) {
 	g = &ColorGlyph{Paint: paint, UnitsPerEm: float64(ct.font.Upem())}
 	if box, ok := ct.font.COLR.ClipList.Search(gid); ok {
 		g.Clip = clipBox(box)
-	} else if b, ok := c.bounds(); ok {
+	} else if b, ok := paintBounds(paint); ok {
 		g.Clip = b
 	} else {
 		return nil
@@ -553,21 +553,45 @@ func (c *colorConverter) outline(gid uint16) []Segment {
 	return out
 }
 
-// bounds returns the bounds of the outlines converted, for a glyph the
-// ClipList does not bound.
-func (c *colorConverter) bounds() (b [4]float64, ok bool) {
+// paintBounds returns the bounds of the outlines a paint draws, through the
+// transforms above them, for a glyph the ClipList does not bound.
+func paintBounds(p Paint) (b [4]float64, ok bool) {
 	b = [4]float64{math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)}
-	for _, o := range c.outlines {
-		for _, s := range o {
+	addPaintBounds(&b, p, [6]float64{1, 0, 0, 1, 0, 0})
+	return b, b[0] <= b[2] && b[1] <= b[3]
+}
+
+func addPaintBounds(b *[4]float64, p Paint, m [6]float64) {
+	switch p := p.(type) {
+	case PaintLayers:
+		for _, l := range p {
+			addPaintBounds(b, l, m)
+		}
+	case PaintGlyph:
+		for _, s := range p.Outline {
 			n := 1
 			if s.Op == CubeTo {
 				n = 3
 			}
-			for _, p := range s.Pts[:n] {
-				b[0], b[1] = min(b[0], p[0]), min(b[1], p[1])
-				b[2], b[3] = max(b[2], p[0]), max(b[3], p[1])
+			for _, pt := range s.Pts[:n] {
+				x, y := m[0]*pt[0]+m[2]*pt[1]+m[4], m[1]*pt[0]+m[3]*pt[1]+m[5]
+				b[0], b[1] = min(b[0], x), min(b[1], y)
+				b[2], b[3] = max(b[2], x), max(b[3], y)
 			}
 		}
+	case PaintTransform:
+		addPaintBounds(b, p.Paint, mul(p.Matrix, m))
+	case PaintComposite:
+		addPaintBounds(b, p.Source, m)
+		addPaintBounds(b, p.Backdrop, m)
 	}
-	return b, b[0] <= b[2] && b[1] <= b[3]
+}
+
+// mul returns the matrix applying n, then m.
+func mul(n, m [6]float64) [6]float64 {
+	return [6]float64{
+		n[0]*m[0] + n[1]*m[2], n[0]*m[1] + n[1]*m[3],
+		n[2]*m[0] + n[3]*m[2], n[2]*m[1] + n[3]*m[3],
+		n[4]*m[0] + n[5]*m[2] + m[4], n[4]*m[1] + n[5]*m[3] + m[5],
+	}
 }
