@@ -185,7 +185,7 @@ func (e *ruleFace) adopt(f *Face) *Face {
 	return &Face{
 		psName: f.psName, family: e.rule.Family, subfamily: f.subfamily,
 		bold: w >= 600, italic: e.rule.Italic, weight: w, width: 5,
-		colorBitmaps: f.colorBitmaps, std: f.std, src: f.src,
+		colorBitmaps: f.colorBitmaps, colorLayers: f.colorLayers, std: f.std, src: f.src,
 	}
 }
 

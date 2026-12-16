@@ -227,16 +227,28 @@ func (f *Face) shaper() *faceShaper {
 	}
 	s := f.src
 	s.shapeOnce.Do(func() {
-		if f.NumGlyphs() > maxShapedGlyphs {
+		// A color font's glyphs are mostly emoji sequences, which need shaping.
+		if f.NumGlyphs() > maxShapedGlyphs && !f.colorLayers {
 			return
 		}
-		face := s.goTextFace()
-		if face == nil || face.Upem() == 0 {
+		ft := s.goTextFont()
+		if ft == nil || ft.Upem() == 0 {
 			return
 		}
-		s.shape = newFaceShaper(face.Font)
+		s.shape = newFaceShaper(ft)
 	})
 	return s.shape
+}
+
+// goTextFont returns the font parsed by go-text, parsing it on first use, or
+// nil if go-text cannot read it. Shaping and color glyphs share it.
+func (s *source) goTextFont() *gotext.Font {
+	s.goTextOnce.Do(func() {
+		if face := s.goTextFace(); face != nil {
+			s.goText = face.Font
+		}
+	})
+	return s.goText
 }
 
 // goTextFace parses the font for go-text, picking the face at the source's

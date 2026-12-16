@@ -51,6 +51,7 @@ type gstate struct {
 	charSpace, wordSpace   float64
 	font                   *fontRes // nil until the first Tf
 	fontSize               float64
+	textMode               TextRenderMode
 	fillAlpha, strokeAlpha float64
 	// A shading pattern, rather than fill/stroke, is the current paint.
 	fillPattern, strokePattern bool
@@ -61,6 +62,7 @@ var initialGState = gstate{ctm: Identity, lineWidth: 1, fillAlpha: 1, strokeAlph
 type extGState struct {
 	resource
 	fill, stroke float64
+	blend        string // the blend mode, instead of the alphas
 }
 
 // Page is a single page. Drawing methods append to its content stream.
@@ -84,6 +86,13 @@ type Page struct {
 	// position set by the last Tm or Td), already rounded as written.
 	inText bool
 	tx, ty float64
+	// colorGlyphs are the color glyphs shown in the open text object, which
+	// are painted as forms when it closes, as a text object cannot hold them.
+	colorGlyphs []colorGlyphUse
+
+	// formBBox is set on the scratch page a color glyph form is drawn on:
+	// it has no y flip, and its groups and masks are bounded by this box.
+	formBBox *[4]float64
 
 	// tagged PDF (see structure.go): the element owning each MCID, the
 	// marked-content sequences open, the ParentTree key and the element
@@ -107,6 +116,7 @@ func (p *Page) begin(n int, textOK bool) []byte {
 	if p.inText && !textOK {
 		p.inText = false
 		p.buf.WriteString("ET\n")
+		p.paintColorGlyphs()
 	}
 	p.buf.Grow(n + 1)
 	return p.buf.AvailableBuffer()
@@ -328,6 +338,7 @@ func (p *Page) SetTextRenderMode(mode TextRenderMode) {
 	if mode > TextInvisible {
 		mode = TextFill
 	}
+	p.gs.textMode = mode
 	p.end(append(p.begin(4, true), byte('0'+mode), ' ', 'T', 'r'))
 }
 

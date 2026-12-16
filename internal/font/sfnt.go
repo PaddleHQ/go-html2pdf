@@ -232,6 +232,8 @@ const (
 	tagCFF2 = "CFF2"
 	tagCBDT = "CBDT"
 	tagCmap = "cmap"
+	tagCOLR = "COLR"
+	tagCPAL = "CPAL"
 	tagCvt  = "cvt "
 	tagFpgm = "fpgm"
 	tagGDEF = "GDEF"
@@ -528,6 +530,7 @@ func scanFace(r io.ReaderAt, off uint32) (*Face, error) {
 	}
 	f := &Face{src: &source{offset: off}, weight: 400, width: 5}
 	f.colorBitmaps = dir.has(tagSbix) || dir.has(tagCBDT)
+	f.colorLayers = dir.has(tagCOLR) && dir.has(tagCPAL)
 	f.setNames(parseNames(dir.read(r, tagName)))
 
 	head, err := parseHead(dir.readRange(r, tagHead, 0, 54))
