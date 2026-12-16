@@ -50,11 +50,27 @@ func (d *Document) colorGlyphForm(f *font.Face, gid uint16, fg rgb) *transparenc
 	return g
 }
 
-// drawColorGlyph draws cg on a scratch page and records it as a form.
+// Budgets for drawing color glyphs, in paints visited and path segments
+// written: composites repaint their paints as masks and layers share
+// outlines, so a small graph in an untrusted font can draw exponentially more.
+const (
+	maxColorGlyphWork = 1 << 18 // one glyph; the largest of Noto Color Emoji takes 97,000
+	maxColorWork      = 1 << 23 // every color glyph of a document
+)
+
+// drawColorGlyph draws cg on a scratch page and records it as a form, or
+// returns nil if it draws nothing or exceeds its budget.
 func (d *Document) drawColorGlyph(cg *font.ColorGlyph, fg rgb) *transparencyGroup {
 	clip := cg.Clip
 	sp := &Page{doc: d, gs: initialGState, formBBox: &clip}
-	(&colorPainter{p: sp, fg: fg}).paint(cg.Paint)
+	groups := len(d.groups)
+	c := &colorPainter{p: sp, fg: fg, budget: min(maxColorGlyphWork, maxColorWork-d.colorWork)}
+	c.paint(cg.Paint)
+	d.colorWork += min(c.work, c.budget)
+	if c.over {
+		d.groups = d.groups[:groups] // the groups and masks drawn so far
+		return nil
+	}
 	sp.begin(0, false)
 	if sp.buf.Len() == 0 {
 		return nil
@@ -144,9 +160,23 @@ type colorPainter struct {
 	p     *Page
 	fg    rgb
 	black bool // paint black, keeping alpha: the inverse masks of composites
+
+	work, budget int // see maxColorGlyphWork
+	over         bool
+}
+
+// charge counts n units of work and reports whether the budget still holds.
+func (c *colorPainter) charge(n int) bool {
+	if c.work += n; c.work > c.budget {
+		c.over = true
+	}
+	return !c.over
 }
 
 func (c *colorPainter) paint(pt font.Paint) {
+	if !c.charge(1) {
+		return
+	}
 	pg := c.p
 	switch pt := pt.(type) {
 	case font.PaintLayers:
@@ -154,18 +184,7 @@ func (c *colorPainter) paint(pt font.Paint) {
 			c.paint(l)
 		}
 	case font.PaintGlyph:
-		pg.Save()
-		if c.fillable(pt.Paint) {
-			// Filling the outline needs no clip; a soft mask is bounded by it.
-			c.setFill(pt.Paint, outlineBox(pt.Outline))
-			c.path(pt.Outline)
-			pg.Fill()
-		} else {
-			c.path(pt.Outline)
-			pg.Clip()
-			c.paint(pt.Paint)
-		}
-		pg.Restore()
+		c.glyph(pt)
 	case font.PaintSolid, font.PaintLinearGradient, font.PaintRadialGradient:
 		box := c.area()
 		pg.Save()
@@ -188,6 +207,23 @@ func (c *colorPainter) paint(pt font.Paint) {
 	}
 }
 
+// glyph paints pt.Paint within pt.Outline.
+func (c *colorPainter) glyph(pt font.PaintGlyph) {
+	pg := c.p
+	pg.Save()
+	if c.fillable(pt.Paint) {
+		// Filling the outline needs no clip; a soft mask is bounded by it.
+		c.setFill(pt.Paint, outlineBox(pt.Outline))
+		c.path(pt.Outline)
+		pg.Fill()
+	} else {
+		c.path(pt.Outline)
+		pg.Clip()
+		c.paint(pt.Paint)
+	}
+	pg.Restore()
+}
+
 // fillable reports whether pt paints with a fill the page can set, so that a
 // glyph is filled with it rather than clipped to.
 func (c *colorPainter) fillable(pt font.Paint) bool {
@@ -200,6 +236,9 @@ func (c *colorPainter) fillable(pt font.Paint) bool {
 
 // path writes an outline as the current path.
 func (c *colorPainter) path(o []font.Segment) {
+	if !c.charge(len(o)) {
+		return
+	}
 	pg := c.p
 	open := false
 	for _, s := range o {
@@ -498,6 +537,9 @@ func (c *colorPainter) sweep(g font.PaintSweepGradient) {
 		radius = max(radius, math.Hypot(pt[0]-g.CX, pt[1]-g.CY))
 	}
 	radius *= 1.5
+	if !c.charge(int(360 / sweepStep)) {
+		return
+	}
 	span := g.End - g.Start
 	pg.Save()
 	for a := 0.0; a < 360; a += sweepStep {
@@ -563,8 +605,22 @@ func (c *colorPainter) composite(p font.PaintComposite) {
 			c.paint(p.Source)
 		}
 	}
+	c.chargeRecording()
 	pg.EndGroup(1)
 }
+
+// chargeRecording counts the content a group or mask about to end has
+// recorded, which ending it copies: nested composites copy it again at
+// every level.
+func (c *colorPainter) chargeRecording() {
+	if n := len(c.p.groups); n > 0 {
+		c.charge((c.p.buf.Len() - c.p.groups[n-1].start) / recordedBytesPerWork)
+	}
+}
+
+// recordedBytesPerWork is the content copied for one unit of work: about a
+// path segment's worth.
+const recordedBytesPerWork = 32
 
 // pdStep paints one of a composite's paints, the source (0) or backdrop
 // (1), through the alpha of the other or, with inverse, its complement.
@@ -626,6 +682,7 @@ func (c *colorPainter) masked(pt, mask font.Paint, inverse bool) {
 	} else {
 		c.paint(mask)
 	}
+	c.chargeRecording()
 	pg.EndMask(inverse)
 	c.paint(pt)
 	pg.Restore()

@@ -293,6 +293,10 @@ func (c *colorConverter) paint(pt tables.PaintTable, depth int) Paint {
 func (c *colorConverter) structure(pt tables.PaintTable, depth int) Paint {
 	switch p := pt.(type) {
 	case tables.PaintColrLayersResolved: // COLR version 0
+		if c.paints += len(p); c.paints > maxColorPaints {
+			c.failed = true
+			return nil
+		}
 		out := make(PaintLayers, 0, len(p))
 		for _, l := range p {
 			out = append(out, PaintGlyph{Outline: c.outline(l.GlyphID), Paint: PaintSolid{c.color(l.PaletteIndex, 1)}})

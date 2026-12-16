@@ -297,3 +297,10 @@ func TestColorGlyphOutlinesAreCubic(t *testing.T) {
 	})
 	assert.NotZero(t, segments)
 }
+
+func TestColorConverterCountsVersion0Layers(t *testing.T) {
+	c := testConverter()
+	layers := make(tables.PaintColrLayersResolved, maxColorPaints+1)
+	assert.Nil(t, c.paint(layers, 0))
+	assert.True(t, c.failed, "each layer counts against the paint budget")
+}

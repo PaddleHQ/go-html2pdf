@@ -520,3 +520,47 @@ func TestColorGlyphFormBoxIsClip(t *testing.T) {
 	cg := f.ColorGlyph(f.GlyphID(crownCP))
 	assert.Equal(t, nums(cg.Clip[0], cg.Clip[1], cg.Clip[2], cg.Clip[3]), g.bbox)
 }
+
+func TestColorPainterBudgetStopsNestedComposites(t *testing.T) {
+	// Each Xor paints both of its paints twice, so the drawing doubles per level.
+	p := solidGlyph(1, 0, 0)
+	for range 40 {
+		p = font.PaintComposite{Mode: font.CompositeXor, Source: p, Backdrop: p}
+	}
+	d := newTestDoc()
+	assert.Nil(t, d.drawColorGlyph(synth(p), rgb{}))
+	assert.Empty(t, d.groups, "the groups of an abandoned glyph are not written")
+}
+
+func TestColorPainterBudgetStopsSharedOutlines(t *testing.T) {
+	outline := make([]font.Segment, 10000)
+	for i := range outline {
+		outline[i] = font.Segment{Op: font.LineTo, Pts: [3][2]float64{{float64(i % 1000), 500}}}
+	}
+	outline[0].Op = font.MoveTo
+	layers := make(font.PaintLayers, 4096)
+	for i := range layers {
+		layers[i] = font.PaintGlyph{Outline: outline, Paint: font.PaintSolid{Color: font.Color{A: 1}}}
+	}
+	d := newTestDoc()
+	assert.Nil(t, d.drawColorGlyph(synth(layers), rgb{}))
+}
+
+func TestColorPainterDocumentBudget(t *testing.T) {
+	outline := make([]font.Segment, maxColorGlyphWork/4)
+	outline[0].Op = font.MoveTo
+	glyph := synth(font.PaintLayers{
+		font.PaintGlyph{Outline: outline, Paint: font.PaintSolid{Color: font.Color{A: 1}}},
+		font.PaintGlyph{Outline: outline, Paint: font.PaintSolid{Color: font.Color{A: 1}}},
+	})
+	d := newTestDoc()
+	drawn := 0
+	for range maxColorWork/(maxColorGlyphWork/2) + 2 {
+		if d.drawColorGlyph(glyph, rgb{}) != nil {
+			drawn++
+		}
+	}
+	assert.Positive(t, drawn)
+	assert.LessOrEqual(t, d.colorWork, maxColorWork)
+	assert.Nil(t, d.drawColorGlyph(glyph, rgb{}), "the document's budget is spent")
+}

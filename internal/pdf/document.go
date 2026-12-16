@@ -59,6 +59,7 @@ type Document struct {
 	// colorGlyphs are the color glyph forms by glyph; nil for a glyph
 	// without a color drawing.
 	colorGlyphs map[colorGlyphKey]*transparencyGroup
+	colorWork   int // spent drawing them, see maxColorWork
 
 	outlines []*OutlineItem
 	fields   []*field
