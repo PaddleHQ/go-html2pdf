@@ -80,7 +80,7 @@ func (p *Page) DrawTextWith(f *font.Face, size, x, baseline float64, s string, o
 		p.end(append(appendWinAnsiText(b, s), " Tj"...))
 		return
 	}
-	p.end(p.appendGlyphText(b, f, fr, size, s, o))
+	p.end(p.appendGlyphText(b, f, fr, size, x, baseline, s, o))
 }
 
 // appendTextState appends the operators setting font, size and spacing.
@@ -142,9 +142,10 @@ const maxGlyphDrift = 0.1
 // point, so adjustments other than word spacing are carried until they reach
 // maxGlyphDrift. Nothing is written after the last glyph: the next run is
 // placed with Td, which ignores where this one ended.
-func (p *Page) appendGlyphText(b []byte, f *font.Face, fr *fontRes, size float64, s string, o TextOptions) []byte {
+func (p *Page) appendGlyphText(b []byte, f *font.Face, fr *fontRes, size, x, baseline float64, s string, o TextOptions) []byte {
 	w := glyphWriter{p: p, f: f, fr: fr, size: size, o: o, wordAdj: -o.WordSpacing * 1000 / size, b: b, start: len(b)}
 	w.charAdv = o.CharSpacing * 1000 / size
+	w.color, w.x, w.base, w.mode = f.HasColorGlyphs(), round3(x), round3(baseline), p.gs.textMode
 	w.b = append(w.b, '[')
 	space := false // the shaped word before drew the space the next plain piece starts with
 	off := 0       // where seg starts in s
@@ -195,6 +196,14 @@ type glyphWriter struct {
 	prev              uint16  // the glyph layout measured before, for kerning
 	hasPrev           bool
 	placed            []placedGlyph // glyphs of the cluster being written
+
+	// For a face with color glyphs: where the text starts, the pen's offset
+	// from there as written (1/1000 em) and the render mode written, as
+	// color glyphs are shown invisibly and painted over (see showColorGlyph).
+	color   bool
+	x, base float64
+	pen     float64
+	mode    TextRenderMode
 }
 
 // spaceAfterWord is the cluster of the space a shaped word draws after it,
@@ -273,8 +282,12 @@ func (w *glyphWriter) show(g placedGlyph) {
 		var adj bool
 		if w.b, adj = appendTJAdjust(w.b, w.word+w.carry, w.open); adj {
 			w.open, w.sep, w.array = false, true, true
+			w.pen -= w.word + w.carry
 		}
 		w.carry, w.word = 0, 0
+	}
+	if w.color {
+		w.colorGlyph(g.gid)
 	}
 	if !w.open {
 		w.b = appendHexOpen(w.b, w.sep)
@@ -283,6 +296,20 @@ func (w *glyphWriter) show(g placedGlyph) {
 	w.b = appendHex4(w.b, g.gid)
 	w.carry += g.dx + g.adj // dx undoes the offset before the next glyph
 	w.word = g.word
+}
+
+// colorGlyph has the page paint gid in color where the pen is, if it is a
+// color glyph, and switches to invisible text for it or back from it.
+func (w *glyphWriter) colorGlyph(gid uint16) {
+	mode := w.p.gs.textMode
+	if w.p.showColorGlyph(w.f, gid, w.size, w.x+w.pen*w.size/1000, w.base-w.rise) {
+		mode = TextInvisible
+	}
+	if mode != w.mode {
+		w.restart(fmt.Sprintf("%d Tr", mode))
+		w.mode = mode
+	}
+	w.pen += w.f.GlyphAdvance(gid) + w.charAdv
 }
 
 // adjust returns the TJ adjustment after it, which brings the pen to where
@@ -323,6 +350,9 @@ func (w *glyphWriter) finish() []byte {
 	w.close()
 	if w.rise != 0 {
 		w.b = append(w.b, " 0 Ts"...)
+	}
+	if w.mode != w.p.gs.textMode {
+		w.b = fmt.Appendf(w.b, " %d Tr", w.p.gs.textMode)
 	}
 	return w.b
 }

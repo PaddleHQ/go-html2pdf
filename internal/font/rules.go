@@ -185,7 +185,7 @@ func (e *ruleFace) adopt(f *Face) *Face {
 	return &Face{
 		psName: f.psName, family: e.rule.Family, subfamily: f.subfamily,
 		bold: w >= 600, italic: e.rule.Italic, weight: w, width: 5,
-		colorBitmaps: f.colorBitmaps, std: f.std, src: f.src,
+		colorBitmaps: f.colorBitmaps, colorLayers: f.colorLayers, std: f.std, src: f.src,
 	}
 }
 
@@ -468,6 +468,7 @@ type Selection struct {
 	// decided once (see FaceFor).
 	ascii    [2]uint64
 	fallback map[rune]*Face
+	emoji    map[[2]rune]*Face // see EmojiFaceFor
 }
 
 // Select returns the selection for a CSS font-family list (in priority
@@ -560,6 +561,49 @@ func (s *Selection) FaceFor(r rune) *Face {
 	}
 	s.fallback[r] = f
 	return f
+}
+
+// EmojiFaceFor is FaceFor for r drawn as an emoji (see EmojiPresentation),
+// followed by next: a family the list names still wins if it has the
+// glyphs of both when next continues the sequence, as a browser picks a
+// font for the whole cluster, but a generic family does not, as its fonts
+// draw emoji as text. Fallback prefers color fonts (see
+// Collection.EmojiFallback) before falling back as FaceFor does.
+func (s *Selection) EmojiFaceFor(r, next rune) *Face {
+	if !EmojiContinues(r, next) {
+		next = 0
+	}
+	key := [2]rune{r, next}
+	if f, ok := s.emoji[key]; ok {
+		return f
+	}
+	f := s.namedEmojiFace(r, next)
+	if f == nil {
+		f = s.c.EmojiFallback(r, s.weight, s.italic)
+	}
+	if f == nil {
+		f = s.FaceFor(r)
+	}
+	if s.emoji == nil {
+		s.emoji = map[[2]rune]*Face{}
+	}
+	s.emoji[key] = f
+	return f
+}
+
+// namedEmojiFace returns the face of the first family the list names, not a
+// generic one, that draws r and covers next (see EmojiFaceFor), or nil.
+func (s *Selection) namedEmojiFace(r, next rune) *Face {
+	for _, name := range s.families {
+		if _, generic := genericFamilies[name]; generic {
+			continue
+		}
+		f, _ := s.c.find([]string{name}, s.weight, s.italic, r, false)
+		if f != nil && (next == 0 || f.Has(next) || f.colorLayers && EmojiJoiner(next)) {
+			return f
+		}
+	}
+	return nil
 }
 
 // primary returns the first available font for a family list: the first

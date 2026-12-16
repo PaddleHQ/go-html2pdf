@@ -14,6 +14,8 @@ import (
 	"os"
 	"strings"
 	"sync"
+
+	gotext "github.com/go-text/typesetting/font"
 )
 
 // metrics are a face's line and descriptor metrics, in 1/1000 em.
@@ -44,8 +46,14 @@ type source struct {
 	err    error
 	cache  *tableCache // shared by the faces of one file
 
+	goTextOnce sync.Once
+	goText     *gotext.Font // see goTextFont
+
 	shapeOnce sync.Once
 	shape     *faceShaper // nil until Face.Shape, and for fonts go-text cannot read
+
+	colorOnce sync.Once
+	color     *colorTables // nil until Face.ColorGlyph, and for faces without usable COLR and CPAL
 }
 
 // Face is a single font face: either a TrueType/OpenType face (from a file or from
@@ -59,6 +67,7 @@ type Face struct {
 	weight       int  // usWeightClass
 	width        int  // usWidthClass, 5 = normal
 	colorBitmaps bool // sbix/CBDT color glyphs, which PDF output cannot show
+	colorLayers  bool // COLR color glyphs, drawn by ColorGlyph
 
 	std *stdFont // non-nil for a standard font
 	src *source  // nil for a standard font

@@ -141,6 +141,9 @@ func (p *Page) patternFor(s *Shading, m Matrix) *pattern {
 	// a group, of the group's form (the CTM at its BeginGroup), not to the
 	// CTM in force when it is used (ISO 32000-1 §8.7.3.1).
 	full := m.Mul(p.gs.ctm).Mul(Matrix{1, 0, 0, -1, 0, p.height})
+	if p.formBBox != nil {
+		full = m.Mul(p.gs.ctm) // a form's own space, which is not flipped
+	}
 	if n := len(p.groups); n > 0 {
 		inv, _ := p.groups[n-1].gs.ctm.Invert() // a singular group is not drawn
 		full = m.Mul(p.gs.ctm).Mul(inv)

@@ -62,6 +62,7 @@ type fallbackKey struct {
 	r      rune
 	weight int
 	italic bool
+	emoji  bool // see EmojiFallback
 }
 
 // NewCollection returns a collection that includes the fonts installed on the
@@ -601,7 +602,7 @@ var fallbackFamilies = []string{
 // available font covers it.
 func (c *Collection) Fallback(r rune, weight int, italic bool) *Face {
 	weight = fallbackWeight(weight)
-	key := fallbackKey{r, weight, italic}
+	key := fallbackKey{r: r, weight: weight, italic: italic}
 	c.mu.RLock()
 	f, ok := c.fallbacks[key]
 	gen := c.gen
@@ -610,6 +611,40 @@ func (c *Collection) Fallback(r rune, weight int, italic bool) *Face {
 		return f
 	}
 	f = c.findFallback(r, weight, italic)
+	c.storeFallback(key, f, gen)
+	return f
+}
+
+// EmojiFallback returns a face that draws r as an emoji, preferring color
+// fonts, then the monochrome emoji fonts, or nil if none has a glyph for it.
+func (c *Collection) EmojiFallback(r rune, weight int, italic bool) *Face {
+	weight = fallbackWeight(weight)
+	key := fallbackKey{r: r, weight: weight, italic: italic, emoji: true}
+	c.mu.RLock()
+	f, ok := c.fallbacks[key]
+	gen := c.gen
+	addedFamilies := append([]string(nil), c.added.families...)
+	c.mu.RUnlock()
+	if ok {
+		return f
+	}
+	for _, fam := range addedFamilies {
+		c.mu.RLock()
+		faces := c.added.byFamily[fam]
+		c.mu.RUnlock()
+		for _, af := range byStyle(faces, weight, italic) {
+			if af.colorLayers && af.Has(r) {
+				f = af
+				break
+			}
+		}
+		if f != nil {
+			break
+		}
+	}
+	if f == nil && c.system != nil {
+		f = c.system().emojiFallback(r, weight, italic)
+	}
 	c.storeFallback(key, f, gen)
 	return f
 }

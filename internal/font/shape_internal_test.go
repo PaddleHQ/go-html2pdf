@@ -22,8 +22,12 @@ func TestNeedsShaping(t *testing.T) {
 		"é":            true,  // a combining mark
 		"שָׁלוֹם":       false, // right-to-left text reaches drawing in visual order
 		"الرياض":        false,
-		"ok 👍\ufe0f":    false, // an emoji variation selector
-		"1\ufe0f\u20e3": false, // a keycap
+		"ok 👍\ufe0f":    true,  // emoji presentation, which a color font may map
+		"1\ufe0f\u20e3": true,  // a keycap ligature
+		"🇬🇧":            true,  // a flag, a ligature of two letters
+		"👍🏽":            true,  // a skin-tone modifier
+		"🧑\u200d🎄":      true,  // a joiner
+		"☺\ufe0e":       true,  // text presentation, hidden by shaping
 		"ש\u0307לום":    false, // a mark inside a right-to-left word
 		"Bangkok กรุง":  true,
 	} {

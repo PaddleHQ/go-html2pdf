@@ -625,7 +625,7 @@ func (t *textAdder) char(r, next rune, level uint8) {
 	if len(t.word) > 0 {
 		prev = t.wordFace
 	}
-	f := lb.c.faceAfter(t.sel, prev, r)
+	f := lb.c.faceAfter(t.sel, prev, t.lastChar(), r, next)
 	if f != t.wordFace || level != t.wordLevel {
 		t.flush()
 		t.wordFace, t.wordLevel = f, level
@@ -1808,7 +1808,7 @@ func (m *textMeasure) word(word string) (first, last, widest float64) {
 			end()
 			n, prevF = 0, nil
 		}
-		rf := m.c.faceAfter(m.sel, prevF, r)
+		rf := m.c.faceAfter(m.sel, prevF, prevR, r, runeAt(rs, i+1))
 		a := font.FixedAdvance(rf.Advance(r), st.FontSize) + st.LetterSp
 		if m.kern {
 			a = rf.Advance(r)*st.FontSize/1000 + st.LetterSp

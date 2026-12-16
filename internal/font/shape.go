@@ -99,17 +99,17 @@ func wordEnd(s string, i int) int {
 	return len(s)
 }
 
-// needsShaping reports whether r belongs to a complex script or is a
-// combining mark. Variation selectors and the keycap mark don't count: emoji
-// sequences draw with the face's own glyphs.
+// needsShaping reports whether r belongs to a complex script, is a
+// combining mark or joins emoji into a sequence, which the font's ligatures
+// draw as one glyph. Other variation selectors don't count.
 func needsShaping(r rune) bool {
 	if r < 0x300 {
 		return false
 	}
-	if complexScript(r) {
+	if complexScript(r) || isEmojiSequenceChar(r) {
 		return true
 	}
-	return unicode.In(r, unicode.Mn, unicode.Me) && !unicode.Is(unicode.Variation_Selector, r) && r != 0x20E3
+	return unicode.In(r, unicode.Mn, unicode.Me) && !unicode.Is(unicode.Variation_Selector, r)
 }
 
 // complexScript reports whether r belongs to a script whose characters
@@ -227,16 +227,28 @@ func (f *Face) shaper() *faceShaper {
 	}
 	s := f.src
 	s.shapeOnce.Do(func() {
-		if f.NumGlyphs() > maxShapedGlyphs {
+		// A color font's glyphs are mostly emoji sequences, which need shaping.
+		if f.NumGlyphs() > maxShapedGlyphs && !f.colorLayers {
 			return
 		}
-		face := s.goTextFace()
-		if face == nil || face.Upem() == 0 {
+		ft := s.goTextFont()
+		if ft == nil || ft.Upem() == 0 {
 			return
 		}
-		s.shape = newFaceShaper(face.Font)
+		s.shape = newFaceShaper(ft)
 	})
 	return s.shape
+}
+
+// goTextFont returns the font parsed by go-text, parsing it on first use, or
+// nil if go-text cannot read it. Shaping and color glyphs share it.
+func (s *source) goTextFont() *gotext.Font {
+	s.goTextOnce.Do(func() {
+		if face := s.goTextFace(); face != nil {
+			s.goText = face.Font
+		}
+	})
+	return s.goText
 }
 
 // goTextFace parses the font for go-text, picking the face at the source's

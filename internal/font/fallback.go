@@ -162,14 +162,27 @@ func (s *systemFonts) sortStyled(weight int, italic bool) *styledFaces {
 // fallback finds a system face with a glyph for r, caching the result (nil
 // included).
 func (s *systemFonts) fallback(r rune, weight int, italic bool) *Face {
-	key := fallbackKey{r, weight, italic}
+	return s.cachedFallback(fallbackKey{r: r, weight: weight, italic: italic})
+}
+
+// emojiFallback finds a system face that draws r as an emoji: a color font,
+// those of colorEmojiFamilies first, then a monochrome emoji font.
+func (s *systemFonts) emojiFallback(r rune, weight int, italic bool) *Face {
+	return s.cachedFallback(fallbackKey{r: r, weight: weight, italic: italic, emoji: true})
+}
+
+func (s *systemFonts) cachedFallback(key fallbackKey) *Face {
 	s.mu.RLock()
 	f, ok := s.fallbacks[key]
 	s.mu.RUnlock()
 	if ok {
 		return f
 	}
-	f = s.findFallback(r, weight, italic)
+	if key.emoji {
+		f = s.findEmojiFallback(key.r, key.weight, key.italic)
+	} else {
+		f = s.findFallback(key.r, key.weight, key.italic)
+	}
 	s.mu.Lock()
 	if len(s.fallbacks) >= maxFallbacks {
 		// The cache lives as long as the process: start over rather than grow.
@@ -197,6 +210,26 @@ func (s *systemFonts) findFallback(r rune, weight int, italic bool) *Face {
 		}
 	}
 	return nil
+}
+
+// Emoji fonts by preference: color ones (COLR; sbix and CBDT fonts are never
+// used, see sortStyled), then monochrome ones.
+var (
+	colorEmojiFamilies = []string{"noto color emoji", "segoe ui emoji", "twemoji mozilla", "twemoji"}
+	monoEmojiFamilies  = []string{"noto emoji", "symbola", "segoe ui symbol", "noto sans symbols2"}
+)
+
+func (s *systemFonts) findEmojiFallback(r rune, weight int, italic bool) *Face {
+	st := s.styled(weight, italic)
+	if f := firstWithGlyph(st, colorEmojiFamilies, r); f != nil && f.colorLayers {
+		return f
+	}
+	for _, f := range st.sweep {
+		if f.colorLayers && f.Has(r) {
+			return f
+		}
+	}
+	return firstWithGlyph(st, monoEmojiFamilies, r)
 }
 
 // firstWithGlyph returns the first face of the families that has a glyph for

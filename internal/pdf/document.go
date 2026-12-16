@@ -46,6 +46,7 @@ type Document struct {
 	fonts     registry[*font.Face, fontRes]
 	images    registry[imageKey, Image]
 	gstates   registry[[2]float64, extGState]
+	blends    registry[string, extGState]
 
 	maxImagePixels, maxDecodedPixels int64 // see SetImageLimits
 	decodedPixels                    int64
@@ -55,6 +56,10 @@ type Document struct {
 	patterns  registry[patternKey, pattern]
 	softMasks []*softMask
 	groups    []*transparencyGroup
+	// colorGlyphs are the color glyph forms by glyph; nil for a glyph
+	// without a color drawing.
+	colorGlyphs map[colorGlyphKey]*transparencyGroup
+	colorWork   int // spent drawing them, see maxColorWork
 
 	outlines []*OutlineItem
 	fields   []*field
@@ -281,6 +286,10 @@ func (d *Document) writeBody(w *pdfWriter) error {
 	for _, g := range d.gstates.list {
 		g.id = w.alloc()
 		w.object(g.id, fmt.Sprintf("<< /Type /ExtGState /ca %s /CA %s >>", num(g.fill), num(g.stroke)))
+	}
+	for _, g := range d.blends.list {
+		g.id = w.alloc()
+		w.object(g.id, fmt.Sprintf("<< /Type /ExtGState /BM /%s >>", g.blend))
 	}
 	d.writeShadings(w)
 	d.writeGroups(w)
