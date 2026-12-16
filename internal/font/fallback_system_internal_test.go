@@ -28,7 +28,7 @@ func TestSystemFallbackOrder(t *testing.T) {
 func TestSystemFallbackCachesMisses(t *testing.T) {
 	s := systemSet(fakeFace("arial", "Regular", 400))
 	assert.Nil(t, s.fallback(0x4E2D, 400, false))
-	f, ok := s.fallbacks[fallbackKey{0x4E2D, 400, false}]
+	f, ok := s.fallbacks[fallbackKey{r: 0x4E2D, weight: 400}]
 	assert.True(t, ok, "a miss is cached")
 	assert.Nil(t, f)
 }

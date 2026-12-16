@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/PaddleHQ/go-html2pdf/internal/css"
 	"github.com/PaddleHQ/go-html2pdf/internal/dom"
@@ -339,6 +340,21 @@ func (c *ctx) faceFor(sel *font.Selection, r rune) *font.Face {
 	if f := sel.FaceFor(r); f != nil {
 		return f
 	}
+	return c.missingFace(sel, r)
+}
+
+// emojiFaceFor is faceFor for r drawn as an emoji (see
+// font.EmojiPresentation), which prefers color fonts.
+func (c *ctx) emojiFaceFor(sel *font.Selection, r, next rune) *font.Face {
+	if f := sel.EmojiFaceFor(r, next); f != nil {
+		return f
+	}
+	return c.missingFace(sel, r)
+}
+
+// missingFace reports, once, that no font has a glyph for r and returns the
+// primary face, which draws it as .notdef.
+func (c *ctx) missingFace(sel *font.Selection, r rune) *font.Face {
 	if k := (missKey{r, sel.Weight(), sel.Italic()}); !c.missing[k] {
 		if c.missing == nil {
 			c.missing = map[missKey]bool{}
@@ -357,13 +373,18 @@ const (
 	doubleDanda = '\u0965'
 )
 
-// faceAfter returns the face used to draw r after a character drawn in
-// prev, which is nil at the start of a word. A joiner, a combining mark or a danda
-// stays in prev when it has a glyph there: in another face it would end
-// the cluster that shaping forms, as in ශ්‍රී.
-func (c *ctx) faceAfter(sel *font.Selection, prev *font.Face, r rune) *font.Face {
-	if prev != nil && (unicode.Is(unicode.Inherited, r) || r == danda || r == doubleDanda) && prev.Has(r) {
+// faceAfter returns the face used to draw r, between prevR and next, after
+// a character drawn in prev, which is nil at the start of a word. A joiner,
+// a combining mark, a danda or the rest of an emoji sequence stays in prev
+// when it has a glyph there: in another face it would end the cluster that
+// shaping forms, as in ශ්‍රී or 👍🏽. An emoji prefers a color font.
+func (c *ctx) faceAfter(sel *font.Selection, prev *font.Face, prevR, r, next rune) *font.Face {
+	if prev != nil && (unicode.Is(unicode.Inherited, r) || r == danda || r == doubleDanda ||
+		font.EmojiContinues(prevR, r)) && (prev.Has(r) || font.EmojiJoiner(r)) {
 		return prev
+	}
+	if font.EmojiPresentation(r, next) {
+		return c.emojiFaceFor(sel, r, next)
 	}
 	return c.faceFor(sel, r)
 }
@@ -379,8 +400,11 @@ func (c *ctx) runs(sel *font.Selection, s string) []textRun {
 	var out []textRun
 	start := 0
 	var cur *font.Face
+	var prevR rune
 	for i, r := range s {
-		f := c.faceAfter(sel, cur, r)
+		next, _ := utf8.DecodeRuneInString(s[i+utf8.RuneLen(r):])
+		f := c.faceAfter(sel, cur, prevR, r, next)
+		prevR = r
 		if cur != nil && f != cur {
 			out = append(out, textRun{cur, s[start:i]})
 			start = i
@@ -410,8 +434,9 @@ func (c *ctx) measureRuns(st *Style, sel *font.Selection, s string, kern bool) f
 	w, k := 0.0, 0.0
 	var prevF *font.Face
 	var prevG uint16
-	for _, r := range s {
-		f := c.faceFor(sel, r)
+	for i, r := range s {
+		next, _ := utf8.DecodeRuneInString(s[i+utf8.RuneLen(r):])
+		f := c.faceAfter(sel, nil, 0, r, next)
 		if kern && !f.IsStandard() {
 			g := f.GlyphID(r)
 			w += f.GlyphAdvance(g)*st.FontSize/1000 + st.LetterSp

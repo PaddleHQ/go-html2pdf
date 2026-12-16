@@ -99,17 +99,17 @@ func wordEnd(s string, i int) int {
 	return len(s)
 }
 
-// needsShaping reports whether r belongs to a complex script or is a
-// combining mark. Variation selectors and the keycap mark don't count: emoji
-// sequences draw with the face's own glyphs.
+// needsShaping reports whether r belongs to a complex script, is a
+// combining mark or joins emoji into a sequence, which the font's ligatures
+// draw as one glyph. Other variation selectors don't count.
 func needsShaping(r rune) bool {
 	if r < 0x300 {
 		return false
 	}
-	if complexScript(r) {
+	if complexScript(r) || isEmojiSequenceChar(r) {
 		return true
 	}
-	return unicode.In(r, unicode.Mn, unicode.Me) && !unicode.Is(unicode.Variation_Selector, r) && r != 0x20E3
+	return unicode.In(r, unicode.Mn, unicode.Me) && !unicode.Is(unicode.Variation_Selector, r)
 }
 
 // complexScript reports whether r belongs to a script whose characters

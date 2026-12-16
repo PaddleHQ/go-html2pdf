@@ -468,6 +468,7 @@ type Selection struct {
 	// decided once (see FaceFor).
 	ascii    [2]uint64
 	fallback map[rune]*Face
+	emoji    map[[2]rune]*Face // see EmojiFaceFor
 }
 
 // Select returns the selection for a CSS font-family list (in priority
@@ -559,6 +560,44 @@ func (s *Selection) FaceFor(r rune) *Face {
 		s.fallback = map[rune]*Face{}
 	}
 	s.fallback[r] = f
+	return f
+}
+
+// EmojiFaceFor is FaceFor for r drawn as an emoji (see EmojiPresentation),
+// followed by next: a family the list names still wins if it has the
+// glyphs of both when next continues the sequence, as a browser picks a
+// font for the whole cluster, but a generic family does not, as its fonts
+// draw emoji as text. Fallback prefers color fonts (see
+// Collection.EmojiFallback) before falling back as FaceFor does.
+func (s *Selection) EmojiFaceFor(r, next rune) *Face {
+	if !EmojiContinues(r, next) {
+		next = 0
+	}
+	key := [2]rune{r, next}
+	if f, ok := s.emoji[key]; ok {
+		return f
+	}
+	var f *Face
+	for _, name := range s.families {
+		if _, generic := genericFamilies[name]; generic {
+			continue
+		}
+		if g, _ := s.c.find([]string{name}, s.weight, s.italic, r, false); g != nil &&
+			(next == 0 || g.Has(next) || g.colorLayers && EmojiJoiner(next)) {
+			f = g
+			break
+		}
+	}
+	if f == nil {
+		f = s.c.EmojiFallback(r, s.weight, s.italic)
+	}
+	if f == nil {
+		f = s.FaceFor(r)
+	}
+	if s.emoji == nil {
+		s.emoji = map[[2]rune]*Face{}
+	}
+	s.emoji[key] = f
 	return f
 }
 

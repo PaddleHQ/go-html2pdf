@@ -97,7 +97,7 @@ func TestCJKSystemFallback(t *testing.T) {
 	// The negative result is cached for the process.
 	if c.Fallback(0x10FFFD, 400, false) == nil {
 		installedFonts().mu.RLock()
-		f, ok := installedFonts().fallbacks[fallbackKey{0x10FFFD, 400, false}]
+		f, ok := installedFonts().fallbacks[fallbackKey{r: 0x10FFFD, weight: 400}]
 		installedFonts().mu.RUnlock()
 		assert.True(t, ok, "missing rune not cached")
 		assert.Nil(t, f, "missing rune not cached")
