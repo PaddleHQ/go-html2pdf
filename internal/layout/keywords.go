@@ -35,6 +35,8 @@ const (
 	elemHTML     = "html"
 	elemBody     = "body"
 	elemTable    = "table"
+	elemCol      = "col"
+	elemColgroup = "colgroup"
 	elemImg      = "img"
 	elemSVG      = "svg"
 	elemWbr      = "wbr"

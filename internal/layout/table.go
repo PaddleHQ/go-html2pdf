@@ -3,6 +3,8 @@ package layout
 import (
 	"math"
 	"strconv"
+
+	"github.com/PaddleHQ/go-html2pdf/internal/dom"
 )
 
 type tCell struct {
@@ -18,6 +20,13 @@ type tRow struct {
 	cells []*tCell
 	head  bool
 	foot  bool
+}
+
+// tCol is the width a <col> or <colgroup> gives the next span columns.
+type tCol struct {
+	w    Length // pixels, a percentage or auto
+	span int
+	next *tCol
 }
 
 type grid struct {
@@ -45,10 +54,14 @@ const (
 )
 
 func span(b *Box, attr string, limit int) int {
-	v := ""
-	if b.Node != nil {
-		v = b.Node.Attr(attr)
+	if b.Node == nil {
+		return 1
 	}
+	return spanAttr(b.Node, attr, limit)
+}
+
+func spanAttr(el *dom.Node, attr string, limit int) int {
+	v := el.Attr(attr)
 	if v == "" { // the common case; Atoi would allocate an error
 		return 1
 	}
@@ -57,6 +70,54 @@ func span(b *Box, attr string, limit int) int {
 		return 1
 	}
 	return min(n, limit)
+}
+
+// setCols keeps the columns the children of b describe if it is a table.
+func (c *ctx) setCols(b *Box, vars *varEnv) {
+	if b.isTable() {
+		b.cols, _ = c.tableCols(b.Node, b.St, vars, autoLen)
+	}
+}
+
+// tableCols returns the first and last of the columns the <col> and
+// <colgroup> children of n describe, nil if there are none; def is the
+// width of those without one.
+func (c *ctx) tableCols(n *dom.Node, ps *Style, pv *varEnv, def Length) (first, last *tCol) {
+	for el := n.FirstChild; el != nil; el = el.NextSibling {
+		from, to := c.colElement(el, ps, pv, def)
+		switch {
+		case from == nil:
+			continue
+		case first == nil:
+			first = from
+		default:
+			last.next = from
+		}
+		last = to
+	}
+	return first, last
+}
+
+// colElement is tableCols for the element el alone. As in QtWebKit a group
+// with columns of its own only gives its width to those without one, and a
+// zero width counts as auto.
+func (c *ctx) colElement(el *dom.Node, ps *Style, pv *varEnv, def Length) (first, last *tCol) {
+	if el.Tag != elemCol && el.Tag != elemColgroup {
+		return nil, nil
+	}
+	decl := c.cfg.Cascade.Compute(el)
+	if d, _ := decl.Get("display"); d.String() == kwNone {
+		return nil, nil
+	}
+	st, vars := c.styleEnv(decl, ps, pv)
+	if (st.W.U == UPx || st.W.U == UPct) && st.W.V > 0 {
+		def = st.W
+	}
+	if first, last = c.tableCols(el, st, vars, def); first == nil {
+		first = &tCol{w: def, span: spanAttr(el, "span", maxColspan)}
+		last = first
+	}
+	return first, last
 }
 
 // tableGrid organizes a table box's children into rows and cells.
@@ -249,13 +310,14 @@ func (c *ctx) tableColumns(b *Box, g *grid) {
 	g.minW, g.maxW, g.pct, g.fixed = make([]float64, n), make([]float64, n), make([]float64, n), make([]bool, n)
 	g.fixedW = make([]float64, n)
 	hs, _ := g.spacing(b.St)
+	cols := g.seedColumns(b.cols)
 	for pass := range 2 {
 		for _, r := range g.rows {
 			for _, cell := range r.cells {
 				if (cell.cs == 1) != (pass == 0) {
 					continue
 				}
-				c.addCellWidths(g, cell, hs)
+				c.addCellWidths(g, cell, hs, cols)
 			}
 		}
 	}
@@ -264,9 +326,51 @@ func (c *ctx) tableColumns(b *Box, g *grid) {
 	}
 }
 
+// seedColumns gives the columns of g the widths col and its successors set,
+// and returns those widths, at most one per column.
+func (g *grid) seedColumns(col *tCol) []Length {
+	var ws []Length
+	for ; col != nil; col = col.next {
+		for range min(col.span, g.ncols-len(ws)) {
+			i := len(ws)
+			ws = append(ws, col.w)
+			switch col.w.U {
+			case UPx:
+				// overlapping borders are part of both columns they are between
+				w := col.w.px(0) + g.ovx
+				g.fixed[i], g.fixedW[i], g.maxW[i] = true, w, w
+			case UPct:
+				g.pct[i] = col.w.V
+			default: // auto
+			}
+		}
+	}
+	return ws
+}
+
+// colsWidth returns the sum of the column widths ws that apply to cell, 0
+// unless they are all in pixels.
+func colsWidth(ws []Length, cell *tCell) float64 {
+	sum := 0.0
+	for i := cell.col; i < min(cell.col+cell.cs, len(ws)); i++ {
+		if ws[i].U != UPx {
+			return 0
+		}
+		sum += ws[i].px(0)
+	}
+	return sum
+}
+
 // addCellWidths widens the columns of a cell to its min/max content widths.
-func (c *ctx) addCellWidths(g *grid, cell *tCell, hs float64) {
+// The <col> widths cols replace the max-content width of a cell that has no
+// width of its own; unlike a cell's they are widths of its border box.
+func (c *ctx) addCellWidths(g *grid, cell *tCell, hs float64, cols []Length) {
 	mn, mx, pct := c.cellMinMax(cell)
+	if u := cell.b.St.W.U; u != UPx && u != UPct {
+		if w := colsWidth(cols, cell); w > 0 {
+			mx = max(mn, w+g.ovx)
+		}
+	}
 	// QtWebKit keeps a cell's intrinsic widths in whole pixels, rounded up.
 	mn, mx = pixelCeil(mn), pixelCeil(mx)
 	if cell.cs == 1 {
