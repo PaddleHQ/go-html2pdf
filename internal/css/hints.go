@@ -9,7 +9,7 @@ import (
 )
 
 var (
-	sizedTags     = ascii.Words("img table td th col hr canvas iframe embed object video")
+	sizedTags     = ascii.Words("img table td th col colgroup hr canvas iframe embed object video")
 	alignTags     = ascii.Words("p div h1 h2 h3 h4 h5 h6 td th tr thead tbody tfoot caption col colgroup")
 	valignTags    = ascii.Words("td th tr thead tbody tfoot col colgroup")
 	bgcolorTags   = ascii.Words("body table thead tbody tfoot tr td th")
@@ -17,7 +17,8 @@ var (
 )
 
 // dimAttr converts an HTML dimension attribute to a CSS length: a bare
-// number is pixels, a trailing % is kept. Unparseable values yield "".
+// number is pixels, a trailing % is kept. Unparseable values and relative
+// lengths such as the 2* of a <col> yield "".
 func dimAttr(v string) string {
 	v = strings.TrimSpace(v)
 	i := 0
@@ -26,7 +27,7 @@ func dimAttr(v string) string {
 	}
 	// An absent attribute returns before ParseFloat, whose error allocates
 	// (TestMatchesReusesScratch counts the allocations of a cached Compute).
-	if i == 0 {
+	if i == 0 || strings.HasPrefix(v[i:], "*") {
 		return ""
 	}
 	if _, err := strconv.ParseFloat(v[:i], 64); err != nil {

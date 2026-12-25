@@ -78,6 +78,7 @@ type Box struct {
 	bgIdx  int     // index of the background item of the last layout, or -1
 	mm     *[2]float64
 	grid   *grid
+	cols   *tCol  // the columns a table's <col> and <colgroup> elements describe
 	spans  [2]int // a table cell's rowspan and colspan as its grid clamps them; zero until laid out
 	ord    int    // position of the element in tree order (see layers.go)
 	// tagged PDF (see tags.go): the Tag owning the box's content, and the
@@ -204,6 +205,7 @@ func (c *ctx) buildElement(n *dom.Node, ps *Style, env buildEnv) *Box {
 	} else {
 		b.Kind = KBlock
 		env.shift = 0
+		c.setCols(b, vars)
 	}
 	env.center = n.Tag == "center" || strings.EqualFold(n.Attr("align"), kwCenter)
 	env.vars = vars
