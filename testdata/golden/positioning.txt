@@ -8,7 +8,7 @@ page 1
   rect x=242 y=122 w=60 h=40 color=#0000cc
   rect x=112 y=62 w=100 h=40 color=#00aa00
   text x=112 y=62 w=58 h=20 base=77 size=14 color=#000000 font=Helvetica "stretched"
-  rect x=12 y=12 w=300 h=0 color=#ffc8004d
+  rect x=12 y=12 w=300 h=160 color=#ffc8004d
   rect x=20 y=194 w=400 h=20 color=#eeeeff
   text x=20 y=194 w=136 h=20 base=209 size=14 color=#000000 font=Helvetica "Relatively offset block"
   rect x=0 y=252 w=400 h=62 border[t:1 solid #999999 r:1 solid #999999 b:1 solid #999999 l:1 solid #999999]

@@ -184,6 +184,17 @@ func (c *ctx) layoutAbs(e absEntry, px, py, pw, ph float64) {
 	if st.Top.set() {
 		y = py + st.Top.px(ph)
 	}
+	if st.Top.set() && st.Bottom.set() && st.H.auto() && b.Kind != KImage && b.Kind != KCheck {
+		sh := ph - st.Top.px(ph) - st.Bottom.px(ph) - mt - mb
+		if !st.BorderBox {
+			sh -= c.vExtra(b, pw)
+		}
+		orig := b.St
+		cp := *orig
+		cp.H = Length{V: max(sh, 0), U: UPx}
+		b.St = &cp
+		defer func() { b.St = orig }()
+	}
 	start := len(c.items)
 	saved := c.floats
 	c.floats = &[]floatBox{}
