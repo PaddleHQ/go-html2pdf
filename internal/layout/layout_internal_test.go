@@ -147,6 +147,58 @@ func TestInlineBlockAndAbsolute(t *testing.T) {
 	assert.InDelta(t, r.Height-25, abs.Y, 0.01, "absolute box y")
 }
 
+func TestAbsoluteTopBottomStretch(t *testing.T) {
+	// Basic top+bottom stretch with height:auto.
+	r := run(t, reset+`<div style="position:relative;height:100px">
+		<div style="position:absolute;top:10px;bottom:20px;left:0;right:0;background:red"></div>
+	</div>`, 400, 0)
+	box := rects(r, red)[0]
+	assert.InDelta(t, 10, box.Y, 0.01, "stretched box y")
+	assert.InDelta(t, 70, box.H, 0.01, "stretched box height")
+
+	// With margin, padding, and border (content-box and border-box).
+	r = run(t, reset+`<div style="position:relative;height:100px">
+		<div style="position:absolute;top:10px;bottom:10px;left:0;width:50px;margin:5px 0;padding:6px 0;border-top:2px solid black;border-bottom:2px solid black;background:red"></div>
+		<div style="position:absolute;top:10px;bottom:10px;left:60px;width:50px;margin:5px 0;padding:6px 0;border-top:2px solid black;border-bottom:2px solid black;box-sizing:border-box;background:blue"></div>
+	</div>`, 400, 0)
+	cb, bb := rects(r, red)[0], rects(r, blue)[0]
+	assert.InDelta(t, 15, cb.Y, 0.01, "content-box y")
+	assert.InDelta(t, 70, cb.H, 0.01, "content-box border-box height")
+	assert.InDelta(t, 15, bb.Y, 0.01, "border-box y")
+	assert.InDelta(t, 70, bb.H, 0.01, "border-box height")
+
+	// Explicit height wins over top+bottom stretch.
+	r = run(t, reset+`<div style="position:relative;height:100px">
+		<div style="position:absolute;top:10px;bottom:10px;left:0;width:50px;height:30px;background:red"></div>
+	</div>`, 400, 0)
+	box = rects(r, red)[0]
+	assert.InDelta(t, 10, box.Y, 0.01, "explicit height y")
+	assert.InDelta(t, 30, box.H, 0.01, "explicit height wins")
+
+	// max-height clamps stretched height, and negative available height clamps to 0.
+	r = run(t, reset+`<div style="position:relative;height:100px">
+		<div style="position:absolute;top:10px;bottom:10px;left:0;width:50px;max-height:40px;background:red"></div>
+		<div style="position:absolute;top:60px;bottom:60px;left:60px;width:50px;background:blue"></div>
+	</div>`, 400, 0)
+	assert.InDelta(t, 40, rects(r, red)[0].H, 0.01, "max-height clamps stretched height")
+	assert.InDelta(t, 0, rects(r, blue)[0].H, 0.01, "over-constrained insets clamp to 0")
+
+	// Flex container with top+bottom stretch gets definite height.
+	r = run(t, reset+`<div style="position:relative;height:100px">
+		<div style="position:absolute;top:10px;bottom:10px;left:0;width:50px;display:flex;align-items:flex-end;background:red">
+			<div style="width:20px;height:20px;background:blue"></div>
+		</div>
+	</div>`, 400, 0)
+	assert.InDelta(t, 80, rects(r, red)[0].H, 0.01, "flex container stretched height")
+	assert.InDelta(t, 70, rects(r, blue)[0].Y, 0.01, "flex item aligned to stretched bottom")
+
+	// Only top set (bottom auto) keeps content height.
+	r = run(t, reset+`<div style="position:relative;height:100px">
+		<div style="position:absolute;top:10px;left:0;width:50px;background:red"></div>
+	</div>`, 400, 0)
+	assert.InDelta(t, 0, rects(r, red)[0].H, 0.01, "top-only auto height unchanged")
+}
+
 func TestTable(t *testing.T) {
 	r := run(t, reset+`<style>table{border-spacing:0;width:300px} td{padding:0}</style>
 		<table><tr><td style="width:100px;background:red">a</td><td style="background:blue">b</td></tr>
