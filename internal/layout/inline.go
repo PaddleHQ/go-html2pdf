@@ -1537,12 +1537,10 @@ func (c *ctx) blockMinMax(b *Box) (mn, mx float64) {
 // outerMinMax is minMax for the margin box, honoring a definite width.
 func (c *ctx) outerMinMax(b *Box) (mn, mx float64) {
 	st := b.St
+	hx := c.hExtra(b, 0)
 	mn, mx = c.minMax(b)
 	if st.W.U == UPx && b.Kind == KBlock {
-		w := st.W.V
-		if st.BorderBox {
-			w -= c.hExtra(b, 0)
-		}
+		w := contentSize(st, st.W.V, hx)
 		if b.isTable() {
 			w = max(w, mn)
 		}
@@ -1550,13 +1548,15 @@ func (c *ctx) outerMinMax(b *Box) (mn, mx float64) {
 	}
 	// Tables take neither min-width nor max-width (see clampWidth), so
 	// neither bounds what they contribute to their container's widths.
-	if st.MinW.U == UPx && !b.isTable() {
-		mn, mx = max(mn, st.MinW.V), max(mx, st.MinW.V)
-	}
 	if st.MaxW.U == UPx && b.Kind == KBlock && !b.isTable() {
-		mn, mx = min(mn, st.MaxW.V), min(mx, st.MaxW.V)
+		m := contentSize(st, st.MaxW.V, hx)
+		mn, mx = min(mn, m), min(mx, m)
 	}
-	e := c.hExtra(b, 0) + st.Margin[left].px(0) + st.Margin[right].px(0)
+	if st.MinW.U == UPx && !b.isTable() {
+		m := contentSize(st, st.MinW.V, hx)
+		mn, mx = max(mn, m), max(mx, m)
+	}
+	e := hx + st.Margin[left].px(0) + st.Margin[right].px(0)
 	return mn + e, mx + e
 }
 
